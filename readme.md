@@ -973,6 +973,9 @@ readOptionalConfig().then(console.log).catch(console.error);
 ## Development
 
 Follow the [Woodger development policies](https://woodger.org/development).
+See the [roadmap](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/roadmap.md)
+for release plans and open design questions.
+
 From the repository root, run the same checks as CI.
 
 ```bash
