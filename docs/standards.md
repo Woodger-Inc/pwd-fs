@@ -1,0 +1,128 @@
+# Standards and Platform Guarantees
+
+`pwd-fs` 4.x targets Node.js 24.8.0 and later. The
+[API reference](../readme.md#api-reference) defines the public interface.
+This guide explains which conventions come from Node.js, which depend on
+the host filesystem and where the library makes its own choices.
+
+## Directory Contexts and Paths
+
+[ECMA-419, section 27](https://ecma-international.org/wp-content/uploads/ECMA-419_4th_edition_june_2026.pdf#page=102)
+describes a `Directory` object for embedded JavaScript. `createFs` and `at`
+share the idea of resolving paths relative to a directory. A `pwd-fs`
+context stores an absolute path. It can refer to a directory that does
+not exist yet, and later calls to `process.chdir()` leave `pwd` unchanged.
+
+- A string is a native path. For a `file:` URL object, `createFs` uses
+  [Node.js `fileURLToPath`](https://nodejs.org/download/release/v24.22.3/docs/api/url.html#urlfileurltopathurl-options)
+  to convert the URL to a platform path. [RFC 8089](https://www.rfc-editor.org/rfc/rfc8089)
+  describes the URI scheme.
+- `resolve` performs lexical resolution. `realpath` follows links on disk.
+  Lookups inherit the filesystem's case sensitivity. `walk` and `glob`
+  return paths relative to `pwd` with native separators.
+- **A context provides no sandbox.** Absolute paths, `..` and symbolic
+  links can reach outside `pwd`. The checks that protect `pwd`, its
+  ancestors and filesystem roots from [removal](../readme.md#remove)
+  cannot isolate untrusted code. `emptyDir('.')` can still delete all
+  children of the working directory.
+
+## Creation and Copying
+
+The POSIX reference is the Base Specifications, Issue 8
+([IEEE Std 1003.1-2024](https://standards.ieee.org/ieee/1003.1/7700/),
+[ISO/IEC/IEEE 9945:2026](https://www.iso.org/standard/91911.html)).
+The following rules cover the nine owner, group and other permission bits
+on POSIX systems. They apply to both asynchronous and synchronous calls.
+
+| Operation | Default request for a new entry | Explicit option |
+| --- | --- | --- |
+| [`mkdir`](../readme.md#mkdir) | `0o777` for each missing directory | `umask` sets the final bits to `0o777 & ~umask`. Existing directories keep their modes. |
+| [`write`](../readme.md#write) and `writeJson` | `0o666` | `mode` changes the creation request. It leaves the permissions of an existing regular file intact. |
+| [`copyTo`](../readme.md#copyto) and `copyInto` | Each regular file or directory's own `source.mode & 0o777` | `umask` sets the final bits to `source.mode & 0o777 & ~umask`. |
+
+By default, the OS applies its creation rules, including the process
+mask and any inherited access control lists (ACLs). An explicit `umask`
+overrides the process mask for the indicated entries only. The library
+never changes the process mask. Parents created by `parents: true` still
+use native defaults.
+
+For example, with a process mask of `0o077` and no inherited ACL, copying
+a `0o755` program produces `0o700`. With an explicit `umask: 0o000` the
+copy receives `0o755`. A `0o600` file stays `0o600` in both cases.
+The library finalizes directory modes after copying their children.
+See [creation permissions](../readme.md#creation-permissions) for more examples.
+
+Copying does not guarantee preservation of ownership, special mode bits,
+ACLs or extended attributes. On Windows, permissions follow native rules.
+`chmod` has limited support and `chown` only checks that the entry exists.
+See [Node.js file modes](https://nodejs.org/docs/latest-v24.x/api/fs.html#file-modes).
+
+## Replacement and Failure
+
+| Operation | What a caller can rely on |
+| --- | --- |
+| Ordinary `write` | Writes directly to the target. Interruption can leave partial contents. |
+| `write` or `writeJson` with `atomic: true` | Creates an exclusive sibling file, writes and closes it, then renames it over the destination. A final symlink or other non-regular target raises `ERR_FS_ATOMIC_TARGET`. |
+| Either writer with `ifChanged: true` | Compares encoded bytes. An identical file keeps its identity and modification time. Another writer can change it after the comparison. |
+| Copy with `overwrite: true` | Removes the old target before copying the new entry. Failure can leave a partial tree. |
+| `rename` | Uses the native operation. Moving between filesystems can fail with `EXDEV`. |
+
+On filesystems with [atomic rename](https://man7.org/linux/man-pages/man3/rename.3p.html),
+opening an existing destination during an atomic replacement yields either
+the old file or the new one. Existing open handles and other hard links
+continue to reference the old file. There is no writer lock. The library
+does not [sync the file and parent directory](https://man7.org/linux/man-pages/man2/fsync.2.html),
+so a successful replacement carries no guarantee after power loss.
+
+Filesystem failures retain their [Node.js error codes](../readme.md#error-handling).
+Only `ENOENT` from the filesystem counts as missing for `*IfExists`
+methods and `remove` with `force: true`. Permission errors, `ENOTDIR`,
+malformed JSON and decoder failures propagate. Cancellation via
+`AbortSignal` can stop further work. Completed changes remain on disk.
+
+## Traversal and Links
+
+The [WHATWG File System Standard](https://fs.spec.whatwg.org/) defines
+web handles with a `kind` of `file` or `directory`. A `WalkEntry` describes
+an entry at visit time. Its `type` is `file`, `directory`, `symlink` or
+`other`. The [link policy](../readme.md#symbolic-link-policies) determines
+whether `walk` and copies preserve links (the default), skip them or follow
+their targets. Following a cycle in the current directory chain raises
+`ELOOP`. `stat` follows links and `lstat` inspects the link itself.
+
+Use `/` in patterns on all platforms. The matching base depends on the operation.
+
+| Operation | Pattern engine | Base for exclusions |
+| --- | --- | --- |
+| `glob` | [Node.js glob](https://nodejs.org/docs/latest-v24.x/api/fs.html#fspromisesglobpattern-options), including its dotfile and link behavior | `pwd` |
+| `walk` | [`path.matchesGlob`](https://nodejs.org/download/release/v24.22.3/docs/api/path.html#pathmatchesglobpath-pattern) | The starting directory |
+| `copyTo` and `copyInto` | `path.matchesGlob` | The source directory for descendants and the basename for the source itself |
+
+## JavaScript and JSON
+
+- Asynchronous I/O uses [ECMAScript](https://262.ecma-international.org/)
+  promises and async iterators. `sync.walk` returns an iterator and
+  `sync.glob` returns an array.
+- [Temporary contexts](../readme.md#tempdir) support
+  [explicit resource management](https://tc39.es/proposal-explicit-resource-management/).
+  `await using` and `using` dispose of the owning context on block exit,
+  including on exceptions. With a plain `const` the caller must dispose
+  of the context explicitly.
+- The [JSON methods](../readme.md#readjson) use UTF-8 and
+  [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259) JSON with JavaScript's
+  `JSON.parse` and `JSON.stringify` semantics. Parsing returns `unknown`
+  unless a decoder validates or transforms the value. Serialization
+  finishes before the writer opens the destination.
+
+## Verification
+
+The [CI workflow](../.github/workflows/ci.yml) runs the build, lint and
+test suite on Linux, macOS and Windows with Node.js 24.8.0 and the latest
+24.x release. POSIX mode assertions run on Linux and macOS.
+
+| Behavior | Tests |
+| --- | --- |
+| Paths, spelling and link resolution | [Contexts](../src/file-system.test.ts), [realpath](../src/operations/realpath.test.ts) |
+| Creation masks, copying and replacement | [mkdir](../src/operations/mkdir.test.ts), [copy](../src/operations/copy.test.ts), [write](../src/operations/write.test.ts) |
+| Links, patterns and deletion | [walk](../src/operations/walk.test.ts), [glob](../src/operations/glob.test.ts), [remove](../src/operations/remove.test.ts) |
+| JSON and disposal | [JSON](../src/operations/json.test.ts), [temporary contexts](../src/temp-dir.test.ts) |

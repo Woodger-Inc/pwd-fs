@@ -40,6 +40,9 @@ See the [examples](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/examples
 for complete workflows. The [API reference](#api-reference) lists every method.
 Run the examples in an empty working directory as they create and replace files.
 
+See [standards and platform guarantees](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/standards.md)
+for path resolution, permissions, atomic replacement and symbolic links.
+
 ## API Reference
 
 The package exports [`createFs`](#createfs), [`createTempFs`](#createtempfs)
