@@ -1,8 +1,8 @@
 # Roadmap
 
-The next milestone is `pwd-fs` 4.0. The [changelog](../CHANGELOG.md#unreleased)
-tracks changes already implemented. The [migration guide](./migration-3-to-4.md)
-explains how to move an application from 3.x to 4.0.
+The [4.0.0 release notes](../CHANGELOG.md#400---2026-12-18) cover the changes
+since 3.5.10. The [migration guide](./migration-3-to-4.md) explains how to
+move an application from 3.x to 4.0.
 
 ## Preparing 4.0 for Release
 

@@ -11,6 +11,13 @@ dates correspond to the commits referenced by those tags.
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-18
+
+Version 4.0 requires Node.js 24.8.0 or later. Replace the default class
+export and the `pfs` singleton with `createFs()`. See
+[Migrating from 3.x to 4.0](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/migration-3-to-4.md)
+for API replacements and changes to file permissions and recursive operations.
+
 ### Added
 
 - Added `createFs()`, immutable directory contexts, `at()` and a matching
@@ -33,7 +40,7 @@ dates correspond to the commits referenced by those tags.
 
 - Changed `npm test` to report compiled tests without source files and stop
   without deleting them.
-- Raised the minimum Node.js version to 24.8.0.
+- Replaced `read(path, { encoding: null })` with `readBuffer(path)` for binary data.
 - Changed `stat` to follow symbolic links. Copy preserves links by default.
   Overlapping copy paths now raise `ERR_FS_PATH_OVERLAP`.
 - Made recursive ownership and permission changes opt-in. They skip links
@@ -41,8 +48,8 @@ dates correspond to the commits referenced by those tags.
 - Required `recursive: true` to remove non-empty directories. Added `force`
   for missing entries and protected working directories, their ancestors and
   filesystem roots during removal and copy replacement.
-- Changed `write` to preserve existing permissions and accept a creation
-  `mode` subject to the process umask.
+- Changed `write` to return a `WriteResult` instead of `void`, preserve existing
+  permissions and accept a creation `mode` subject to the process umask.
 - Made `mkdir`, `copyInto` and `copyTo` respect native creation permissions by
   default. On POSIX, copies use each source entry's rwx bits as an upper
   bound, including when the caller supplies an explicit `umask`.
@@ -69,13 +76,12 @@ dates correspond to the commits referenced by those tags.
 - Preserved each entry's own user and group IDs when omitted from recursive
   ownership changes.
 - Made `mkdir()` reject an existing file and applied the requested mask to new
-  directories created by `mkdir()` and `copy()` on POSIX.
+  directories created by `mkdir()`, `copyInto()` and `copyTo()` on POSIX.
 
 ### Removed
 
 - Removed the default export, `PoweredFileSystem`, the `pfs` singleton,
   `{ sync: true }`, `test`, `copy` and the deprecated `append` method.
-  See [Migrating from 3.x to 4.0](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/migration-3-to-4.md).
 - Removed contributor policies from the repository.
 - Excluded `docs/` from the npm package. The examples are available on GitHub
   under `docs/examples/`.
@@ -567,7 +573,8 @@ dates correspond to the commits referenced by those tags.
 - Added promise-based file operations and recursive helpers for permissions,
   copying, removal, and directory creation.
 
-[Unreleased]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.10...HEAD
+[Unreleased]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.10...v4.0.0
 [3.5.10]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.9...v3.5.10
 [3.5.9]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.8...v3.5.9
 [3.5.8]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.7...v3.5.8
