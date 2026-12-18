@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createSync } from './file-system-sync';
 import { targetIn } from './internal/copy-paths';
 import { accessMode, isMissing } from './operations/access';
@@ -18,7 +19,7 @@ import type { FileSystem } from './types';
  * Create an immutable working directory context without reading or creating the directory.
  * Relative paths resolve against the captured base. Absolute paths and `..` can leave it.
  *
- * @param directory Base path, relative to the current working directory or absolute.
+ * @param directory A path string or a file: URL for the working directory.
  * Defaults to `process.cwd()` when called.
  * @returns A context with promise-based I/O and a matching `sync` interface.
  * @example
@@ -26,8 +27,8 @@ import type { FileSystem } from './types';
  * const output = project.at('dist');
  * output.sync.mkdir();
  */
-export function createFs(directory = process.cwd()): FileSystem {
-  const pwd = path.resolve(directory);
+export function createFs(directory: string | URL = process.cwd()): FileSystem {
+  const pwd = path.resolve(typeof directory === 'string' ? directory : fileURLToPath(directory));
   const resolve = (file: string) => path.resolve(pwd, file);
 
   function readdir(dir?: string, options?: { encoding?: BufferEncoding }): Promise<string[]>;
@@ -77,7 +78,7 @@ export function createFs(directory = process.cwd()): FileSystem {
     },
     readdir,
     async *walk(dir = '.', options) {
-      yield* walk(resolve(dir), options);
+      yield* walk(pwd, resolve(dir), options);
     },
     async mkdir(dir = '.', options) {
       await mkdir(resolve(dir), options);

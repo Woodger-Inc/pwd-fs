@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, it } from 'node:test';
 import { createFs } from './index';
 import { createTmpDir, removeFixtureTree } from './test-utils';
@@ -90,5 +91,18 @@ describe('directory contexts', () => {
     assert.strictEqual(files.sync.read('binary', { encoding: 'hex' }), '00ff01');
     assert.deepStrictEqual(await files.readBuffer('binary'), payload);
     assert.deepStrictEqual(files.sync.readBuffer('binary'), payload);
+  });
+});
+
+describe('file URL contexts', () => {
+  it('decodes the file URL once and normalizes the directory', () => {
+    const pwd = path.resolve('space # %20');
+    const files = createFs(pathToFileURL(pwd + path.sep));
+    assert.strictEqual(files.pwd, pwd);
+    assert.strictEqual(files.sync.at('src').pwd, path.join(pwd, 'src'));
+  });
+
+  it('rejects a non-file URL', () => {
+    assert.throws(() => createFs(new URL('https://example.com/')), { code: 'ERR_INVALID_URL_SCHEME' });
   });
 });

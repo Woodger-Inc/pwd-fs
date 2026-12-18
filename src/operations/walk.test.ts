@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import { createFs, type WalkEntry } from '../index';
 import { createTmpDir, removeFixtureTree } from '../test-utils';
@@ -10,7 +11,7 @@ async function collect(entries: AsyncIterable<WalkEntry>) {
 }
 
 describe('walk', () => {
-  it('yields absolute paths below the root with depth and type information', async (t) => {
+  it('reports paths relative to pwd and depth relative to the walk root', async (t) => {
     const files = createFs(createTmpDir());
     t.after(() => removeFixtureTree(files.pwd));
     files.sync.mkdir('src/nested');
@@ -20,7 +21,12 @@ describe('walk', () => {
     assert.deepStrictEqual(entries.map(entry => entry.depth), [1, 2]);
     assert(entries[0]?.isDirectory());
     assert(entries[1]?.isFile());
-    assert.strictEqual(entries[1]?.path, files.resolve('src/nested/file'));
+    assert.deepStrictEqual(entries.map(entry => entry.type), ['directory', 'file']);
+    assert.strictEqual(entries[1]?.path, path.join('src', 'nested', 'file'));
+    assert.strictEqual(entries[1]?.absolutePath, files.resolve('src/nested/file'));
+    const nested = [...files.at('src').sync.walk()];
+    assert.strictEqual(nested[1]?.path, path.join('nested', 'file'));
+    assert.strictEqual(nested[1]?.absolutePath, entries[1]?.absolutePath);
     assert.deepStrictEqual([...files.sync.walk('src')].map(entry => entry.path), entries.map(entry => entry.path));
   });
 
@@ -40,7 +46,9 @@ describe('walk', () => {
     t.after(() => removeFixtureTree(files.pwd));
     files.sync.symlink('.', 'loop');
 
-    assert((await collect(files.walk()))[0]?.isSymbolicLink());
+    const [link] = await collect(files.walk());
+    assert(link?.isSymbolicLink());
+    assert.strictEqual(link?.type, 'symlink');
     assert.deepStrictEqual([...files.sync.walk('.', { symlinks: 'skip' })], []);
     await assert.rejects(collect(files.walk('.', { symlinks: 'follow' })), { code: 'ELOOP' });
     assert.throws(() => [...files.sync.walk('.', { symlinks: 'follow' })], { code: 'ELOOP' });
@@ -56,7 +64,8 @@ describe('walk', () => {
     files.sync.symlink('shared', 'src/b');
 
     const entries = await collect(files.walk('src', { symlinks: 'follow' }));
-    assert.strictEqual(entries.filter(entry => entry.isFile()).length, 2);
+    assert.strictEqual(entries.filter(entry => entry.type === 'directory').length, 2);
+    assert.strictEqual(entries.filter(entry => entry.type === 'file').length, 2);
   });
 
   it('observes cancellation between entries', async (t) => {
@@ -69,5 +78,35 @@ describe('walk', () => {
     controller.abort();
     await assert.rejects(iterator.next(), { name: 'AbortError' });
     assert.throws(() => files.sync.walk('.', { signal: controller.signal }).next(), { name: 'AbortError' });
+  });
+});
+
+describe('walk filter', () => {
+  it('skips rejected directories before descending and excludes individual files', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    files.sync.mkdir('src/ignored');
+    files.sync.symlink('src', 'src/ignored/back');
+    files.sync.write('src/main.ts', 'source');
+    files.sync.write('src/temp', 'temp');
+
+    const options = {
+      symlinks: 'follow' as const,
+      filter: (entry: WalkEntry) => entry.name !== 'ignored' && entry.name !== 'temp'
+    };
+    for (const entries of [await collect(files.walk('src', options)), [...files.sync.walk('src', options)]]) {
+      assert.deepStrictEqual(entries.map(entry => entry.path), [path.join('src', 'main.ts')]);
+      assert.strictEqual(entries[0]?.type, 'file');
+    }
+  });
+
+  it('propagates a filter failure during iteration', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    files.sync.write('file', '');
+    const error = new Error('filter failed');
+    const filter = () => { throw error; };
+    await assert.rejects(collect(files.walk('.', { filter })), reason => reason === error);
+    assert.throws(() => [...files.sync.walk('.', { filter })], reason => reason === error);
   });
 });

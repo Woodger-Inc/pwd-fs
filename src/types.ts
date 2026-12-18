@@ -101,6 +101,9 @@ export interface WriteOptions {
 
 /** Controls the depth and link handling of a lazy directory walk. */
 export interface WalkOptions {
+  /** Return false to skip an entry and its descendants. Runs synchronously. */
+  filter?: (entry: WalkEntry) => boolean;
+
   /** Stop iteration when the signal is aborted. */
   signal?: AbortSignal;
 
@@ -111,10 +114,19 @@ export interface WalkOptions {
   maxDepth?: number;
 }
 
+/** Entry classification after applying the walk's symlink policy. */
+export type EntryType = 'file' | 'directory' | 'symlink' | 'other';
+
 /** A descendant as observed during traversal. The selected link policy determines the reported file type. */
 export interface WalkEntry {
-  /** Absolute path through the traversed tree. */
+  /** Path relative to the context's pwd, including any starting subdirectory. */
   readonly path: string;
+
+  /** Absolute path through the traversed tree. */
+  readonly absolutePath: string;
+
+  /** File type reported under the selected symlink policy. */
+  readonly type: EntryType;
 
   /** Last component of the path. */
   readonly name: string;

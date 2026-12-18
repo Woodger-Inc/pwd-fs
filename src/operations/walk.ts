@@ -2,7 +2,7 @@ import fs, { type Stats } from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { checkPolicy, descend, type Entry } from '../internal/traversal';
-import type { WalkEntry, WalkOptions } from '../types';
+import type { EntryType, WalkEntry, WalkOptions } from '../types';
 
 function settings({ signal, symlinks = 'preserve', maxDepth }: WalkOptions) {
   checkPolicy(symlinks);
@@ -12,14 +12,24 @@ function settings({ signal, symlinks = 'preserve', maxDepth }: WalkOptions) {
   return { symlinks, signal, maxDepth: maxDepth ?? Infinity };
 }
 
-function describe({ path: file, depth, stats }: Entry): WalkEntry {
+function entryType(stats: Stats): EntryType {
+  if (stats.isFile()) return 'file';
+  if (stats.isDirectory()) return 'directory';
+  if (stats.isSymbolicLink()) return 'symlink';
+  return 'other';
+}
+
+function describe(pwd: string, { path: file, depth, stats }: Entry): WalkEntry {
+  const type = entryType(stats);
   return {
-    path: file,
+    path: path.relative(pwd, file),
+    absolutePath: file,
+    type,
     name: path.basename(file),
     depth,
-    isDirectory: () => stats.isDirectory(),
-    isFile: () => stats.isFile(),
-    isSymbolicLink: () => stats.isSymbolicLink()
+    isDirectory: () => type === 'directory',
+    isFile: () => type === 'file',
+    isSymbolicLink: () => type === 'symlink'
   };
 }
 
@@ -33,7 +43,7 @@ function ancestorsOfChildren(entry: Entry, parents: readonly Stats[]) {
   return undefined;
 }
 
-export async function* walk(root: string, options: WalkOptions = {}): AsyncGenerator<WalkEntry> {
+export async function* walk(pwd: string, root: string, options: WalkOptions = {}): AsyncGenerator<WalkEntry> {
   const { signal, maxDepth, symlinks } = settings(options);
 
   async function* visit(file: string, parents: readonly Stats[]): AsyncGenerator<WalkEntry> {
@@ -42,8 +52,11 @@ export async function* walk(root: string, options: WalkOptions = {}): AsyncGener
     signal?.throwIfAborted();
     if (symlinks === 'skip' && stats.isSymbolicLink()) return;
     const entry = { path: file, depth: parents.length, stats };
+    const child = entry.depth > 0 ? describe(pwd, entry) : undefined;
+    if (child && options.filter?.(child) === false) return;
+    signal?.throwIfAborted();
     const ancestors = ancestorsOfChildren(entry, parents);
-    if (entry.depth > 0) yield describe(entry);
+    if (child) yield child;
     signal?.throwIfAborted();
     if (ancestors && entry.depth < maxDepth) {
       for (const name of await fsp.readdir(file)) {
@@ -55,7 +68,7 @@ export async function* walk(root: string, options: WalkOptions = {}): AsyncGener
   yield* visit(root, []);
 }
 
-export function* walkSync(root: string, options: WalkOptions = {}): Generator<WalkEntry> {
+export function* walkSync(pwd: string, root: string, options: WalkOptions = {}): Generator<WalkEntry> {
   const { signal, maxDepth, symlinks } = settings(options);
 
   function* visit(file: string, parents: readonly Stats[]): Generator<WalkEntry> {
@@ -63,8 +76,11 @@ export function* walkSync(root: string, options: WalkOptions = {}): Generator<Wa
     const stats = symlinks === 'follow' ? fs.statSync(file) : fs.lstatSync(file);
     if (symlinks === 'skip' && stats.isSymbolicLink()) return;
     const entry = { path: file, depth: parents.length, stats };
+    const child = entry.depth > 0 ? describe(pwd, entry) : undefined;
+    if (child && options.filter?.(child) === false) return;
+    signal?.throwIfAborted();
     const ancestors = ancestorsOfChildren(entry, parents);
-    if (entry.depth > 0) yield describe(entry);
+    if (child) yield child;
     signal?.throwIfAborted();
     if (ancestors && entry.depth < maxDepth) {
       for (const name of fs.readdirSync(file)) {

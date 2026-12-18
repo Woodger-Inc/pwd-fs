@@ -54,7 +54,7 @@ export function createSync(pwd: string): FileSystemSync {
       writeSync(resolve(file), serialize(value, spaces), options);
     },
     readdir,
-    walk: (dir = '.', options) => walkSync(resolve(dir), options),
+    walk: (dir = '.', options) => walkSync(pwd, resolve(dir), options),
     mkdir: (dir = '.', options) => mkdirSync(resolve(dir), options),
     copyInto(source, directory, options) {
       const src = resolve(source);
