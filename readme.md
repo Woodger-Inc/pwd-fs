@@ -49,11 +49,13 @@ and option types with `import type`.
 | Task | API |
 | --- | --- |
 | Set the working directory | [`createFs`](#createfs), [`pwd`](#pwd), [`at`](#at), [`resolve`](#resolve), [`sync`](#sync) |
-| Read and write files | [`read`](#read), [`readBuffer`](#readbuffer), [`write`](#write), [`readJson`](#readjson), [`writeJson`](#writejson) |
+| Read and write files | [`read`](#read), [`readIfExists`](#readifexists), [`readBuffer`](#readbuffer), [`write`](#write) |
+| Parse and serialize JSON | [`readJson`](#readjson), [`readJsonIfExists`](#readjsonifexists), [`writeJson`](#writejson) |
 | Work with directories | [`mkdir`](#mkdir), [`readdir`](#readdir), [`walk`](#walk) |
 | Copy or move entries | [`copyInto`](#copyinto), [`copyTo`](#copyto), [`rename`](#rename) |
 | Delete entries | [`remove`](#remove), [`emptyDir`](#emptydir) |
-| Check access and metadata | [`exists`](#exists), [`access`](#access), [`stat`](#stat), [`lstat`](#lstat) |
+| Check access and metadata | [`exists`](#exists), [`access`](#access), [`stat`](#stat), [`statIfExists`](#statifexists), [`lstat`](#lstat) |
+| Identify a file or directory | [`isFile`](#isfile), [`isDirectory`](#isdirectory) |
 | Work with symbolic links | [`symlink`](#symlink), [`readlink`](#readlink), [`realpath`](#realpath) |
 | Manage permissions | [`chmod`](#chmod), [`chown`](#chown), [`bitmask`](#bitmask) |
 
@@ -69,7 +71,7 @@ See also [copy options](#copy-options), [link policies](#symbolic-link-policies)
   values directly and throws on failure. Synchronous I/O blocks the event loop.
 - `at` and `resolve` return immediately on either interface. `walk` returns
   a lazy iterator. Errors during traversal surface as you consume it.
-- All paths are strings. Each relative path, including both arguments of
+- Context methods take string paths. Each relative path, including both arguments of
   a two-path operation, resolves against the calling context's `pwd`.
   `copyInto` also accepts another context as its destination directory.
 - A successful `void` operation returns `undefined`. A successful
@@ -79,12 +81,14 @@ See also [copy options](#copy-options), [link policies](#symbolic-link-policies)
 
 #### `createFs`
 
-`createFs(directory?: string)` → `FileSystem`
+`createFs(directory?: string | URL)` → `FileSystem`
 
 Captures an absolute working directory and returns a frozen context.
 Omitting `directory` captures `process.cwd()` at the time of the call.
 A later `process.chdir()` leaves existing contexts unchanged. You can
-create a context before its directory exists.
+create a context before its directory exists. A `URL` must use the `file:`
+scheme. In an ES module, `createFs(new URL('./assets/', import.meta.url))`
+selects a directory next to the module. A string is always a filesystem path.
 
 ```ts
 import { createFs, type FileSystem, type FileSystemSync } from 'pwd-fs';
@@ -155,6 +159,15 @@ containing the Base64 representation of the file.
 | `flag` | `string` | `'r'` | How to open the file. See [Node.js file flags](https://nodejs.org/docs/latest-v20.x/api/fs.html#file-system-flags). |
 | `signal` | `AbortSignal` | Omitted | Requests cancellation of the read. |
 
+#### `readIfExists`
+
+`readIfExists(path: string, options?: BufferEncoding | ReadOptions)`
+→ `Promise<string | undefined>` or `string | undefined` with `sync`
+
+Accepts the same options as [`read`](#read). A missing file or link target
+(`ENOENT`) returns `undefined`. An empty file returns `''`. Other errors
+propagate. For a default value, use `(await fs.readIfExists('.env')) ?? ''`.
+
 #### `readBuffer`
 
 `readBuffer(path: string, options?: Omit<ReadOptions, 'encoding'>)`
@@ -181,10 +194,10 @@ readSample().catch(console.error);
 #### `write`
 
 `write(path: string, data: string | Uint8Array, options?: WriteOptions)`
-→ `Promise<void>` or `void` with `sync`
+→ `Promise<WriteResult>` or `WriteResult` with `sync`
 
-Creates a file or replaces its contents. The parent directory must already
-exist. `data` may also be a Node.js `Buffer`. An ordinary write through a
+Creates a file or replaces its contents. The parent directory must exist
+unless `parents` is enabled. `data` may be a Node.js `Buffer`. An ordinary write through a
 symbolic link addresses the link's target.
 
 | `WriteOptions` | Type | Default | Meaning |
@@ -192,8 +205,17 @@ symbolic link addresses the link's target.
 | `encoding` | `BufferEncoding` | `'utf8'` | Converts string data to bytes. Binary data is written directly. |
 | `flag` | `string` | `'w'` | Replace contents with `'w'`, append with `'a'` or create exclusively with `'wx'`. |
 | `mode` | `number` | `0o666` | Creation permissions subject to the process umask. Existing rwx permissions are preserved. |
+| `parents` | `boolean` | `false` | Create missing parent directories using the process umask. |
+| `ifChanged` | `boolean` | `false` | Compare the encoded bytes with the existing file and skip an identical write. |
 | `atomic` | `boolean` | `false` | Write a temporary file and rename it over the destination. See [atomic writes](#atomic-writes). |
 | `signal` | `AbortSignal` | Omitted | Request cancellation. An interrupted ordinary write can leave partial data. |
+
+`WriteResult` is `'written' | 'unchanged'`. By default, every successful
+write returns `'written'`. With `ifChanged: true`, matching bytes return
+`'unchanged'` and preserve the file's identity and modification time, even
+with `atomic: true`. Comparison can require read access and memory for the
+existing file. Concurrent writers can still change it after comparison.
+Only `'w'` or an omitted `flag` works with `ifChanged`. Other flags raise `TypeError`.
 
 Use `'wx'` to create a new file and fail with `EEXIST` if it already exists.
 This avoids a separate existence check. To change an existing file's
@@ -233,38 +255,69 @@ destination. The caller needs permission to create and rename entries there.
 
 `readJson(path: string)` → `Promise<unknown>` or `unknown` with `sync`
 
+`readJson<T>(path: string, decode: Decoder<T>)` → `Promise<Awaited<T>>`
+
+`sync.readJson<T>(path: string, decode: SyncDecoder<T>)` → `T`
+
 Reads UTF-8 text and parses it with `JSON.parse`. Invalid JSON raises
 `SyntaxError`. A valid value can be an object, array, primitive or `null`.
-Narrow the result before using its properties.
+Without a decoder, narrow the result before using its properties.
+
+`Decoder<T>` is a function `(value: unknown) => T`. Validate or transform
+the parsed value and return it. TypeScript infers the result from the
+decoder. The asynchronous reader awaits a returned promise. A `SyncDecoder<T>`
+must return a synchronous value. A promise causes a `TypeError`.
+
+#### `readJsonIfExists`
+
+`readJsonIfExists(path: string)` → `Promise<unknown>` or `unknown` with `sync`
+
+`readJsonIfExists<T>(path: string, decode: Decoder<T>)` → `Promise<Awaited<T> | undefined>`
+
+`sync.readJsonIfExists<T>(path: string, decode: SyncDecoder<T>)` → `T | undefined`
+
+For `ENOENT` during the read, the result is `undefined` and the decoder
+does not run. A JSON `null` remains `null` before decoding. Parse failures
+and decoder errors propagate, even if the decoder throws an error with
+code `ENOENT`. Without a decoder the type `unknown` already includes `undefined`.
 
 #### `writeJson`
 
 `writeJson(path: string, value: unknown, options?: JsonWriteOptions)`
-→ `Promise<void>` or `void` with `sync`
+→ `Promise<WriteResult>` or `WriteResult` with `sync`
 
 Serializes with `JSON.stringify` before opening the destination and writes
 UTF-8 without adding a trailing newline. Serialization failures leave an
 existing file untouched. A circular reference or a top-level `undefined`
-raises `TypeError`.
+raises `TypeError`. The result follows the [`write`](#write) rules.
 
 | `JsonWriteOptions` | Default | Meaning |
 | --- | --- | --- |
 | `spaces?: number` | `0` | Indentation per level. An integer from 0 to 10 is required. Other values raise `RangeError`. |
 | `mode?: number` | `0o666` | Creation permissions, subject to the process umask. |
+| `parents?: boolean` | `false` | Create missing parents after successful serialization. |
+| `ifChanged?: boolean` | `false` | Compare serialized UTF-8 bytes including indentation. |
 | `atomic?: boolean` | `false` | Use the same [replacement rules](#atomic-writes) as `write`. |
 | `signal?: AbortSignal` | Omitted | Request cancellation of the write. |
 
 ```ts
 import { createFs } from 'pwd-fs';
 
+function decodeConfig(value: unknown) {
+  if (value && typeof value === 'object' && 'port' in value && typeof value.port === 'number') {
+    return { port: value.port };
+  }
+  throw new TypeError('Expected a numeric port');
+}
+
 async function loadConfig() {
   const fs = createFs();
-  await fs.writeJson('config.json', { port: 3000 }, { spaces: 2, atomic: true });
-
-  const value = await fs.readJson('config.json');
-  if (value && typeof value === 'object' && 'port' in value && typeof value.port === 'number') {
-    console.log(value.port); // 3000
-  }
+  const file = 'config/app.json';
+  await fs.writeJson(file, { port: 3000 }, { parents: true, spaces: 2, atomic: true });
+  const config = await fs.readJson(file, decodeConfig);
+  console.log(config.port); // 3000
+  const local = fs.sync.readJsonIfExists('config/local.json', decodeConfig);
+  console.log(local?.port ?? config.port);
 }
 
 loadConfig().catch(console.error);
@@ -323,12 +376,14 @@ A string resolves against the source context. An object supplies its own `pwd`.
 
 #### `copyTo`
 
-`copyTo(source: string, destination: string, options?: CopyOptions)`
+`copyTo(source: string, destination: string, options?: CopyToOptions)`
 → `Promise<void>` or `void` with `sync`
 
-Copies to the exact destination path. The parent must exist. An existing
-directory at the destination counts as a collision, even when the source
-is a directory.
+Copies to the exact destination path. `CopyToOptions` extends `CopyOptions`
+with `parents?: boolean`, which defaults to `false`. Set `parents: true` to
+create missing parent directories. A skipped source leaves them untouched.
+An existing directory at the destination counts as a collision, even when
+the source is a directory.
 
 | Call | Resulting path |
 | --- | --- |
@@ -353,7 +408,8 @@ Both methods recurse into directories. They share `CopyOptions`.
 **Replacement removes the old target before copying.** When replacing
 a directory, existing entries absent from the source disappear. A target
 link is removed as an entry, leaving its referent in place. A missing
-source or destination parent normally raises `ENOENT`.
+source or required destination parent raises `ENOENT`. Replacement respects
+the protected directories described under [`remove`](#remove).
 
 The filter must return a boolean synchronously, even for an asynchronous
 copy. Returning `false` for the root skips the entire operation. With
@@ -404,7 +460,9 @@ files, so a copied executable loses its execute bits. Use [`chmod`](#chmod) to s
 | `0o077` | `0o700` | `0o600` |
 
 For [`write`](#write) and [`writeJson`](#writejson), specify the creation
-`mode` directly. The process umask applies to those operations.
+`mode` directly. The process umask applies to those operations and to parent
+directories created with `parents: true`, including by `copyTo`. The copy
+`umask` option applies only to the copied tree.
 
 #### `rename`
 
@@ -418,13 +476,22 @@ destination can be replaced. A move across filesystems can fail with
 
 #### `remove`
 
-`remove(path: string, options?: TraversalOptions)`
+`remove(path: string, options?: RemoveOptions)`
 → `Promise<void>` or `void` with `sync`
 
-Deletes a file, a symbolic link, or a directory and its descendants.
-Removing a link deletes only the link. A missing path raises `ENOENT`.
-The path is required. Passing `'.'` explicitly removes the context directory
-itself.
+Deletes a file, symbolic link or empty directory. Removing a link leaves
+its target in place. A non-empty directory requires `recursive: true`.
+
+| `RemoveOptions` | Default | Meaning |
+| --- | --- | --- |
+| `recursive?: boolean` | `false` | Remove the directory's descendants before deleting the directory. |
+| `force?: boolean` | `false` | Ignore `ENOENT` for missing entries. Other errors propagate. |
+
+Use `await fs.remove('build', { recursive: true, force: true })` to remove
+a generated tree that may be absent. Removing `pwd`, any of its ancestors
+or a filesystem root raises `ERR_FS_PROTECTED_PATH`. The check covers
+normalized paths and aliases through directory links. Neither option
+disables it. A context still permits operations outside `pwd`.
 
 #### `emptyDir`
 
@@ -432,6 +499,8 @@ itself.
 → `Promise<void>` or `void` with `sync`
 
 Deletes all children and keeps the directory. An empty directory succeeds.
+`emptyDir('.')` clears the current context. Ancestors and filesystem roots
+remain protected.
 A missing path raises `ENOENT`. A file or a symbolic link at the starting
 path raises `ENOTDIR`, even if the link points to a directory.
 
@@ -439,7 +508,7 @@ Both deletion methods accept [`TraversalOptions`](#concurrency-and-cancellation)
 They remove links encountered inside a directory without following them.
 
 ```ts
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFs } from 'pwd-fs';
@@ -456,7 +525,7 @@ async function cleanScratchDirectory() {
     console.log(await fs.exists('cache'));  // false
   }
   finally {
-    await fs.remove('.');
+    await rm(fs.pwd, { recursive: true, force: true });
   }
 }
 
@@ -503,6 +572,27 @@ Returns the target's `Stats` from `node:fs`. Follows symbolic links.
 A dangling link raises `ENOENT`. Use `stats.isFile()` and
 `stats.isDirectory()` to identify the target, `stats.size` for its size
 in bytes and [`bitmask(stats.mode)`](#bitmask) for its permission bits.
+
+#### `statIfExists`
+
+`statIfExists(path: string)` → `Promise<Stats | undefined>` or `Stats | undefined` with `sync`
+
+Follows links like [`stat`](#stat). Returns `undefined` only for `ENOENT`,
+including a missing link target. Other filesystem errors propagate.
+
+#### `isFile`
+
+`isFile(path: string)` → `Promise<boolean>` or `boolean` with `sync`
+
+Returns `true` for a regular file or a link to one. A missing target or
+another file type returns `false`. Other filesystem errors propagate.
+
+#### `isDirectory`
+
+`isDirectory(path: string)` → `Promise<boolean>` or `boolean` with `sync`
+
+Returns `true` for a directory or a link to one. A missing target or
+another file type returns `false`. Other filesystem errors propagate.
 
 #### `lstat`
 
@@ -634,31 +724,44 @@ at a time as iteration advances. Stop early with `break`.
 | `WalkOptions` | Default | Meaning |
 | --- | --- | --- |
 | `maxDepth?: number` | Unlimited | A non-negative safe integer. `0` yields nothing, `1` visits immediate children. Invalid values raise `RangeError`. |
+| `filter?: (entry: WalkEntry) => boolean` | Include all | Return `false` synchronously to omit the entry and skip its entire subtree. |
 | `symlinks?: SymlinkPolicy` | `'preserve'` | Controls which links appear and whether to descend through them. |
 | `signal?: AbortSignal` | Omitted | Stop traversal when aborted. |
 
 Each `WalkEntry` describes a single path at the time it was visited.
+The filter receives the same entry the iterator would yield, after applying
+the link policy. It never sees the starting directory. To select files while
+still descending into directories, test `entry.type` inside the loop.
 
 | Member | Type | Meaning |
 | --- | --- | --- |
-| `path` | `string` | Absolute path through the traversed tree. Can be passed directly to a context method. |
 | `name` | `string` | Last component of the path. |
+| `path` | `string` | Path relative to the context's `pwd`. Pass it directly to `read` or `write`. |
+| `absolutePath` | `string` | Absolute path through the traversed tree, including any link names. |
+| `type` | `EntryType` | One of `'file'`, `'directory'`, `'symlink'` or `'other'`, according to the link policy. |
 | `depth` | `number` | Distance from the starting directory. Its children have depth 1. |
 | `isFile()` | `boolean` | The entry is a regular file. |
 | `isDirectory()` | `boolean` | The entry is a directory. |
 | `isSymbolicLink()` | `boolean` | The entry is a link reported under `'preserve'`. |
+
+For `src/lib/main.ts`, `fs.walk('src')` yields `src/lib/main.ts` and
+`fs.at('src').walk()` yields `lib/main.ts`. Both report depth `2` and the
+same `absolutePath`. Paths use the platform's separators. An entry outside
+`pwd` can contain `..` or an absolute path on a different Windows drive.
 
 ```ts
 import { createFs } from 'pwd-fs';
 
 async function listSources() {
   const fs = createFs();
-  for await (const entry of fs.walk('.', { maxDepth: 2, symlinks: 'skip' })) {
-    if (entry.isFile() && entry.name.endsWith('.ts')) console.log(entry.path);
+  await fs.write('src/lib/main.ts', 'export const value = 42;', { parents: true });
+  for await (const entry of fs.walk('src')) {
+    if (entry.type === 'file') console.log(entry.path); // src/lib/main.ts
   }
 
-  for (const entry of fs.sync.walk('.', { maxDepth: 1 })) {
-    if (entry.isDirectory()) console.log(entry.name);
+  const src = fs.sync.at('src');
+  for (const entry of src.walk('.', { filter: entry => entry.name !== 'node_modules' })) {
+    if (entry.type === 'file') console.log(entry.path); // lib/main.ts
   }
 }
 
@@ -685,8 +788,8 @@ can each be visited. Following a dangling link normally raises `ENOENT`.
 
 #### Concurrency and Cancellation
 
-`TraversalOptions` applies to `remove` and `emptyDir` and is inherited by
-`CopyOptions`, `PermissionOptions` and `ChownOptions`.
+`emptyDir` accepts `TraversalOptions` directly. `RemoveOptions`, `CopyOptions`,
+`CopyToOptions`, `PermissionOptions` and `ChownOptions` inherit those settings.
 
 - `concurrency?: number` limits the number of active branches across the
   entire asynchronous operation. It defaults to `8` and must be a positive
@@ -698,7 +801,7 @@ can each be visited. Following a dangling link normally raises `ENOENT`.
   already made can remain on disk.
 
 `walk` is driven by the consumer and accepts `signal` without a concurrency
-setting. `read`, `readBuffer`, `write` and `writeJson` also accept a signal.
+setting. `read`, `readIfExists`, `readBuffer`, `write` and `writeJson` also accept a signal.
 A synchronous call can check a signal that has already been aborted, but
 cannot process a timer while it blocks the event loop.
 
@@ -713,9 +816,11 @@ expected cases. For an iterator, surround the loop with `try` and `catch`.
 | `ENOENT` | A path component or a followed link target is missing. |
 | `EEXIST` | A copy destination exists, a link name is taken, or exclusive creation failed. |
 | `ENOTDIR` | A directory was required, for example at the root of `emptyDir`. |
+| `ENOTEMPTY` | A directory still has children and removal was requested without `recursive: true`. |
 | `EACCES` or `EPERM` | The process lacks permission for the operation. |
 | `ELOOP` | Following a link creates a cycle. |
 | `ERR_FS_PATH_OVERLAP` | The copy source and final destination overlap. The error includes `path` and `dest`. |
+| `ERR_FS_PROTECTED_PATH` | Removal or replacement would delete a protected directory. The error includes `path`. |
 | `ERR_FS_ATOMIC_TARGET` | The atomic write target exists and is not a regular file. The error includes `path`. |
 
 This example treats only a missing configuration as optional. Invalid JSON
@@ -725,15 +830,8 @@ and permission errors still reach the caller.
 import { createFs } from 'pwd-fs';
 
 async function readOptionalConfig(): Promise<unknown> {
-  try {
-    return await createFs().readJson('optional.json');
-  }
-  catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-      return {};
-    }
-    throw error;
-  }
+  const value = await createFs().readJsonIfExists('optional.json');
+  return value === undefined ? {} : value;
 }
 
 readOptionalConfig().then(console.log).catch(console.error);

@@ -15,9 +15,19 @@ and use `const fs = createFs()` for the current working directory or
 | `pfs.stat(path)` | `fs.lstat(path)` for the original link behavior |
 | `pfs.copy(src, dir)` | `fs.copyInto(src, dir, { symlinks: 'follow' })` for the original link behavior |
 | `pfs.append(path, data)` | `fs.write(path, data, { flag: 'a' })` |
+| `pfs.remove(path)` on a non-empty directory | `fs.remove(path, { recursive: true })` |
 | `write` with `umask` | Use `mode` on creation or `chmod` to explicitly change permissions |
 | Recursive `chmod` or `chown` | Set `recursive: true` and choose the link policy explicitly |
 | `PoweredFileSystem.bitmask(mode)` | Named export `bitmask(mode)` |
+
+`write` now returns a `WriteResult`. If a wrapper promises `void`, await the
+write without returning its value. With `ifChanged: true`, an identical
+file returns `'unchanged'`. Any successful write returns `'written'`.
+
+`remove` protects the context directory, its ancestors and filesystem roots.
+Use `fs.emptyDir('.')` to clear the context's contents. To delete the entire
+directory, call `remove` from a parent context and name the directory
+explicitly. Set `force: true` to tolerate a missing path.
 
 See the [API reference](../readme.md#api-reference) for signatures, options
 and examples.

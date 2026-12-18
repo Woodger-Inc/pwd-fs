@@ -2,8 +2,8 @@
 
 - [Getting Started](./getting-started.md) shows how to create a context,
   derive a working directory and resolve paths.
-- [File Workflows](./file-workflows.md) copies files, walks a tree and
-  writes a JSON manifest.
+- [File Workflows](./file-workflows.md) walks a tree, skips unchanged output,
+  copies assets and writes a JSON manifest.
 - [Sync Mode and Errors](./sync-mode-and-errors.md) covers synchronous I/O,
   missing paths and cancellation.
 

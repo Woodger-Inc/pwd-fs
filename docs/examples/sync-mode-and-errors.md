@@ -30,21 +30,16 @@ import { createFs } from 'pwd-fs';
 const files = createFs();
 
 async function readOptionalConfig(): Promise<unknown> {
-  try {
-    return await files.readJson('optional.json');
-  }
-  catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-      return {};
-    }
-    throw error;
-  }
+  const config = await files.readJsonIfExists('optional.json');
+  return config === undefined ? {} : config;
 }
 
 readOptionalConfig().then(console.log).catch(console.error);
 ```
 
-Use `exists(path)` for an existence query. Access errors propagate.
+`readIfExists`, `readJsonIfExists` and `statIfExists` return `undefined` only
+when the path is missing. Invalid JSON and access errors propagate.
+Use `exists(path)` for an existence query.
 Use `access(path, 'r')` to check read permission explicitly.
 
 ## Stop a Traversal

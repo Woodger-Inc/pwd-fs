@@ -16,7 +16,12 @@ dates correspond to the commits referenced by those tags.
 - Added `createFs()`, immutable directory contexts, `at()` and a matching
   synchronous interface under `fs.sync`.
 - Added `exists`, `access`, `lstat`, `readBuffer`, `copyInto` and `copyTo`.
-- Added lazy directory traversal, JSON helpers and optional atomic writes.
+- Added file URL support in `createFs` and lazy `walk` with a subtree filter,
+  context-relative `path`, `absolutePath` and `type` on each `WalkEntry`.
+- Added `readIfExists`, `readJsonIfExists`, `statIfExists`, `isFile` and `isDirectory`.
+- Added JSON readers with optional typed decoders and a UTF-8 JSON writer.
+- Added optional atomic writes, `ifChanged` and `WriteResult` for `write` and
+  `writeJson`. Both writers and `copyTo` accept `parents` for missing directories.
 - Added concurrency limits and cancellation to recursive operations.
   Asynchronous traversal waits for active branches to settle on failure.
 
@@ -27,6 +32,9 @@ dates correspond to the commits referenced by those tags.
   Overlapping copy paths now raise `ERR_FS_PATH_OVERLAP`.
 - Made recursive ownership and permission changes opt-in. They skip links
   by default during traversal.
+- Required `recursive: true` to remove non-empty directories. Added `force`
+  for missing entries and protected working directories, their ancestors and
+  filesystem roots during removal and copy replacement.
 - Changed `write` to preserve existing permissions and accept a creation
   `mode` subject to the process umask.
 - Updated TypeScript to 7.1.2, Oxlint to 1.98.0, `oxlint-tsgolint` to 7.1.2000,
