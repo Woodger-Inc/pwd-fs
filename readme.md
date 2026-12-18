@@ -17,6 +17,10 @@ The 4.x API requires Node.js 24.8.0 or later. For upgrades, see the
 npm install pwd-fs
 ```
 
+Use `createFs` to set a base directory for relative paths and `at` to work
+in its subdirectories. This example writes `project/src/hello.txt`, copies
+it to `project/dist/hello.txt` and prints `Hello world` from the copy.
+
 ```ts
 import { createFs } from 'pwd-fs';
 
