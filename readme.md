@@ -194,6 +194,8 @@ See manuals [symlink(2)](http://man7.org/linux/man-pages/man2/symlink.2.html).
 
 Asynchronously copies a file or directory recursively into `dir`. The destination directory must exist. The created target is `path.join(dir, path.basename(src))`.
 
+The source and target must be separate. Copying a directory into its own tree or replacing an ancestor of the source fails, including through a symbolic link to the destination directory. If the target entry itself is a symbolic link, `overwrite: true` replaces that link and leaves the file or directory it points to untouched.
+
 ```ts
 import { pfs } from 'pwd-fs';
 

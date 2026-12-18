@@ -11,6 +11,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { checkCopyPathsSync } from './copy-paths';
 import type { ICopyOptions } from './recurse-io';
 
 /**
@@ -66,15 +67,18 @@ export function copySync(src: string, dir: string, options: ICopyOptions) {
     return;
   }
 
-  if (stat.isDirectory()) {
-    const list = fs.readdirSync(src);
+  const list = stat.isDirectory() ? fs.readdirSync(src) : undefined;
+  if (list || options.overwrite) {
+    checkCopyPathsSync(src, dir);
+  }
+
+  if (options.overwrite) {
+    // Remove the entry even when it is a link whose target is missing.
+    fs.rmSync(dest, { recursive: true, force: true });
+  }
+
+  if (list) {
     const mode = 0o777 & ~options.umask;
-
-    // Overwrite is implemented as replace-before-copy to support directory targets.
-    if (options.overwrite && fs.existsSync(dest)) {
-      removeSync(dest);
-    }
-
     fs.mkdirSync(dest, { mode });
 
     for (const loc of list) {
@@ -82,14 +86,7 @@ export function copySync(src: string, dir: string, options: ICopyOptions) {
     }
   }
   else {
-    // Match directory behavior by replacing the existing target before writing.
-    if (options.overwrite && fs.existsSync(dest)) {
-      removeSync(dest);
-    }
-
-    const flags = options.overwrite ? 0 : fs.constants.COPYFILE_EXCL;
-    
-    fs.copyFileSync(src, dest, flags);
+    fs.copyFileSync(src, dest, fs.constants.COPYFILE_EXCL);
     fs.chmodSync(dest, 0o666 & ~options.umask);
   }
 }

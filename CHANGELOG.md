@@ -13,6 +13,9 @@ dates correspond to the commits referenced by those tags.
 
 ### Fixed
 
+- Prevented recursive copies into the source tree and overwrites that would
+  remove the source, including through directory links.
+- Fixed synchronous replacement of dangling symbolic links.
 - Made asynchronous copy filter exceptions and invalid permission or ownership
   arguments reject the returned promise. Preserved errors from other JavaScript
   contexts during normalization.

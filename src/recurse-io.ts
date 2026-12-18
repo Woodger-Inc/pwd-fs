@@ -11,6 +11,7 @@
 
 import fs, { NoParamCallback } from 'node:fs';
 import path from 'node:path';
+import { checkCopyPaths } from './copy-paths';
 import { normalizeError } from './powered-file-system/normalize-error';
 
 export interface ICopyOptions {
@@ -165,6 +166,30 @@ export function copy(src: string, dir: string, options: ICopyOptions, callback: 
       return callback(normalizeError(reason));
     }
 
+    const prepareTarget = (create: () => void) => {
+      const replace: NoParamCallback = (err) => {
+        if (err) return callback(err);
+        if (!options.overwrite) return create();
+
+        fs.rm(dest, { recursive: true, force: true }, (err) => {
+          if (err) return callback(err);
+
+          create();
+        });
+      };
+
+      try {
+        if (!stat.isDirectory() && !options.overwrite) {
+          return create();
+        }
+
+        checkCopyPaths(src, dir, replace);
+      }
+      catch (reason) {
+        callback(normalizeError(reason));
+      }
+    };
+
     if (stat.isDirectory()) {
       fs.readdir(src, (err, list) => {
         if (err) {
@@ -173,7 +198,7 @@ export function copy(src: string, dir: string, options: ICopyOptions, callback: 
 
         const mode = 0o777 & ~options.umask;
 
-        const create = () => {
+        prepareTarget(() => {
           fs.mkdir(dest, { mode }, (err) => {
             if (err) {
               if (err.code === 'EEXIST') {
@@ -201,87 +226,19 @@ export function copy(src: string, dir: string, options: ICopyOptions, callback: 
               });
             }
           });
-        };
-
-        if (!options.overwrite) {
-          return create();
-        }
-
-        // Overwrite is implemented as replace-before-copy to support directory targets.
-        fs.lstat(dest, (err, destStat) => {
-          if (err) {
-            if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-              return create();
-            }
-
-            return callback(err);
-          }
-
-          if (destStat.isDirectory()) {
-            return remove(dest, (err) => {
-              if (err) {
-                return callback(err);
-              }
-
-              create();
-            });
-          }
-
-          fs.unlink(dest, (err) => {
-            if (err) {
-              return callback(err);
-            }
-
-            create();
-          });
         });
       });
     }
     else {
       const mode = 0o666 & ~options.umask;
 
-      const write = () => {
-        const flags = options.overwrite ? 0 : fs.constants.COPYFILE_EXCL;
-
-        fs.copyFile(src, dest, flags, (err) => {
+      prepareTarget(() => {
+        fs.copyFile(src, dest, fs.constants.COPYFILE_EXCL, (err) => {
           if (err) {
             return callback(err);
           }
 
           fs.chmod(dest, mode, callback);
-        });
-      };
-
-      if (!options.overwrite) {
-        return write();
-      }
-
-      // Match directory behavior by replacing the existing target before writing.
-      fs.lstat(dest, (err, destStat) => {
-        if (err) {
-          if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-            return write();
-          }
-
-          return callback(err);
-        }
-
-        if (destStat.isDirectory()) {
-          return remove(dest, (err) => {
-            if (err) {
-              return callback(err);
-            }
-
-            write();
-          });
-        }
-
-        fs.unlink(dest, (err) => {
-          if (err) {
-            return callback(err);
-          }
-
-          write();
         });
       });
     }

@@ -80,6 +80,34 @@ describe('copy', () => {
     assert.strictEqual(fs.readFileSync(target, 'utf8'), 'original');
   });
 
+  it('rejects an invalid destination during overwrite checks', async () => {
+    await assert.rejects(pfs.copy(path.join(tmpDir, 'tings.txt'), 'invalid\0dir', {
+      overwrite: true
+    }), { code: 'ERR_INVALID_ARG_VALUE' });
+  });
+
+  it('preserves the source when a destination directory link aliases its parent', async () => {
+    const src = path.join(tmpDir, 'tings.txt');
+    const alias = path.join(tmpDir, 'alias');
+    createFixtureTree({ [alias]: { type: 'symlink', target: tmpDir } });
+
+    await assert.rejects(pfs.copy(src, alias, { overwrite: true }));
+
+    assert.strictEqual(fs.readFileSync(src, 'utf8'), 'fixture content');
+  });
+
+  it('rejects a destination below the source before creating a copy', async () => {
+    const src = path.join(tmpDir, 'source');
+    const dest = path.join(src, 'out');
+    fs.mkdirSync(dest, { recursive: true });
+
+    await assert.rejects(pfs.copy(src, dest, {
+      filter: (entry) => entry === src || entry === dest
+    }));
+
+    assert.deepStrictEqual(fs.readdirSync(dest), []);
+  });
+
   it('replaces an existing target file when overwrite is enabled', async () => {
     fs.writeFileSync(path.join(tmpDir, 'digest', 'tings.txt'), 'old');
 
@@ -90,6 +118,23 @@ describe('copy', () => {
     const content = fs.readFileSync(path.join(tmpDir, 'digest', 'tings.txt'), 'utf8');
 
     assert.strictEqual(content, 'fixture content');
+  });
+
+  it('replaces a target link without removing the directory it points to', async () => {
+    const src = path.join(tmpDir, 'source');
+    const dest = path.join(tmpDir, 'digest');
+    const target = path.join(dest, 'source');
+    const original = path.join(src, 'entry');
+    createFixtureTree({
+      [original]: { type: 'file', data: 'original' },
+      [target]: { type: 'symlink', target: src }
+    });
+
+    await pfs.copy(src, dest, { overwrite: true });
+
+    assert(fs.lstatSync(target).isDirectory());
+    assert.strictEqual(fs.readFileSync(original, 'utf8'), 'original');
+    assert.strictEqual(fs.readFileSync(path.join(target, 'entry'), 'utf8'), 'original');
   });
 
   it('skips matching entries when filter returns false', async () => {
@@ -176,6 +221,46 @@ describe('copy', () => {
         sync: true
       });
     });
+  });
+
+  it('preserves the source when the replacement target contains it with sync option', () => {
+    const src = path.join(tmpDir, 'tree', 'nested', 'tree');
+    const file = path.join(src, 'entry');
+    createFixtureTree({ [file]: { type: 'file', data: 'original' } });
+
+    assert.throws(() => pfs.copy(src, tmpDir, { sync: true, overwrite: true }));
+
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), 'original');
+  });
+
+  it('rejects a link into the source tree with sync option', () => {
+    const src = path.join(tmpDir, 'source');
+    const dest = path.join(src, 'out');
+    const alias = path.join(tmpDir, 'alias');
+    createFixtureTree({
+      [dest]: { type: 'directory' },
+      [alias]: { type: 'symlink', target: dest }
+    });
+
+    assert.throws(() => pfs.copy(src, alias, {
+      sync: true,
+      filter: (entry) => entry === src || entry === dest
+    }));
+
+    assert.deepStrictEqual(fs.readdirSync(dest), []);
+  });
+
+  it('replaces a dangling target link without writing through it with sync option', () => {
+    const dest = path.join(tmpDir, 'digest');
+    const link = path.join(dest, 'tings.txt');
+    const missing = path.join(tmpDir, 'missing');
+    fs.symlinkSync(missing, link, 'file');
+
+    pfs.copy(path.join(tmpDir, 'tings.txt'), dest, { sync: true, overwrite: true });
+
+    assert(fs.lstatSync(link).isFile());
+    assert.strictEqual(fs.readFileSync(link, 'utf8'), 'fixture content');
+    assert.strictEqual(fs.existsSync(missing), false);
   });
 
   it('replaces an existing target file when overwrite is enabled with sync option', () => {
