@@ -38,7 +38,7 @@
   "scripts": {
     "build": "tsc",
     "prepare": "tsc",
-    "test": "fwa --prune",
+    "test": "fwa",
     "lint": "oxlint src"
   },
   "devDependencies": {

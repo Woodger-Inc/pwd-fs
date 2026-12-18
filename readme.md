@@ -970,6 +970,22 @@ async function readOptionalConfig(): Promise<unknown> {
 readOptionalConfig().then(console.log).catch(console.error);
 ```
 
+## Development
+
+Follow the [Woodger development policies](https://woodger.org/development).
+From the repository root, run the same checks as CI.
+
+```bash
+npm ci --strict-peer-deps
+npm run build
+npm run lint
+npm test
+```
+
+`npm test` runs compiled tests from `dist/`. Rebuild after editing TypeScript.
+If a compiled test has no matching source, the runner reports it and stops.
+Check the reported paths and remove only obsolete build artifacts before retrying.
+
 ## License
 
 Licensed under the [MIT License](LICENSE).

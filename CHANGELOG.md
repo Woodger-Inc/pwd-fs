@@ -31,6 +31,8 @@ dates correspond to the commits referenced by those tags.
 
 ### Changed
 
+- Changed `npm test` to report compiled tests without source files and stop
+  without deleting them.
 - Raised the minimum Node.js version to 24.8.0.
 - Changed `stat` to follow symbolic links. Copy preserves links by default.
   Overlapping copy paths now raise `ERR_FS_PATH_OVERLAP`.
