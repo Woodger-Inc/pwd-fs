@@ -1,7 +1,8 @@
 node_modules/
+.github/
 package-lock.json
 .oxlintrc.json
-docs/policy/
+docs/
 src/
 tsconfig*.json
 **/*.test.*

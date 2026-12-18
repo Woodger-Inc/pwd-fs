@@ -11,6 +11,81 @@ dates correspond to the commits referenced by those tags.
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-18
+
+Version 4.0 requires Node.js 24.8.0 or later. Replace the default class
+export and the `pfs` singleton with `createFs()`. See
+[Migrating from 3.x to 4.0](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/migration-3-to-4.md)
+for API replacements and changes to file permissions and recursive operations.
+
+### Added
+
+- Added `createFs()`, immutable directory contexts, `at()` and a matching
+  synchronous interface under `fs.sync`.
+- Added `exists`, `access`, `lstat`, `readBuffer`, `copyInto` and `copyTo`.
+- Added file URL support in `createFs` and lazy `walk` with a subtree filter,
+  context-relative `path`, `absolutePath` and `type` on each `WalkEntry`.
+- Added `glob` and `sync.glob` with entry type filtering, exclusions and cancellation.
+- Added `exclude` patterns to `walk`, `copyInto` and `copyTo`.
+- Added `createTempFs`, `tempDir` and `sync.tempDir` for automatic cleanup with
+  `await using` and `using`.
+- Added `readIfExists`, `readJsonIfExists`, `statIfExists`, `isFile` and `isDirectory`.
+- Added JSON readers with optional typed decoders and a UTF-8 JSON writer.
+- Added optional atomic writes, `ifChanged` and `WriteResult` for `write` and
+  `writeJson`. Both writers and `copyTo` accept `parents` for missing directories.
+- Added concurrency limits and cancellation to recursive operations.
+  Asynchronous traversal waits for active branches to settle on failure.
+
+### Changed
+
+- Changed `npm test` to report compiled tests without source files and stop
+  without deleting them.
+- Replaced `read(path, { encoding: null })` with `readBuffer(path)` for binary data.
+- Changed `stat` to follow symbolic links. Copy preserves links by default.
+  Overlapping copy paths now raise `ERR_FS_PATH_OVERLAP`.
+- Made recursive ownership and permission changes opt-in. They skip links
+  by default during traversal.
+- Required `recursive: true` to remove non-empty directories. Added `force`
+  for missing entries and protected working directories, their ancestors and
+  filesystem roots during removal and copy replacement.
+- Changed `write` to return a `WriteResult` instead of `void`, preserve existing
+  permissions and accept a creation `mode` subject to the process umask.
+- Made `mkdir`, `copyInto` and `copyTo` respect native creation permissions by
+  default. On POSIX, copies use each source entry's rwx bits as an upper
+  bound, including when the caller supplies an explicit `umask`.
+- Updated TypeScript to 7.1.2, Oxlint to 1.98.0, `oxlint-tsgolint` to 7.1.2000,
+  and `fwa` to 2.2.1.
+- Targeted ES2025 with NodeNext modules and `@types/node` 24.19.5 in the
+  TypeScript build and enabled checks for isolated compilation, switch
+  fallthrough, and unused locals and parameters.
+- Updated repository links after the move to `Woodger-Inc/pwd-fs` and removed
+  the explicit `bugs` and `homepage` fields from the npm manifest.
+
+### Fixed
+
+- Prevented false `ELOOP` errors when distinct directory IDs round to the
+  same JavaScript number during traversal.
+- Rechecked source directory permissions after copy filters run to avoid
+  granting extra access when a filter replaces the source.
+- Prevented recursive copies into the source tree and overwrites that would
+  remove the source, including through directory links.
+- Fixed synchronous replacement of dangling symbolic links.
+- Made asynchronous copy filter exceptions and invalid permission or ownership
+  arguments reject the returned promise. Preserved errors from other JavaScript
+  contexts during normalization.
+- Preserved each entry's own user and group IDs when omitted from recursive
+  ownership changes.
+- Made `mkdir()` reject an existing file and applied the requested mask to new
+  directories created by `mkdir()`, `copyInto()` and `copyTo()` on POSIX.
+
+### Removed
+
+- Removed the default export, `PoweredFileSystem`, the `pfs` singleton,
+  `{ sync: true }`, `test`, `copy` and the deprecated `append` method.
+- Removed contributor policies from the repository.
+- Excluded `docs/` from the npm package. The examples are available on GitHub
+  under `docs/examples/`.
+
 ## [3.5.10] - 2026-08-13
 
 ### Changed
@@ -498,57 +573,58 @@ dates correspond to the commits referenced by those tags.
 - Added promise-based file operations and recursive helpers for permissions,
   copying, removal, and directory creation.
 
-[Unreleased]: https://github.com/woodger/pwd-fs/compare/v3.5.10...HEAD
-[3.5.10]: https://github.com/woodger/pwd-fs/compare/v3.5.9...v3.5.10
-[3.5.9]: https://github.com/woodger/pwd-fs/compare/v3.5.8...v3.5.9
-[3.5.8]: https://github.com/woodger/pwd-fs/compare/v3.5.7...v3.5.8
-[3.5.7]: https://github.com/woodger/pwd-fs/compare/v3.5.6...v3.5.7
-[3.5.6]: https://github.com/woodger/pwd-fs/compare/v3.5.5...v3.5.6
-[3.5.5]: https://github.com/woodger/pwd-fs/compare/v3.5.4...v3.5.5
-[3.5.4]: https://github.com/woodger/pwd-fs/compare/v3.5.3...v3.5.4
-[3.5.3]: https://github.com/woodger/pwd-fs/compare/v3.5.2...v3.5.3
-[3.5.2]: https://github.com/woodger/pwd-fs/compare/v3.5.1...v3.5.2
-[3.5.1]: https://github.com/woodger/pwd-fs/compare/v3.5.0...v3.5.1
-[3.5.0]: https://github.com/woodger/pwd-fs/compare/v3.4.0...v3.5.0
-[3.4.0]: https://github.com/woodger/pwd-fs/compare/v3.3.5...v3.4.0
-[3.3.5]: https://github.com/woodger/pwd-fs/compare/v3.3.4...v3.3.5
-[3.3.4]: https://github.com/woodger/pwd-fs/compare/v3.3.3...v3.3.4
-[3.3.3]: https://github.com/woodger/pwd-fs/compare/v3.3.1...v3.3.3
-[3.3.1]: https://github.com/woodger/pwd-fs/compare/v3.3.0...v3.3.1
-[3.3.0]: https://github.com/woodger/pwd-fs/compare/v3.2.4...v3.3.0
-[3.2.4]: https://github.com/woodger/pwd-fs/compare/v3.2.3...v3.2.4
-[3.2.3]: https://github.com/woodger/pwd-fs/compare/v3.2.2...v3.2.3
-[3.2.2]: https://github.com/woodger/pwd-fs/compare/v3.2.1...v3.2.2
-[3.2.1]: https://github.com/woodger/pwd-fs/compare/v3.2.0...v3.2.1
-[3.2.0]: https://github.com/woodger/pwd-fs/compare/v3.1.4...v3.2.0
-[3.1.4]: https://github.com/woodger/pwd-fs/compare/v3.1.3...v3.1.4
-[3.1.3]: https://github.com/woodger/pwd-fs/compare/v2.4.2...v3.1.3
-[2.4.2]: https://github.com/woodger/pwd-fs/compare/v2.4.1...v2.4.2
-[2.4.1]: https://github.com/woodger/pwd-fs/compare/v2.3.0...v2.4.1
-[2.3.0]: https://github.com/woodger/pwd-fs/compare/v2.2.0...v2.3.0
-[2.2.0]: https://github.com/woodger/pwd-fs/compare/v2.1.11...v2.2.0
-[2.1.11]: https://github.com/woodger/pwd-fs/compare/v2.1.10...v2.1.11
-[2.1.10]: https://github.com/woodger/pwd-fs/compare/v2.1.9...v2.1.10
-[2.1.9]: https://github.com/woodger/pwd-fs/compare/v2.1.7...v2.1.9
-[2.1.7]: https://github.com/woodger/pwd-fs/compare/v2.1.5...v2.1.7
-[2.1.5]: https://github.com/woodger/pwd-fs/compare/v2.1.4...v2.1.5
-[2.1.4]: https://github.com/woodger/pwd-fs/compare/v2.1.3...v2.1.4
-[2.1.3]: https://github.com/woodger/pwd-fs/compare/v2.1.1...v2.1.3
-[2.1.1]: https://github.com/woodger/pwd-fs/compare/v2.0.1...v2.1.1
-[2.0.1]: https://github.com/woodger/pwd-fs/compare/v2.0.0...v2.0.1
-[2.0.0]: https://github.com/woodger/pwd-fs/compare/v1.3.0...v2.0.0
-[1.3.0]: https://github.com/woodger/pwd-fs/compare/v1.2.14...v1.3.0
-[1.2.14]: https://github.com/woodger/pwd-fs/compare/v1.2.13...v1.2.14
-[1.2.13]: https://github.com/woodger/pwd-fs/compare/v1.2.12...v1.2.13
-[1.2.12]: https://github.com/woodger/pwd-fs/compare/v1.1.11...v1.2.12
-[1.1.11]: https://github.com/woodger/pwd-fs/compare/v1.1.10...v1.1.11
-[1.1.10]: https://github.com/woodger/pwd-fs/compare/v1.0.9...v1.1.10
-[1.0.9]: https://github.com/woodger/pwd-fs/compare/v1.0.8...v1.0.9
-[1.0.8]: https://github.com/woodger/pwd-fs/compare/v1.0.7...v1.0.8
-[1.0.7]: https://github.com/woodger/pwd-fs/compare/v1.0.6...v1.0.7
-[1.0.6]: https://github.com/woodger/pwd-fs/compare/v1.0.4...v1.0.6
-[1.0.4]: https://github.com/woodger/pwd-fs/compare/v1.0.3...v1.0.4
-[1.0.3]: https://github.com/woodger/pwd-fs/compare/v1.0.2...v1.0.3
-[1.0.2]: https://github.com/woodger/pwd-fs/compare/v1.0.1...v1.0.2
-[1.0.1]: https://github.com/woodger/pwd-fs/compare/v1.0.0...v1.0.1
-[1.0.0]: https://github.com/woodger/pwd-fs/releases/tag/v1.0.0
+[Unreleased]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.10...v4.0.0
+[3.5.10]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.9...v3.5.10
+[3.5.9]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.8...v3.5.9
+[3.5.8]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.7...v3.5.8
+[3.5.7]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.6...v3.5.7
+[3.5.6]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.5...v3.5.6
+[3.5.5]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.4...v3.5.5
+[3.5.4]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.3...v3.5.4
+[3.5.3]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.2...v3.5.3
+[3.5.2]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.1...v3.5.2
+[3.5.1]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.0...v3.5.1
+[3.5.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.4.0...v3.5.0
+[3.4.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.3.5...v3.4.0
+[3.3.5]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.3.4...v3.3.5
+[3.3.4]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.3.3...v3.3.4
+[3.3.3]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.3.1...v3.3.3
+[3.3.1]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.3.0...v3.3.1
+[3.3.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.2.4...v3.3.0
+[3.2.4]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.2.3...v3.2.4
+[3.2.3]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.2.2...v3.2.3
+[3.2.2]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.2.1...v3.2.2
+[3.2.1]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.2.0...v3.2.1
+[3.2.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.1.4...v3.2.0
+[3.1.4]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.1.3...v3.1.4
+[3.1.3]: https://github.com/Woodger-Inc/pwd-fs/compare/v2.4.2...v3.1.3
+[2.4.2]: https://github.com/Woodger-Inc/pwd-fs/compare/v2.4.1...v2.4.2
+[2.4.1]: https://github.com/Woodger-Inc/pwd-fs/compare/v2.3.0...v2.4.1
+[2.3.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v2.2.0...v2.3.0
+[2.2.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v2.1.11...v2.2.0
+[2.1.11]: https://github.com/Woodger-Inc/pwd-fs/compare/v2.1.10...v2.1.11
+[2.1.10]: https://github.com/Woodger-Inc/pwd-fs/compare/v2.1.9...v2.1.10
+[2.1.9]: https://github.com/Woodger-Inc/pwd-fs/compare/v2.1.7...v2.1.9
+[2.1.7]: https://github.com/Woodger-Inc/pwd-fs/compare/v2.1.5...v2.1.7
+[2.1.5]: https://github.com/Woodger-Inc/pwd-fs/compare/v2.1.4...v2.1.5
+[2.1.4]: https://github.com/Woodger-Inc/pwd-fs/compare/v2.1.3...v2.1.4
+[2.1.3]: https://github.com/Woodger-Inc/pwd-fs/compare/v2.1.1...v2.1.3
+[2.1.1]: https://github.com/Woodger-Inc/pwd-fs/compare/v2.0.1...v2.1.1
+[2.0.1]: https://github.com/Woodger-Inc/pwd-fs/compare/v2.0.0...v2.0.1
+[2.0.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v1.3.0...v2.0.0
+[1.3.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v1.2.14...v1.3.0
+[1.2.14]: https://github.com/Woodger-Inc/pwd-fs/compare/v1.2.13...v1.2.14
+[1.2.13]: https://github.com/Woodger-Inc/pwd-fs/compare/v1.2.12...v1.2.13
+[1.2.12]: https://github.com/Woodger-Inc/pwd-fs/compare/v1.1.11...v1.2.12
+[1.1.11]: https://github.com/Woodger-Inc/pwd-fs/compare/v1.1.10...v1.1.11
+[1.1.10]: https://github.com/Woodger-Inc/pwd-fs/compare/v1.0.9...v1.1.10
+[1.0.9]: https://github.com/Woodger-Inc/pwd-fs/compare/v1.0.8...v1.0.9
+[1.0.8]: https://github.com/Woodger-Inc/pwd-fs/compare/v1.0.7...v1.0.8
+[1.0.7]: https://github.com/Woodger-Inc/pwd-fs/compare/v1.0.6...v1.0.7
+[1.0.6]: https://github.com/Woodger-Inc/pwd-fs/compare/v1.0.4...v1.0.6
+[1.0.4]: https://github.com/Woodger-Inc/pwd-fs/compare/v1.0.3...v1.0.4
+[1.0.3]: https://github.com/Woodger-Inc/pwd-fs/compare/v1.0.2...v1.0.3
+[1.0.2]: https://github.com/Woodger-Inc/pwd-fs/compare/v1.0.1...v1.0.2
+[1.0.1]: https://github.com/Woodger-Inc/pwd-fs/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/Woodger-Inc/pwd-fs/releases/tag/v1.0.0

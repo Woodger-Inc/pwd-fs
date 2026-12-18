@@ -1,6 +1,6 @@
 {
   "name": "pwd-fs",
-  "version": "3.5.10",
+  "version": "4.0.0",
   "description": "Path-aware file system utilities with scoped working directories and recursive operations",
   "keywords": [
     "umask",
@@ -24,18 +24,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/woodger/pwd-fs.git"
-  },
-  "directories": {
-    "doc": "docs"
+    "url": "git+https://github.com/Woodger-Inc/pwd-fs.git"
   },
   "type": "commonjs",
-  "bugs": {
-    "url": "https://github.com/woodger/pwd-fs/issues"
-  },
-  "homepage": "https://github.com/woodger/pwd-fs#readme",
   "engines": {
-    "node": ">=14.18.0"
+    "node": ">=24.8.0"
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -45,14 +38,14 @@
   "scripts": {
     "build": "tsc",
     "prepare": "tsc",
-    "test": "fwa --prune",
+    "test": "fwa",
     "lint": "oxlint src"
   },
   "devDependencies": {
-    "@types/node": "20.19.43",
-    "fwa": "^2.1.4",
-    "oxlint": "1.78.0",
-    "oxlint-tsgolint": "^7.0.2001",
-    "typescript": "7.0.2"
+    "@types/node": "24.19.5",
+    "fwa": "^2.2.1",
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "typescript": "7.1.2"
   }
 }

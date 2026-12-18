@@ -1,23 +1,33 @@
 {
   "compilerOptions": {
+    "target": "ES2025",
     "lib": [
-      "ES2022"
+      "ES2025",
+      "ES2026.Array",
+      "ES2026.Error",
+      "ESNext.Disposable"
     ],
-    "target": "ES2022",
-    "module": "Node16",
+    "module": "NodeNext",
+
     "rootDir": "./src",
     "outDir": "./dist",
     "types": [
       "node"
     ],
+
     "declaration": true,
     "noEmitOnError": true,
+    "isolatedModules": true,
+
     "strict": true,
     "exactOptionalPropertyTypes": true,
     "noUncheckedIndexedAccess": true,
     "noPropertyAccessFromIndexSignature": true,
     "noImplicitOverride": true,
-    "noImplicitReturns": true
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
   },
   "include": [
     "src/**/*.ts"

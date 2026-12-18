@@ -1,10 +1,7 @@
-import assert from 'node:assert';
+import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 import { bitmask } from './index';
 
-/**
- * Covers normalization of permission masks exposed through the public entrypoint.
- */
 describe('bitmask', () => {
   it('computes permission bits from mode values', () => {
     assert(bitmask(33024) === 0o400);

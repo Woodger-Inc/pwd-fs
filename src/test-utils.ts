@@ -1,6 +1,13 @@
+/**
+ * Builds isolated filesystem fixtures and checks platform-dependent results.
+ * Each test owns the lifetime of its temporary tree and registers cleanup.
+ */
+
+import { strict as assert } from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { FileSystem } from './types';
 
 type FixtureNode =
   | { type: 'directory' }
@@ -17,6 +24,49 @@ export type FixtureTree = Record<string, FixtureNode>;
  */
 export function createTmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'pwd-fs-'));
+}
+
+/** Require the async call to return a promise even when an argument is invalid. */
+async function assertRejection(call: () => unknown, expected: { code: string }) {
+  const result = call();
+  assert(result instanceof Promise);
+  await assert.rejects(result, expected);
+}
+
+/** Pair each interface with its error assertion so a throw cannot pass as a rejection. */
+export function fileSystemCases(files: FileSystem) {
+  return [
+    { api: 'async', files, assertError: assertRejection },
+    { api: 'sync', files: files.sync, assertError: assert.throws }
+  ] as const;
+}
+
+/** Windows can report a missing path for a child of a regular file. */
+export async function assertFileChild(
+  native: () => unknown,
+  asyncCall: () => Promise<unknown>,
+  syncCall: () => unknown,
+  missing: unknown
+) {
+  let code: unknown;
+
+  try {
+    native();
+  }
+  catch (error) {
+    assert(error instanceof Error && 'code' in error);
+    code = error.code;
+  }
+
+  if (process.platform === 'win32' && code === 'ENOENT') {
+    assert.strictEqual(await asyncCall(), missing);
+    assert.strictEqual(syncCall(), missing);
+    return;
+  }
+
+  assert.strictEqual(code, 'ENOTDIR');
+  await assert.rejects(asyncCall(), { code });
+  assert.throws(syncCall, { code });
 }
 
 /**
@@ -56,6 +106,7 @@ export function createFixtureTree(frame: FixtureTree) {
  * Removes the temporary fixture tree while resetting restrictive permissions first.
  */
 export function removeFixtureTree(tmpDir: string) {
+  /** Restore access to test directories and unlink symlinks without touching their targets. */
   const removeRecursive = (src: string) => {
     if (fs.existsSync(src)) {
       const stats = fs.lstatSync(src);
