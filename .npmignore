@@ -1,5 +1,6 @@
 node_modules/
 .github/
+MR.md
 package-lock.json
 .oxlintrc.json
 docs/
