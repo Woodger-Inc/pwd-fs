@@ -8,6 +8,16 @@ export function ignoreMissing(reason: unknown) {
   return undefined;
 }
 
+// statSync with throwIfNoEntry: false can also hide ENOTDIR on newer Node versions.
+export function ifPresentSync<T>(operation: () => T) {
+  try {
+    return operation();
+  }
+  catch (reason) {
+    return ignoreMissing(reason);
+  }
+}
+
 export function isMissing(error: unknown) {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT';
 }

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { targetIn } from './internal/copy-paths';
-import { ignoreMissing, isMissing } from './internal/paths';
+import { ifPresentSync, isMissing } from './internal/paths';
 import { accessMode } from './operations/access';
 import { copySync } from './operations/copy';
 import { jsonReaderSync, serialize } from './operations/json';
@@ -18,7 +18,8 @@ export function createSync(pwd: string): FileSystemSync {
   const resolve = (file: string) => path.resolve(pwd, file);
 
   function statIfExists(file: string) {
-    return fs.statSync(resolve(file), { throwIfNoEntry: false });
+    const resolved = resolve(file);
+    return ifPresentSync(() => fs.statSync(resolved));
   }
 
   function read(file: string, options?: BufferEncoding | ReadOptions) {
@@ -31,12 +32,7 @@ export function createSync(pwd: string): FileSystemSync {
     const settings = textOptions(options);
     settings.signal?.throwIfAborted();
     const resolved = resolve(file);
-    try {
-      return fs.readFileSync(resolved, settings);
-    }
-    catch (reason) {
-      return ignoreMissing(reason);
-    }
+    return ifPresentSync(() => fs.readFileSync(resolved, settings));
   }
 
   function readdir(dir?: string, options?: { encoding?: BufferEncoding }): string[];

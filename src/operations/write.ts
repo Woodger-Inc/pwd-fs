@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { ignoreMissing } from '../internal/paths';
+import { ifPresentSync, ignoreMissing } from '../internal/paths';
 import type { WriteOptions, WriteResult } from '../types';
 
 function settings({ atomic, parents, ifChanged, ...native }: WriteOptions) {
@@ -82,17 +82,10 @@ export function writeSync(file: string, data: string | Uint8Array, options: Writ
   let previous: number | undefined;
   if (atomic || ifChanged) {
     const stat = atomic ? fs.lstatSync : fs.statSync;
-    const stats = stat(file, { throwIfNoEntry: false });
+    const stats = ifPresentSync(() => stat(file));
     if (atomic) previous = existingMode(file, stats);
     const bytes = ifChanged && comparisonBytes(stats, data, encoding);
-    if (bytes) {
-      try {
-        if (fs.readFileSync(file).equals(bytes)) return 'unchanged';
-      }
-      catch (reason) {
-        ignoreMissing(reason);
-      }
-    }
+    if (bytes && ifPresentSync(() => fs.readFileSync(file))?.equals(bytes)) return 'unchanged';
   }
   signal?.throwIfAborted();
   if (!atomic) {
