@@ -1,9 +1,10 @@
 import fs from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSync } from './file-system-sync';
 import { targetIn } from './internal/copy-paths';
-import { ignoreMissing, isMissing } from './internal/paths';
+import { ignoreMissing, isMissing, temporaryPrefix } from './internal/paths';
 import { accessMode } from './operations/access';
 import { copy } from './operations/copy';
 import { glob } from './operations/glob';
@@ -15,7 +16,18 @@ import { remove } from './operations/remove';
 import { symlink } from './operations/symlink';
 import { walk } from './operations/walk';
 import { write } from './operations/write';
-import type { FileSystem, ReadOptions } from './types';
+import type { FileSystem, ReadOptions, TemporaryFileSystem } from './types';
+
+/**
+ * Create a unique directory in the system temporary directory.
+ * @param prefix A single name fragment. Defaults to `'pwd-fs-'`.
+ * @example
+ * await using files = await createTempFs();
+ * await files.write('data.txt', 'temporary');
+ */
+export async function createTempFs(prefix?: string): Promise<TemporaryFileSystem> {
+  return createFs(tmpdir()).tempDir(prefix);
+}
 
 /**
  * Create an immutable working directory context without reading or creating the directory.
@@ -56,6 +68,13 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     resolve,
     sync: createSync(pwd),
     at: dir => createFs(resolve(dir)),
+    async tempDir(prefix) {
+      const dir = await fs.mkdtempDisposable(temporaryPrefix(pwd, prefix));
+      return Object.freeze<TemporaryFileSystem>({
+        ...createFs(dir.path),
+        [Symbol.asyncDispose]: () => dir.remove()
+      });
+    },
     async exists(file) {
       try {
         await fs.access(resolve(file));

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { targetIn } from './internal/copy-paths';
-import { ifPresentSync, isMissing } from './internal/paths';
+import { ifPresentSync, isMissing, temporaryPrefix } from './internal/paths';
 import { accessMode } from './operations/access';
 import { copySync } from './operations/copy';
 import { globSync } from './operations/glob';
@@ -13,7 +13,7 @@ import { removeSync } from './operations/remove';
 import { symlinkSync } from './operations/symlink';
 import { walkSync } from './operations/walk';
 import { writeSync } from './operations/write';
-import type { FileSystemSync, ReadOptions } from './types';
+import type { FileSystemSync, ReadOptions, TemporaryFileSystemSync } from './types';
 
 export function createSync(pwd: string): FileSystemSync {
   const resolve = (file: string) => path.resolve(pwd, file);
@@ -46,6 +46,13 @@ export function createSync(pwd: string): FileSystemSync {
     pwd,
     resolve,
     at: dir => createSync(resolve(dir)),
+    tempDir(prefix) {
+      const dir = fs.mkdtempDisposableSync(temporaryPrefix(pwd, prefix));
+      return Object.freeze<TemporaryFileSystemSync>({
+        ...createSync(dir.path),
+        [Symbol.dispose]: () => dir.remove()
+      });
+    },
     exists(file) {
       try {
         fs.accessSync(resolve(file));

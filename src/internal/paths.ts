@@ -2,6 +2,14 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 
+export function temporaryPrefix(pwd: string, prefix = 'pwd-fs-') {
+  // A prefix is a name fragment. Resolving an empty string or '..' could create a sibling of pwd.
+  if (!prefix || prefix === '.' || prefix === '..' || path.win32.basename(prefix) !== prefix || prefix.includes('\0')) {
+    throw new TypeError('Expected a non-empty temporary directory prefix without path components');
+  }
+  return path.join(pwd, prefix);
+}
+
 /** Only use around the filesystem call, never around user code. */
 export function ignoreMissing(reason: unknown) {
   if (!isMissing(reason)) throw reason;

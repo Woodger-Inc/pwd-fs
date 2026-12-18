@@ -203,6 +203,9 @@ export interface FileSystem extends FileSystemPaths {
   /** Derive a new context without changing this one or creating any directories. */
   at(path: string): FileSystem;
 
+  /** Create a unique child of pwd. Use `await using` to remove the directory and its contents on scope exit. */
+  tempDir(prefix?: string): Promise<TemporaryFileSystem>;
+
   /** Visit descendants depth first, excluding the starting directory. Defaults to `pwd`. */
   walk(path?: string, options?: WalkOptions): AsyncIterableIterator<WalkEntry>;
 
@@ -302,6 +305,9 @@ export interface FileSystemSync extends FileSystemPaths {
   /** Derive a new context without changing this one or creating any directories. */
   at(path: string): FileSystemSync;
 
+  /** Create a unique child of pwd. Use `using` to remove the directory and its contents on scope exit. */
+  tempDir(prefix?: string): TemporaryFileSystemSync;
+
   /** Visit descendants depth first, excluding the starting directory. Defaults to `pwd`. */
   walk(path?: string, options?: WalkOptions): IterableIterator<WalkEntry>;
 
@@ -395,3 +401,9 @@ export interface FileSystemSync extends FileSystemPaths {
   /** Resolve an existing path to its canonical absolute path, following links. Defaults to UTF-8. */
   realpath(path: string, options?: { encoding?: BufferEncoding }): string;
 }
+
+/** A directory context that removes its own tree on asynchronous disposal. */
+export interface TemporaryFileSystem extends FileSystem, AsyncDisposable {}
+
+/** A synchronous directory context that removes its own tree on disposal. */
+export interface TemporaryFileSystemSync extends FileSystemSync, Disposable {}
