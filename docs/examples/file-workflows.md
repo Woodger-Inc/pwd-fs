@@ -1,73 +1,52 @@
 # File Workflows
 
-> Type: Consumer guide. This guide combines public methods into a small
-> directory-processing workflow.
-
-## Create And Process A Directory Tree
-
-The following example creates a source tree, copies it into an output
-directory, renames a copied file, and removes the copied tree:
+This example prepares a directory tree, copies one file under its original
+name and copies a directory under a new name. Both copies explicitly allow
+replacement so the example can run more than once.
 
 ```ts
-import path from 'node:path';
-import { PoweredFileSystem } from 'pwd-fs';
+import { createFs } from 'pwd-fs';
 
-const files = new PoweredFileSystem(path.resolve('example-workspace'));
+const workspace = createFs('./example-workspace');
+const src = workspace.at('source');
+const out = workspace.at('output');
 
-async function processFiles(): Promise<void> {
-  await files.mkdir('.');
-  await files.mkdir('source/nested');
-  await files.write('source/nested/entry.txt', 'source content\n');
+async function build() {
+  await src.mkdir('assets');
+  await src.write('assets/logo.txt', 'Logo');
+  await src.write('version.txt', '1.0');
+  await out.mkdir();
 
-  await files.mkdir('output');
-  await files.copy('source', 'output');
+  await src.copyInto('version.txt', out, { overwrite: true });
+  await src.copyTo('assets', out.resolve('static'), {
+    overwrite: true,
+    symlinks: 'skip',
+    filter: source => !source.endsWith('.tmp')
+  });
 
-  const copied = await files.read('output/source/nested/entry.txt');
-  console.log(copied);
+  const names: string[] = [];
+  for await (const entry of out.walk('static')) {
+    if (entry.isFile()) names.push(entry.name);
+  }
 
-  await files.rename(
-    'output/source/nested/entry.txt',
-    'output/source/nested/renamed.txt'
-  );
-
-  const entries = await files.readdir('output/source/nested');
-  console.log(entries); // ['renamed.txt']
-
-  await files.remove('output/source');
+  await out.writeJson('manifest.json', names, { spaces: 2, atomic: true });
+  console.log(await out.readJson('manifest.json')); // ['logo.txt']
+  await out.write('events.log', 'built\n', { flag: 'a' });
 }
 
-processFiles().catch((error: unknown) => {
+build().catch((error: unknown) => {
   console.error(error);
   process.exitCode = 1;
 });
 ```
 
-`copy(src, dest)` expects `dest` to exist. It creates
-`path.join(dest, path.basename(src))`, so copying `source` into `output`
-produces `output/source`.
+`copyInto` writes `output/version.txt`. `copyTo` writes `output/static/logo.txt`.
+The output directory must exist before either call. A copy with `overwrite`
+replaces an existing target tree, including entries missing from the source.
 
-By default, copying fails if that target already exists. Use
-`{ overwrite: true }` only when replacing the target is intentional:
+To clear just the generated assets, use `await out.emptyDir('static')`.
+Use `await out.remove('static')` to remove the directory as well.
 
-```ts
-await files.copy('source', 'output', {
-  overwrite: true
-});
-```
-
-## Append Without The Deprecated Method
-
-Use `write()` with the append flag instead of the deprecated `append()` method:
-
-```ts
-await files.write('events.log', 'processed\n', {
-  flag: 'a'
-});
-```
-
-## Contract References
-
-- [Copy API reference](../../readme.md#pfscopysrc-dir-options)
-- [Write API reference](../../readme.md#pfswritesrc-data-options)
-- [Copy behavior tests](https://github.com/Woodger-Inc/pwd-fs/blob/main/src/powered-file-system/copy.test.ts)
-- [Recursive remove behavior tests](https://github.com/Woodger-Inc/pwd-fs/blob/main/src/powered-file-system/remove.test.ts)
+See the [copy API](../../readme.md#directories-and-copies),
+[walk options](../../readme.md#traversal) and
+[copy behavior tests](../../src/operations/copy.test.ts).

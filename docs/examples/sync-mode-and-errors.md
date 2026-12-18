@@ -1,92 +1,71 @@
-# Sync Mode And Errors
+# Sync Mode and Errors
 
-> Type: Consumer guide. This guide explains execution mode, inferred return
-> types, and filesystem error handling.
+## Use Synchronous I/O in a Script
 
-## Prefer The Asynchronous Default
-
-Methods are asynchronous unless `{ sync: true }` is supplied:
+`sync` uses the same base directory. Its I/O methods return values directly
+and throw on failure. Synchronous calls block the event loop.
 
 ```ts
-import path from 'node:path';
-import { PoweredFileSystem } from 'pwd-fs';
+import { createFs, type FileSystemSync } from 'pwd-fs';
 
-const files = new PoweredFileSystem(path.resolve('example-workspace'));
+const files: FileSystemSync = createFs('./example-workspace').sync;
+files.mkdir();
+files.write('config.json', '{"enabled":true}\n', { mode: 0o600 });
 
-async function readConfiguration(): Promise<void> {
-  const exists: boolean = await files.test('config.json');
-
-  if (exists) {
-    const content: string = await files.read('config.json');
-    console.log(content);
-  }
-}
-
-readConfiguration().catch((error: unknown) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+const text: string = files.read('config.json');
+const bytes: Buffer = files.readBuffer('config.json');
+const config: unknown = files.readJson('config.json');
+console.log(text, bytes.length, config);
 ```
-
-Asynchronous filesystem failures reject the returned promise. `test()` is the
-exception: access failures resolve to `false`.
-
-## Use Sync Mode Deliberately
-
-Synchronous calls return their result directly and throw on filesystem errors:
-
-```ts
-import path from 'node:path';
-import { PoweredFileSystem } from 'pwd-fs';
-
-const files = new PoweredFileSystem(path.resolve('example-workspace'));
-
-files.mkdir('.', { sync: true });
-files.write('config.json', '{"enabled":true}\n', { sync: true });
-
-const content: string = files.read('config.json', { sync: true });
-const bytes: Buffer = files.read('config.json', {
-  sync: true,
-  encoding: null
-});
-const entries: string[] = files.readdir('.', { sync: true });
-
-console.log(content, bytes.length, entries);
-```
-
-The TypeScript overloads infer direct values for `{ sync: true }` and promises
-for the asynchronous form. Sync mode blocks the Node.js event loop, so it is
-best reserved for startup code, small scripts, or other contexts where blocking
-is intentional.
 
 ## Handle Expected Failures
 
-Use `test()` when a missing or inaccessible path is an expected condition:
+An asynchronous filesystem failure rejects the promise. Handle the error
+of the operation itself, since a file can change between a check and a read.
+This example uses an empty configuration only for a missing file.
 
 ```ts
-if (!await files.test('optional.json')) {
-  await files.write('optional.json', '{}\n');
+import { createFs } from 'pwd-fs';
+
+const files = createFs();
+
+async function readOptionalConfig(): Promise<unknown> {
+  try {
+    return await files.readJson('optional.json');
+  }
+  catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      return {};
+    }
+    throw error;
+  }
 }
+
+readOptionalConfig().then(console.log).catch(console.error);
 ```
 
-Use normal promise or exception handling when the operation itself must
-succeed:
+Use `exists(path)` for an existence query. Access errors propagate.
+Use `access(path, 'r')` to check read permission explicitly.
+
+## Stop a Traversal
 
 ```ts
-try {
-  await files.read('required.json');
+import { createFs } from 'pwd-fs';
+
+async function listSource() {
+  const files = createFs();
+  const signal = AbortSignal.timeout(1_000);
+
+  for await (const entry of files.walk('src', { signal })) {
+    console.log(entry.path);
+  }
 }
-catch (error) {
-  console.error('Cannot read required.json', error);
-}
+
+listSource().catch(console.error);
 ```
 
-Methods such as `read()`, `copy()`, `remove()`, and `rename()` preserve
-filesystem failures rather than converting them to booleans.
+A cancelled copy can leave a partially populated target. Recursive operations
+wait for active branches to settle before rejecting.
 
-## Contract References
-
-- [Public overloads](https://github.com/Woodger-Inc/pwd-fs/blob/main/src/powered-file-system.ts)
-- [`test()` behavior](https://github.com/Woodger-Inc/pwd-fs/blob/main/src/powered-file-system/test.test.ts)
-- [`read()` behavior](https://github.com/Woodger-Inc/pwd-fs/blob/main/src/powered-file-system/read.test.ts)
-- [API reference](../../readme.md#class-poweredfilesystem)
+See the [API reference](../../readme.md#api-reference) and the
+[access tests](../../src/operations/access.test.ts).

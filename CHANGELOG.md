@@ -11,8 +11,24 @@ dates correspond to the commits referenced by those tags.
 
 ## [Unreleased]
 
+### Added
+
+- Added `createFs()`, immutable directory contexts, `at()` and a matching
+  synchronous interface under `fs.sync`.
+- Added `exists`, `access`, `lstat`, `readBuffer`, `copyInto` and `copyTo`.
+- Added lazy directory traversal, JSON helpers and optional atomic writes.
+- Added concurrency limits and cancellation to recursive operations.
+  Asynchronous traversal waits for active branches to settle on failure.
+
 ### Changed
 
+- Raised the minimum Node.js version to 20.
+- Changed `stat` to follow symbolic links. Copy preserves links by default.
+  Overlapping copy paths now raise `ERR_FS_PATH_OVERLAP`.
+- Made recursive ownership and permission changes opt-in. They skip links
+  by default during traversal.
+- Changed `write` to preserve existing permissions and accept a creation
+  `mode` subject to the process umask.
 - Updated TypeScript to 7.1.2, Oxlint to 1.98.0, `oxlint-tsgolint` to 7.1.2000,
   and `fwa` to 2.2.1.
 - Targeted Node.js 20 and ES2023 in the TypeScript build and enabled checks
@@ -35,6 +51,9 @@ dates correspond to the commits referenced by those tags.
 
 ### Removed
 
+- Removed the default export, `PoweredFileSystem`, the `pfs` singleton,
+  `{ sync: true }`, `test`, `copy` and the deprecated `append` method.
+  See [Migrating from 3.x](./readme.md#migrating-from-3x).
 - Removed contributor policies from the repository.
 - Excluded `docs/` from the npm package. The examples are available on GitHub
   under `docs/examples/`.

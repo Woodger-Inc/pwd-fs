@@ -1,76 +1,51 @@
 # Getting Started
 
-> Type: Consumer guide. This guide explains how to choose a `pwd-fs` instance
-> and how paths are resolved.
+## Choose a Working Directory
 
-## Choose An Instance
-
-The package exports a shared `pfs` instance whose `pwd` is initialized from
-`process.cwd()`:
+Create a context where you know the base directory. Pass it to functions
+that work with files. The function below creates only its own output folder.
 
 ```ts
-import { pfs } from 'pwd-fs';
+import { createFs, type FileSystem } from 'pwd-fs';
 
-async function readProjectManifest(): Promise<void> {
-  if (await pfs.test('package.json')) {
-    const manifest = await pfs.read('package.json');
-    console.log(manifest);
-  }
+async function saveResult(output: FileSystem) {
+  await output.mkdir();
+  await output.write('message.txt', 'Hello from pwd-fs.\n');
+  console.log(await output.read('message.txt'));
 }
 
-readProjectManifest().catch((error: unknown) => {
+const project = createFs('./example-project');
+const output = project.at('build');
+
+saveResult(output).catch((error: unknown) => {
   console.error(error);
   process.exitCode = 1;
 });
 ```
 
-Use a separate `PoweredFileSystem` when operations should share another base
-directory:
+The two contexts keep independent `pwd` values. `project.resolve('build')`
+and `output.pwd` identify the same absolute path. `output.at('assets')`
+derives another context without creating an `assets` directory.
+
+## Understand the Path Boundary
+
+Relative paths resolve beneath the working directory unless they use `..`
+to leave it. Absolute paths are preserved.
 
 ```ts
-import path from 'node:path';
-import { PoweredFileSystem } from 'pwd-fs';
+import { createFs } from 'pwd-fs';
 
-const files = new PoweredFileSystem(path.resolve('example-project'));
+const project = createFs();
+const src = project.at('src');
+const manifest = project.resolve('package.json');
 
-async function createExampleProject(): Promise<void> {
-  await files.mkdir('.');
-  await files.write('message.txt', 'Hello from pwd-fs.\n');
-
-  const message = await files.read('message.txt');
-  console.log(message);
-}
-
-createExampleProject().catch((error: unknown) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+console.log(src.resolve('index.ts'));
+console.log(src.resolve('../package.json') === manifest); // true
+console.log(src.resolve(manifest) === manifest); // true
 ```
 
-`mkdir('.')` creates the instance directory if it does not exist. The
-subsequent relative paths resolve beneath `files.pwd`.
+Validate untrusted paths separately. The working directory does not constrain
+absolute paths, parent traversal or symbolic links.
 
-## Understand The Path Boundary
-
-Relative inputs are resolved against the instance `pwd`. Absolute inputs remain
-absolute, even when they point outside that directory:
-
-```ts
-import path from 'node:path';
-import { PoweredFileSystem } from 'pwd-fs';
-
-const files = new PoweredFileSystem(path.resolve('example-project'));
-const outside = path.resolve(files.pwd, '..', 'outside.txt');
-
-console.log(files.resolve('inside.txt'));
-console.log(files.resolve(outside) === outside); // true
-```
-
-The instance working directory is a path-resolution convenience, not a security
-sandbox. Validate untrusted paths before passing them to filesystem methods.
-
-## Contract References
-
-- [Public class and overloads](https://github.com/Woodger-Inc/pwd-fs/blob/main/src/powered-file-system.ts)
-- [Path-resolution behavior](https://github.com/Woodger-Inc/pwd-fs/blob/main/src/powered-file-system.test.ts)
-- [Constructor API reference](../../readme.md#constructor-new-poweredfilesystempath)
+See the [context API](../../readme.md#directory-contexts) and
+[path resolution tests](../../src/file-system.test.ts).

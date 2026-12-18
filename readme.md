@@ -4,446 +4,199 @@
 [![Node.js version](https://img.shields.io/node/v/pwd-fs.svg?logo=nodedotjs&logoColor=white&color=339933)](https://www.npmjs.com/package/pwd-fs)
 [![TypeScript types](https://img.shields.io/npm/types/pwd-fs.svg?logo=typescript&logoColor=white&color=3178C6)](https://www.npmjs.com/package/pwd-fs)
 
-This module extends the [Node.js®](https://nodejs.org) file system API with a declared `pwd` (working directory) and recursive execution helpers. By default, all file system operations have asynchronous forms. The API provides an alternative set of asynchronous file system methods that return `Promise` objects.
+`pwd-fs` gives each part of a Node.js application its own working directory.
+Pass a directory to a function, derive a child directory, and work with
+relative paths without changing the working directory of the process.
 
 ## Getting Started
 
-### Installation
-
-To use `Powered File System` in your project, run:
+Requires Node.js 20 or later.
 
 ```bash
 npm install pwd-fs
 ```
 
-### Examples
+```ts
+import { createFs } from 'pwd-fs';
+
+const project = createFs('./project');
+const src = project.at('src');
+const dist = project.at('dist');
+
+async function build() {
+  await src.mkdir();
+  await dist.mkdir();
+  await src.write('hello.txt', 'Hello world');
+  await src.copyInto('hello.txt', dist, { overwrite: true });
+
+  console.log(await dist.read('hello.txt'));
+}
+
+build().catch(console.error);
+```
 
 See the [examples](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/examples/index.md)
-for scoped paths, common file workflows, and synchronous execution.
+for complete workflows and [Migrating from 3.x](#migrating-from-3x) for API changes.
 
-#### Table of Contents
+## Directory Contexts
 
-[class PoweredFileSystem](#class-poweredfilesystem)
+`createFs(path?)` returns a frozen `FileSystem`. With no argument, it captures
+`process.cwd()` at the time of the call. Neither `createFs` nor `at` reads or
+creates directories.
 
-* [constructor: new PoweredFileSystem([path])](#constructor-new-poweredfilesystempath)
-* [pfs.test(src[, options])](#pfstestsrc-options)
-* [pfs.stat(src[, options])](#pfsstatsrc-options)
-* [pfs.chmod(src, mode[, options])](#pfschmodsrc-mode-options)
-* [pfs.chown(src[, options])](#pfschownsrc-options)
-* [pfs.symlink(src, dest[, options])](#pfssymlinksrc-dest-options)
-* [pfs.copy(src, dir[, options])](#pfscopysrc-dir-options)
-* [pfs.rename(src, dest[, options])](#pfsrenamesrc-dest-options)
-* [pfs.remove(src[, options])](#pfsremovesrc-options)
-* [pfs.emptyDir(src[, options])](#pfsemptydirsrc-options)
-* [pfs.read(src[, options])](#pfsreadsrc-options)
-* [pfs.write(src, data[, options])](#pfswritesrc-data-options)
-* [pfs.append(src, data[, options])](#pfsappendsrc-data-options)
-* [pfs.readdir(dir[, options])](#pfsreaddirdir-options)
-* [pfs.readlink(src[, options])](#pfsreadlinksrc-options)
-* [pfs.realpath(src[, options])](#pfsrealpathsrc-options)
-* [pfs.mkdir(dir[, options])](#pfsmkdirdir-options)
-* [pfs.pwd](#pfspwd)
-* [static: bitmask(mode)](#static-bitmaskmode)
+- `fs.pwd` is the absolute base directory.
+- `fs.at(path)` returns a new context relative to that base.
+- `fs.resolve(path)` returns an absolute path without following links.
+- `fs.sync` is the matching `FileSystemSync`. Its `at` method also returns a
+  synchronous context.
 
-The class methods are divided into resource groups.
-
-| Resource                    | Methods                                                          |
-|-----------------------------|------------------------------------------------------------------|
-| Common (file and directory) | `chmod` `chown` `copy` `realpath` `remove` `rename` `stat` `test` |
-| File only                   | `append` `read` `write`                                           |
-| Directory only              | `emptyDir` `mkdir` `readdir`                                      |
-| Link only                   | `readlink` `symlink`                                              |
-
-
-#### class PoweredFileSystem
-
-This class is implemented in TypeScript and follows [Node.js](https://nodejs.org) file system semantics.
-
-#### constructor: new PoweredFileSystem([path])
-
-- `path` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Absolute or relative directory name. `path` sets the `pfs.pwd` value. By default, it is [process.cwd()](https://nodejs.org/api/process.html#process_process_cwd).
-
-String paths are interpreted as UTF-8 character sequences identifying absolute or relative file names.
+Absolute paths keep their meaning. Relative paths can go above `pwd` through
+`..`. A context does not restrict access to a subtree.
 
 ```ts
-import { pfs } from 'pwd-fs';
+import { createFs } from 'pwd-fs';
 
-// pfs.pwd === process.cwd()
+const fs = createFs();
+const output = fs.sync.at('dist');
+
+output.mkdir();
+output.write('message.txt', 'Ready');
+console.log(output.read('message.txt'));
 ```
 
-Relative paths will be resolved relative to the current working directory as specified by `process.cwd()`:
+## API Reference
+
+The two interfaces use the same method names. Asynchronous I/O returns
+promises and rejects on failure. Synchronous I/O returns values directly and
+throws on failure. `walk` returns an iterator in each interface.
+
+### Files
+
+| Method | Result after awaiting or calling synchronously |
+| --- | --- |
+| `read(path, options?)` | Text, UTF-8 by default. Accepts an encoding or `{ encoding, flag, signal }`. |
+| `readBuffer(path, options?)` | A `Buffer`. Options are `flag` and `signal`. |
+| `write(path, data, options?)` | Writes a string, `Buffer` or `Uint8Array`. |
+| `readJson(path)` | Parses UTF-8 JSON. The TypeScript result is `unknown` until validated. |
+| `writeJson(path, value, options?)` | Serializes before writing UTF-8. Accepts `spaces` (0–10), `mode`, `atomic` and `signal`. |
+
+`write` replaces the contents by default. Use `{ flag: 'a' }` to append or
+`{ flag: 'wx' }` to create exclusively. The optional `mode` only affects a new
+file and is subject to the process umask. Ordinary writes keep the permissions
+of an existing file. Other options are `encoding`, `signal` and `atomic`.
+
+With `{ atomic: true }`, the library writes a temporary file in the same
+directory, closes it, and renames it over the destination. This requires
+directory write access and supports only the default `'w'` flag. A target
+must be missing or a regular file. Symbolic links and other file types raise
+`ERR_FS_ATOMIC_TARGET`. Replacement preserves existing rwx bits on POSIX
+but creates a new file identity. Other hard links still refer to the old
+file. Ownership and extended metadata can change. Durability after power
+loss is outside this operation's guarantees.
+
+### Directories and Copies
+
+| Method | Behavior |
+| --- | --- |
+| `mkdir(path?, options?)` | Creates missing parents. Defaults to the context directory. Existing directories keep their permissions. |
+| `readdir(path?, options?)` | Lists names in the directory, defaulting to `pwd`. `{ encoding: null }` returns `Buffer[]`. |
+| `copyInto(source, directory, options?)` | Appends the source name to an existing directory path or context. |
+| `copyTo(source, destination, options?)` | Uses the exact path supplied. The parent directory must exist. |
+| `rename(source, destination)` | Renames or moves an entry to the exact destination. |
+| `remove(path, options?)` | Recursively removes the entry. A missing entry raises `ENOENT`. |
+| `emptyDir(path, options?)` | Removes the children of a directory and keeps the directory itself. |
+
+Both copy methods copy directories recursively. For example, given a
+directory `dist` and a file `src/main.ts`, these calls produce different paths.
 
 ```ts
-import { PoweredFileSystem } from 'pwd-fs';
+import { createFs } from 'pwd-fs';
 
-// pfs.pwd === `${process.cwd()}/foo/bar`
-
-const pfs = new PoweredFileSystem('./foo/bar');
+async function copySources() {
+  const fs = createFs();
+  await fs.mkdir('dist');
+  await fs.copyInto('src/main.ts', 'dist');    // dist/main.ts
+  await fs.copyTo('src/main.ts', 'dist/app.ts');
+}
 ```
 
-Absolute paths:
+Copying to an existing entry fails unless `overwrite: true` is set. Overwrite
+removes the target entry before copying, including when it is a link. It does
+not merge directories. Overlapping paths raise `ERR_FS_PATH_OVERLAP`.
+`filter(source, destination)` receives absolute paths. Returning `false` skips
+the entry and its descendants. A filter must return a boolean synchronously.
+
+For `mkdir` and copy, `umask` defaults to `0o000`. On POSIX, the resulting
+permissions are `0o777 & ~umask` for created directories and `0o666 & ~umask`
+for copied files. Use `{ umask: 0o077 }` for private files and directories.
+
+### Metadata and Links
+
+| Method | Behavior |
+| --- | --- |
+| `exists(path)` | Returns `false` only for `ENOENT`, including a dangling link. Other failures propagate. |
+| `access(path, mode?)` | Succeeds with no return value or raises an error. Modes are `'e'` (default), `'r'`, `'w'` and `'x'`. |
+| `stat(path)` | Returns Node.js `Stats` for the target, following links. |
+| `lstat(path)` | Returns `Stats` for the entry itself. |
+| `symlink(target, path)` | Resolves both paths against the context and creates a link. |
+| `readlink(path, options?)` | Reads the stored link target as text. |
+| `realpath(path, options?)` | Returns the canonical path as text. |
+| `chmod(path, mode, options?)` | Changes permissions on the named entry. |
+| `chown(path, options?)` | Sets `uid` or `gid`. Omitted fields retain each entry's own values. |
+
+`readlink` and `realpath` accept `{ encoding }`. Import `bitmask` from
+`pwd-fs` to extract the nine permission bits from `stats.mode`.
+On Windows, `chown` only checks that the entry exists.
+
+### Traversal
+
+`walk(path?, options?)` yields descendants in depth-first order. It reads
+one directory listing at a time as iteration advances. The default start
+is `pwd`. Entries have an absolute `path`, a `name`, a `depth`, and the methods
+`isFile()`, `isDirectory()` and `isSymbolicLink()`. The first level has depth
+1. Set `maxDepth` to 0 to yield nothing or omit it for unlimited depth.
 
 ```ts
-import { PoweredFileSystem } from 'pwd-fs';
+import { createFs } from 'pwd-fs';
 
-// pfs.pwd === __dirname
-
-const pfs = new PoweredFileSystem(__dirname);
+async function listFiles() {
+  const fs = createFs();
+  for await (const entry of fs.walk('src', { maxDepth: 3 })) {
+    if (entry.isFile()) console.log(entry.path);
+  }
+}
 ```
 
-#### pfs.test(src[, options])
-
-- `src` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Absolute or relative path to the resource in the file system. Relative paths are resolved against `pfs.pwd`.
-- `options` <[Object](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object)>
-  - `flag` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Is an optional string that specifies the accessibility checks to be performed. **Default:** `'e'`.
-  - `sync` <[Boolean](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Boolean)> Synchronous execution. **Default:** `false`.
-- returns: <[Promise](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise)> Resolves with a `boolean`.
-
-Tests a user's permissions for the file or directory specified by path.
-
-```ts
-const access = await pfs.test('./path');
-console.log(access); // true
-```
-> Function `pfs.test()` resolves with `false` for access errors instead of rejecting.
-
-The following `flag` values are meant for use with `pfs.test()`.
-
-Flag | Description
------|-------------
-`'e'` | Source exists
-`'r'` | Source can be read
-`'w'` | Source can be written
-`'x'` | Source can be executed. This has no effect on Windows system (will behave like `e`).
-
-#### pfs.stat(src[, options])
-
-- `src` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Absolute or relative path to the resource in the file system. Relative paths are resolved against `pfs.pwd`.
-- `options` <[Object](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object)>
-  - `sync` <[Boolean](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Boolean)> Synchronous execution. **Default:** `false`.
-- returns: <[Promise](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise)> Resolves with `fs.Stats`.
-
-These functions return `lstat` information about a resource in the file system. Symbolic links are reported as links instead of followed targets.
-
-#### pfs.chmod(src, mode[, options])
-
-- `src` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Absolute or relative path to the resource in the file system. Relative paths are resolved against `pfs.pwd`.
-- `mode` <[Number](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number)> Is a numeric `bitmask` created using a logical `OR`.
-- `options` <[Object](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object)>
-  - `sync` <[Boolean](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Boolean)> Synchronous execution. **Default:** `false`.
-- returns: <[Promise](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise)> Resolves with `undefined`.
-
-Asynchronously changes the permissions of a file or directory tree.
-
-```ts
-import { bitmask } from 'pwd-fs';
-
-await pfs.chmod('./path', 0o750);
-const { mode } = await pfs.stat('./path');
-
-console.log(bitmask(mode) === 0o750); // true
-```
-
-> **Caveats:** on Windows only the write permission can be changed, and the distinction among the permissions of group, owner or others is not implemented.
-
-See manuals [chmod(2)](http://man7.org/linux/man-pages/man2/chmod.2.html)
-
-#### pfs.chown(src[, options])
-
-- `src` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Absolute or relative path to the resource in the file system. Relative paths are resolved against `pfs.pwd`.
-- `options` <[Object](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object)>
-  - `sync` <[Boolean](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Boolean)> Synchronous execution. **Default:** `false`.
-  - `uid` <[Number](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number)> The file's new owner's user id.
-  - `gid` <[Number](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number)> The file's new group's group id.
-- returns: <[Promise](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise)> Resolves with `undefined`.
-
-Asynchronously changes owner and group of a file or directory tree.
-If `uid` or `gid` is omitted, the current value is preserved. On Windows, `chown()` validates the path but does not change POSIX ownership.
-See manuals [chown(2)](http://man7.org/linux/man-pages/man2/chown.2.html).
-
-#### pfs.symlink(src, dest[, options])
-
-- `src` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Absolute or relative path to the resource in the file system. Relative paths are resolved against `pfs.pwd`.
-- `dest` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Absolute or relative path to the symbolic link to create. If `dest` exists, it will not be overwritten.
-- `options` <[Object](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object)>
-  - `sync` <[Boolean](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Boolean)> Synchronous execution. **Default:** `false`.
-- returns: <[Promise](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise)> Resolves with `undefined`.
-
-Asynchronously creates a new symbolic link (also known as a soft link).
-
-```ts
-await pfs.symlink('./path', './link');
-const stats = await pfs.stat('./link');
-
-console.log(stats.isSymbolicLink()); // true
-```
-
-See manuals [symlink(2)](http://man7.org/linux/man-pages/man2/symlink.2.html).
-
-#### pfs.copy(src, dir[, options])
-
-- `src` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Absolute or relative path to the resource in the file system. Relative paths are resolved against `pfs.pwd`.
-- `dir` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Absolute or relative path to the directory to which the resource is to be copied.
-- `options` <[Object](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object)>
-  - `umask` <[Number](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number)> Umask or file [mode creation mask](#mode-creation-mask) is a grouping of bits, each of which restricts how its corresponding permission is set for newly created files or directories. See manuals [umask(2)](http://man7.org/linux/man-pages/man2/umask.2.html). Not supported on Windows system. **Default:** `0o000`.
-  - `overwrite` <[Boolean](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Boolean)> Replace an existing target before copying. **Default:** `false`.
-  - `filter` <[Function](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Function)> Optional `(src, dest) => boolean` predicate. Return `false` to skip a resource.
-  - `sync` <[Boolean](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Boolean)> Synchronous execution. **Default:** `false`.
-- returns: <[Promise](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise)> Resolves with `undefined`.
-
-Asynchronously copies a file or directory recursively into `dir`. The destination directory must exist. The created target is `path.join(dir, path.basename(src))`.
-
-The source and target must be separate. Copying a directory into its own tree or replacing an ancestor of the source fails, including through a symbolic link to the destination directory. If the target entry itself is a symbolic link, `overwrite: true` replaces that link and leaves the file or directory it points to untouched.
-
-```ts
-import { pfs } from 'pwd-fs';
-
-await pfs.mkdir('./dist');
-await pfs.copy('./path/file.txt', './dist');
-```
-
-#### pfs.rename(src, dest[, options])
-
-- `src` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Absolute or relative path to the resource in the file system. Relative paths are resolved against `pfs.pwd`.
-- `dest` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Absolute or relative destination path in the file system.
-- `options` <[Object](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object)>
-  - `sync` <[Boolean](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Boolean)> Synchronous execution. **Default:** `false`.
-- returns: <[Promise](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise)> Resolves with `undefined`.
-
-Rename file or directory. See manuals [rename(2)](http://man7.org/linux/man-pages/man2/rename.2.html).
-
-```ts
-await pfs.rename('./path/old_name.txt', './path/new_name.txt');
-```
-
-#### pfs.remove(src[, options])
-
-- `src` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Absolute or relative path to the resource in the file system. Relative paths are resolved against `pfs.pwd`.
-- `options` <[Object](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object)>
-  - `sync` <[Boolean](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Boolean)> Synchronous execution. **Default:** `false`.
-- returns: <[Promise](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise)> Resolves with `undefined`.
-
-Asynchronously removes a file or directory recursively. Missing paths reject or throw, matching `fs.rm(..., { force: false })`.
-
-#### pfs.emptyDir(src[, options])
-
-- `src` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Absolute or relative path to the directory in the file system. Relative paths are resolved against `pfs.pwd`.
-- `options` <[Object](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object)>
-  - `sync` <[Boolean](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Boolean)> Synchronous execution. **Default:** `false`.
-- returns: <[Promise](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise)> Resolves with `undefined`.
-
-Asynchronously removes all entries inside a directory while preserving the directory itself.
-
-```ts
-await pfs.emptyDir('./cache');
-```
-
-#### pfs.read(src[, options])
-
-- `src` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Absolute or relative path to the resource in the file system. Relative paths are resolved against `pfs.pwd`.
-- `options` <[Object](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object)>
-  - `encoding` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> | <[null](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/null)> Is the expected [string encoding](#string-encoding). **Default:** `'utf8'`.
-  - `flag` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> See support of [file system flags](#file-system-flags). **Default:** `'r'`.
-  - `sync` <[Boolean](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Boolean)> Synchronous execution. **Default:** `false`.
-- returns: <[Promise](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise)> Resolves with a `string`. If `encoding` is <[null](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/null)>, the data is returned as a <[Buffer](https://nodejs.org/api/buffer.html)> object.
-
-Asynchronously reads the entire contents of a file.
-
-```ts
-const content = await pfs.read('./file.txt');
-console.log(content); // 'Lorem Ipsum...'
-```
-
-#### pfs.write(src, data[, options])
-
-- `src` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Absolute or relative path to the resource in the file system. Relative paths are resolved against `pfs.pwd`.
-- `data` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> | <[Buffer](https://nodejs.org/api/buffer.html)>
-- `options` <[Object](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object)>
-  - `umask` <[Number](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number)> Umask or file [mode creation mask](#mode-creation-mask) is a grouping of bits, each of which restricts how its corresponding permission is set for newly created files or directories. See manuals [umask(2)](http://man7.org/linux/man-pages/man2/umask.2.html). Not supported on Windows system. **Default:** `0o000`.
-  - `encoding` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Is the expected [string encoding](#string-encoding). **Default:** `'utf8'`.
-  - `flag` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> See support of [file system flags](#file-system-flags). **Default:** `'w'`.
-  - `sync` <[Boolean](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Boolean)> Synchronous execution. **Default:** `false`.
-- returns: <[Promise](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise)> Resolves with `undefined`.
-
-Asynchronously writes `data` to a file, replacing the file if it already exists. If the file does not exist, a new file is created.
-The encoding option is ignored if data is a buffer.
-
-```ts
-await pfs.write('./file.txt', '... some text');
-```
-
-> For `stream`, `fs.createWriteStream()` is recommended.
-
-#### pfs.append(src, data[, options])
-
-
-- `src` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Absolute or relative path to the resource in the file system. Relative paths are resolved against `pfs.pwd`.
-- `data` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> | <[Buffer](https://nodejs.org/api/buffer.html)>
-- `options` <[Object](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object)>
-  - `umask` <[Number](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number)> Umask or file [mode creation mask](#mode-creation-mask) is a grouping of bits, each of which restricts how its corresponding permission is set for newly created files or directories. See manuals [umask(2)](http://man7.org/linux/man-pages/man2/umask.2.html). Not supported on Windows system. **Default:** `0o000`.
-  - `encoding` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Is the expected [string encoding](#string-encoding). **Default:** `'utf8'`.
-  - `sync` <[Boolean](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Boolean)> Synchronous execution. **Default:** `false`.
-- returns: <[Promise](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise)> Resolves with `undefined`.
-
-Asynchronously appends data to a file, creating the file if it does not yet exist.
-
-> NOTE Method is deprecated. May be removed in the next major version
-
-**Use instead [pfs.write(src, data[, options])](#pfswritesrc-data-options) with { flag: 'a' } option**
-
-```ts
-await pfs.write('./file', 'some content', {
-  flag: 'a'
-});
-```
-
-#### pfs.readdir(dir[, options])
-
-- `dir` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Absolute or relative path to the directory you want to read.
-- `options` <[Object](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object)>
-  - `encoding` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> | <[null](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/null)> Is the expected [string encoding](#string-encoding). **Default:** `'utf8'`.
-  - `sync` <[Boolean](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Boolean)> Synchronous execution. **Default:** `false`.
-- returns: <[Promise](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise)> Resolves with an `Array` of file names in the directory excluding `'.'` and `'..'`. If `encoding` is <[null](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/null)>, entries are returned as <[Buffer](https://nodejs.org/api/buffer.html)> objects. Otherwise, entries are strings.
-
-Asynchronously reads the contents of a directory. Returns an empty `Array` if the directory is empty. See manuals [readdir(3)](http://man7.org/linux/man-pages/man3/readdir.3.html).
-
-```ts
-const list = await pfs.readdir('./files');
-console.log(list); // ["icons", "logo.svg"]
-```
-
-#### pfs.readlink(src[, options])
-
-- `src` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Absolute or relative path to the symbolic link in the file system. Relative paths are resolved against `pfs.pwd`.
-- `options` <[Object](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object)>
-  - `encoding` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Is the expected [string encoding](#string-encoding). **Default:** `'utf8'`.
-  - `sync` <[Boolean](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Boolean)> Synchronous execution. **Default:** `false`.
-- returns: <[Promise](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise)> Resolves with a `string`.
-
-Asynchronously reads the path stored in a symbolic link.
-
-```ts
-const target = await pfs.readlink('./current');
-console.log(target); // "./releases/current"
-```
-
-#### pfs.realpath(src[, options])
-
-- `src` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Absolute or relative path to the resource in the file system. Relative paths are resolved against `pfs.pwd`.
-- `options` <[Object](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object)>
-  - `encoding` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Is the expected [string encoding](#string-encoding). **Default:** `'utf8'`.
-  - `sync` <[Boolean](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Boolean)> Synchronous execution. **Default:** `false`.
-- returns: <[Promise](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise)> Resolves with a `string`.
-
-Asynchronously resolves a path to its canonical absolute location.
-
-```ts
-const realpath = await pfs.realpath('./current');
-console.log(realpath); // "/absolute/path/to/releases/current"
-```
-
-#### pfs.mkdir(dir[, options])
-
-- `dir` <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)> Absolute or relative path to the directory you want to create.
-- `options` <[Object](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object)>
-  - `umask` <[Number](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number)> Umask or file [mode creation mask](#mode-creation-mask) is a grouping of bits, each of which restricts how its corresponding permission is set for newly created files or directories. See manuals [umask(2)](http://man7.org/linux/man-pages/man2/umask.2.html). Not supported on Windows system. **Default:** `0o000`.
-  - `sync` <[Boolean](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Boolean)> Synchronous execution. **Default:** `false`.
-- returns: <[Promise](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise)> Resolves with `undefined`.
-
-Recursively creates directories. Succeeds without changing permissions if the directory already exists. Creation fails if a file occupies the requested path.
-
-```ts
-await pfs.mkdir('./static/images');
-```
-
-#### pfs.pwd
-
-- <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)>
-
-The full path from the root directory to the working directory: in the context of which relative paths will be resolved.
-
-#### static: bitmask(mode)
-
-Masking is the act of applying a mask to a value. Bitwise ANDing in order to extract a subset of the bits in the value.
-
-```ts
-import { bitmask } from 'pwd-fs';
-
-// Access: (0644/-rw-r--r--)
-const { mode } = await pfs.stat('./things.txt');
-const access = bitmask(mode);
-
-console.log(access === 0o644); // true
-```
-
-Applying the mask to the value means that we want to clear the first (higher) 4 bits, and keep the last (lower) 4 bits. Thus we have extracted the lower 4 bits. The result is:
-
-```
-mode:   33188
-mask:   0o644 (rw-rw-r--)
-```
-
-#### Mode creation mask
-
-On POSIX, `mkdir()` and `copy()` explicitly set the final permissions of new directories using the supplied `umask`. The default `0o000` gives directories mode `0o777` even when the process mask is more restrictive. Use `0o077` for owner-only access.
-
-The following table shows some examples of how to set the extension `mode` or `umask` for files and directories.
-
-| Umask | Mode files        | Mode directories  |
-|-------|-------------------|-------------------|
-| 0o000 | 0o666 (rw-rw-rw-) | 0o777 (rwxrwxrwx) |
-| 0o002 | 0o664 (rw-rw-r--) | 0o775 (rwxrwxr-x) |
-| 0o007 | 0o660 (rw-rw----) | 0o770 (rwxrwx---) |
-| 0o022 | 0o644 (rw-r--r--) | 0o755 (rwxr-xr-x) |
-| 0o027 | 0o640 (rw-r-----) | 0o750 (rwxr-x---) |
-| 0o077 | 0o600 (rw-------) | 0o700 (rwx------) |
-| 0o277 | 0o400 (r--------) | 0o500 (r-x------) |
-
-#### String encoding
-
-The following encodings are available wherever the encoding option takes a <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)>.
-
-Encoding | Description
----------|------------
-`'ascii'` | Each alphabetic, numeric or special character is represented by a 7-bit binary number (a string of seven 0 or 1), which is assigned a number from 0 to 127.
-`'base64'` | Three 8-bit bytes (i.e., a total of 24 bits) can be represented by four 6-bit digits. The full specification of this form is contained in IANA [RFC 1421](https://tools.ietf.org/html/rfc1421) and [RFC 2045](https://tools.ietf.org/html/rfc2045).
-`'hex'` | Encode each byte as two hexadecimal characters.
-`'ucs2'` | 2 or 4 bytes, little-endian encoded Unicode characters. Surrogate pairs (U+10000 to U+10FFFF) are supported.
-`'utf16le'` | Like `'ucs2`.
-`'utf8'` | Multibyte encoded Unicode characters. The first 128 characters of Unicode, which correspond one-to-one with `ascii`, are encoded using a single octet with the same binary value as `ascii`, so that valid `ascii` text is valid `utf8`-encoded Unicode as well.
-`'latin1'` | Defined by the IANA in [RFC1345](https://tools.ietf.org/html/rfc1345), only in node 6.4.0+.
-`'binary'` | Like `'latin1`.
-
-#### File system flags
-
-The following flags are available for `pfs.read` and `pfs.write` the flag option takes a <[String](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String)>.
-
-Flag | Description
------|------------
-`'a'` | Open file for appending. The file is created if it does not exist.
-`'ax'` | Like `'a'` but fails if the path exists.
-`'a+'` | Open file for reading and appending. The file is created if it does not exist.
-`'ax+'` | Like `'a+'` but fails if the path exists.
-`'as'` | Open file for appending in synchronous mode. The file is created if it does not exist.
-`'as+'` | Open file for reading and appending in synchronous mode. The file is created if it does not exist.
-`'r'` | Open file for reading. Fails if the file does not exist.
-`'r+'` | Open file for reading and writing. Fails if the file does not exist.
-`'rs+'` | Open file for reading and writing in synchronous mode. Instructs the operating system to bypass the local file system cache. Using this flag is not recommended unless it is needed.
-`'w'`| Open file for writing. The file is created (if it does not exist) or truncated (if it exists).
-`'wx'` | Like `'w'` but fails if the path exists.
-`'w+'` | Open file for reading and writing. The file is created (if it does not exist) or truncated (if it exists).
-`'wx+'` | Like `'w+'` but fails if the path exists.
-
-The behavior of some flags is platform-specific.
-
-#### When To Use Native `fs`
-
-Prefer native `node:fs` APIs directly when you need:
-
-- streams such as `createReadStream()` or `createWriteStream()`
-- advanced flags and options not exposed by this wrapper
-- very low-level control over file descriptors
-- exact parity with Node's callback-based APIs
+- Copy and walk default to `symlinks: 'preserve'`. Copy keeps the stored
+  link text. Walk reports the link itself. Use `'skip'` to omit links or
+  `'follow'` to visit their targets. Cycles raise `ELOOP`.
+- `chmod` and `chown` follow a named link by default. With
+  `{ recursive: true }` they visit children before parents and skip links.
+  Set `symlinks: 'follow'` to follow links explicitly.
+- `remove` and `emptyDir` never descend into a symbolic link encountered
+  during traversal. `emptyDir` requires a directory at the starting path.
+- Copy, removal and permission changes accept `concurrency` (default 8)
+  for asynchronous traversal. After a failure, new branches stop and
+  in-flight branches finish before rejection.
+- Pass an `AbortSignal` as `signal` to cancel a traversal. Cancellation
+  and errors can leave partial results. Neither rolls back finished work.
+
+## Migrating from 3.x
+
+| 3.x | 4.x |
+| --- | --- |
+| `new PoweredFileSystem(path)` or the default class export | `createFs(path)` |
+| Imported `pfs` singleton | Create a context with `createFs()` |
+| `pfs.read(path, { sync: true })` | `fs.sync.read(path)` |
+| `pfs.read(path, { encoding: null })` | `fs.readBuffer(path)` |
+| `pfs.test(path)` | `fs.exists(path)`, with errors other than `ENOENT` preserved |
+| `pfs.test(path, { flag: 'r' })` | `fs.access(path, 'r')`, which rejects on failure |
+| `pfs.stat(path)` | `fs.lstat(path)` for the original link behavior |
+| `pfs.copy(src, dir)` | `fs.copyInto(src, dir, { symlinks: 'follow' })` for the original link behavior |
+| `pfs.append(path, data)` | `fs.write(path, data, { flag: 'a' })` |
+| `write` with `umask` | Use `mode` on creation or `chmod` to explicitly change permissions |
+| Recursive `chmod` or `chown` | Set `recursive: true` and choose the link policy explicitly |
+| `PoweredFileSystem.bitmask(mode)` | Named export `bitmask(mode)` |
 
 ## License
 
