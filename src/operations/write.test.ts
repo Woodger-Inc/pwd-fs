@@ -176,3 +176,75 @@ describe('atomic writes', () => {
     assert.strictEqual(files.sync.readdir().length, 2);
   });
 });
+
+describe('conditional writes', () => {
+  it('compares encoded bytes without replacing or touching identical files', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    const file = 'out/nested/image';
+    const options = { parents: true, ifChanged: true };
+    const bytes = new Uint8Array([0, 255]);
+    await assert.rejects(files.write(file, bytes), { code: 'ENOENT' });
+    assert.throws(() => files.sync.write(file, bytes), { code: 'ENOENT' });
+    assert.strictEqual(await files.write(file, bytes, options), 'written');
+    fs.utimesSync(files.resolve(file), 1, 1);
+    const before = files.sync.stat(file);
+    assert.strictEqual(await files.write(file, '00ff', { ...options, encoding: 'hex', atomic: true }), 'unchanged');
+    assert.strictEqual(files.sync.write(file, bytes, options), 'unchanged');
+    const after = files.sync.stat(file);
+    assert.strictEqual(after.mtimeMs, before.mtimeMs);
+    assert.strictEqual(after.ino, before.ino);
+    assert.strictEqual(files.sync.write(file, 'ab', { ...options, atomic: true }), 'written');
+    assert.strictEqual(await files.read(file), 'ab');
+    assert.strictEqual(await files.write(file, 'ab'), 'written');
+    assert.strictEqual(await files.write(file, '', options), 'written');
+    assert.strictEqual(files.sync.write(file, '', options), 'unchanged');
+  });
+
+  it('checks flags and cancellation before creating parents', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    const options = { parents: true, ifChanged: true };
+    for (const flag of ['a', 'wx']) {
+      await assert.rejects(files.write('out/file', 'x', { ...options, flag }), TypeError);
+      assert.throws(() => files.sync.write('out/file', 'x', { ...options, flag }), TypeError);
+    }
+    const signal = AbortSignal.abort();
+    await assert.rejects(files.write('out/file', 'x', { ...options, signal }), { name: 'AbortError' });
+    assert.throws(() => files.sync.write('out/file', 'x', { ...options, signal }), { name: 'AbortError' });
+    assert.strictEqual(files.sync.exists('out'), false);
+    assert.strictEqual(files.sync.write('out/file', 'x', { parents: true, flag: 'wx' }), 'written');
+    await assert.rejects(files.write('out/file', 'x', { parents: true, flag: 'wx' }), { code: 'EEXIST' });
+  });
+
+  it('follows ordinary links but still rejects atomic writes to identical link targets', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    files.sync.write('text', 'same');
+    files.sync.symlink('text', 'link');
+    const options = { ifChanged: true, atomic: true };
+    const code = 'ERR_FS_ATOMIC_TARGET';
+    assert.strictEqual(await files.write('link', 'same', { ifChanged: true }), 'unchanged');
+    await assert.rejects(files.write('link', 'same', options), { code });
+    assert.throws(() => files.sync.write('link', 'same', options), { code });
+    assert(files.sync.lstat('link').isSymbolicLink());
+  });
+
+  it('uses walk paths directly between source and output contexts', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    const src = files.at('src');
+    const dist = files.at('dist');
+    src.sync.write('nested/file.ts', 'hello', { parents: true });
+    for (const result of ['written', 'unchanged']) {
+      for await (const entry of src.walk()) {
+        if (entry.type !== 'file') continue;
+        const data = await src.read(entry.path);
+        const output = entry.path.replace(/\.ts$/, '.js');
+        assert.strictEqual(await dist.write(output, data, { parents: true, ifChanged: true }), result);
+      }
+      assert.strictEqual(await dist.read('nested/file.js'), 'hello');
+      assert.strictEqual(src.sync.exists('nested/file.js'), false);
+    }
+  });
+});

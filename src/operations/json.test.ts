@@ -75,3 +75,21 @@ describe('JSON files', () => {
     assert.strictEqual(await files.readJson('data.json'), true);
   });
 });
+
+describe('conditional JSON writes', () => {
+  it('compares serialized bytes including indentation and validates before creating directories', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    const options = { parents: true, ifChanged: true, atomic: true };
+    const data = { count: 2 };
+    const file = 'settings/config.json';
+    await assert.rejects(files.writeJson(file, undefined, options), TypeError);
+    assert.throws(() => files.sync.writeJson(file, 1n, options), TypeError);
+    assert.strictEqual(files.sync.exists('settings'), false);
+    assert.strictEqual(files.sync.writeJson(file, data, options), 'written');
+    assert.strictEqual(await files.writeJson(file, data, options), 'unchanged');
+    assert.strictEqual(await files.writeJson(file, data, { ...options, spaces: 2 }), 'written');
+    assert.strictEqual(files.sync.writeJson(file, data, { ...options, spaces: 2 }), 'unchanged');
+    assert.strictEqual(files.sync.read(file), JSON.stringify(data, null, 2));
+  });
+});

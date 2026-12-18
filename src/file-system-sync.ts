@@ -74,7 +74,7 @@ export function createSync(pwd: string): FileSystemSync {
     readJson: jsonReaderSync(read),
     readJsonIfExists: jsonReaderSync(readIfExists),
     writeJson(file, value, { spaces, ...options } = {}) {
-      writeSync(resolve(file), serialize(value, spaces), options);
+      return writeSync(resolve(file), serialize(value, spaces), options);
     },
     readdir,
     walk: (dir = '.', options) => walkSync(pwd, resolve(dir), options),

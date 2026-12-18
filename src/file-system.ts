@@ -86,12 +86,12 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
       return fs.readFile(resolve(file), { ...options, encoding: null });
     },
     async write(file, data, options) {
-      await write(resolve(file), data, options);
+      return write(resolve(file), data, options);
     },
     readJson: jsonReader(read),
     readJsonIfExists: jsonReader(readIfExists),
     async writeJson(file, value, { spaces, ...options } = {}) {
-      await write(resolve(file), serialize(value, spaces), options);
+      return write(resolve(file), serialize(value, spaces), options);
     },
     readdir,
     async *walk(dir = '.', options) {

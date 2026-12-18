@@ -72,23 +72,23 @@ export type Decoder<T> = (value: unknown) => T;
 /** A decoder used by synchronous reads must not produce a promise. */
 export type SyncDecoder<T> = Decoder<T> & (Extract<T, PromiseLike<unknown>> extends never ? unknown : never);
 
-/** Settings for serializing JSON to a UTF-8 file. */
-export interface JsonWriteOptions {
+/** Outcome of a text, binary or JSON write. */
+export type WriteResult = 'written' | 'unchanged';
+
+/** Serialize UTF-8 JSON using the same replacement options as write. */
+export interface JsonWriteOptions extends Omit<WriteOptions, 'encoding' | 'flag'> {
   /** Indent JSON by 0 through 10 spaces. Defaults to compact output. */
   spaces?: number;
-
-  /** Write a temporary file and rename it over the target. Defaults to false. Links are rejected. */
-  atomic?: boolean;
-
-  /** Creation mode before the process umask. Defaults to 0o666. Existing rwx bits are preserved. */
-  mode?: number;
-
-  /** Request cancellation of the file write. JSON serialization runs synchronously. */
-  signal?: AbortSignal;
 }
 
 /** Settings for creating, replacing or appending to a file. */
 export interface WriteOptions {
+  /** Create missing parent directories using the process umask. Defaults to false. */
+  parents?: boolean;
+
+  /** Skip writing identical bytes and return 'unchanged'. Defaults to false. Requires flag 'w'. */
+  ifChanged?: boolean;
+
   /** Write a temporary file and rename it over the target. Defaults to false. Links are rejected. */
   atomic?: boolean;
 
@@ -98,7 +98,7 @@ export interface WriteOptions {
   /** Encoding for string data. Defaults to 'utf8'. */
   encoding?: BufferEncoding;
 
-  /** Defaults to 'w'. Use 'a' to append or 'wx' for exclusive creation. Atomic writes only accept 'w'. */
+  /** Defaults to 'w'. Use 'a' to append or 'wx' for exclusive creation. Atomic or conditional writes only accept 'w'. */
   flag?: string;
 
   /** Request cancellation. An interrupted ordinary write can leave partial data. */
@@ -203,8 +203,8 @@ export interface FileSystem extends FileSystemPaths {
   /** Read the entire file as raw bytes. */
   readBuffer(path: string, options?: Omit<ReadOptions, 'encoding'>): Promise<Buffer>;
 
-  /** Write text or bytes to a file in an existing directory. Existing contents are replaced by default. */
-  write(path: string, data: string | Uint8Array, options?: WriteOptions): Promise<void>;
+  /** Write text or bytes. Return 'unchanged' only when ifChanged skips an identical file. */
+  write(path: string, data: string | Uint8Array, options?: WriteOptions): Promise<WriteResult>;
 
   /** Parse UTF-8 JSON. Narrow the result before use. Invalid JSON raises SyntaxError. */
   readJson(path: string): Promise<unknown>;
@@ -219,7 +219,7 @@ export interface FileSystem extends FileSystemPaths {
   readJsonIfExists<T>(path: string, decode: Decoder<T>): Promise<Awaited<T> | undefined>;
 
   /** Serialize a value before opening the file and write the result as UTF-8. */
-  writeJson(path: string, value: unknown, options?: JsonWriteOptions): Promise<void>;
+  writeJson(path: string, value: unknown, options?: JsonWriteOptions): Promise<WriteResult>;
 
   /** List immediate entry names in pwd or the specified directory. Defaults to UTF-8. */
   readdir(path?: string, options?: { encoding?: BufferEncoding }): Promise<string[]>;
@@ -299,8 +299,8 @@ export interface FileSystemSync extends FileSystemPaths {
   /** Read the entire file as raw bytes. */
   readBuffer(path: string, options?: Omit<ReadOptions, 'encoding'>): Buffer;
 
-  /** Write text or bytes to a file in an existing directory. Existing contents are replaced by default. */
-  write(path: string, data: string | Uint8Array, options?: WriteOptions): void;
+  /** Write text or bytes. Return 'unchanged' only when ifChanged skips an identical file. */
+  write(path: string, data: string | Uint8Array, options?: WriteOptions): WriteResult;
 
   /** Parse UTF-8 JSON. Narrow the result before use. Invalid JSON raises SyntaxError. */
   readJson(path: string): unknown;
@@ -315,7 +315,7 @@ export interface FileSystemSync extends FileSystemPaths {
   readJsonIfExists<T>(path: string, decode: SyncDecoder<T>): T | undefined;
 
   /** Serialize a value before opening the file and write the result as UTF-8. */
-  writeJson(path: string, value: unknown, options?: JsonWriteOptions): void;
+  writeJson(path: string, value: unknown, options?: JsonWriteOptions): WriteResult;
 
   /** List immediate entry names in pwd or the specified directory. Defaults to UTF-8. */
   readdir(path?: string, options?: { encoding?: BufferEncoding }): string[];
