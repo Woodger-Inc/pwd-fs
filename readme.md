@@ -8,7 +8,7 @@
 Pass a directory to a function, derive a child directory, and work with
 relative paths without changing the working directory of the process.
 
-## Getting Started
+## Installation
 
 The 4.x API requires Node.js 24.8.0 or later. For upgrades, see the
 [3.x to 4.0 migration guide](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/migration-3-to-4.md).
@@ -17,9 +17,9 @@ The 4.x API requires Node.js 24.8.0 or later. For upgrades, see the
 npm install pwd-fs
 ```
 
-Use `createFs` to set a base directory for relative paths and `at` to work
-in its subdirectories. This example writes `project/src/hello.txt`, copies
-it to `project/dist/hello.txt` and prints `Hello world` from the copy.
+## Quick Start
+
+Save this example as `src/cli.ts` in a TypeScript project that compiles to `dist/`.
 
 ```ts
 import { createFs } from 'pwd-fs';
@@ -38,6 +38,13 @@ async function build() {
 }
 
 build().catch(console.error);
+```
+
+Build the project and run the example from the project root.
+
+```console
+$ node dist/cli.js
+Hello world
 ```
 
 See the [examples](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/examples/index.md)
