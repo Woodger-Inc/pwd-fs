@@ -53,18 +53,25 @@ Each directory context resolves relative paths against its own `pwd`.
 In the [Quick Start](#quick-start), `copyInto` reads `hello.txt` from
 `src.pwd` and writes a copy with the same name in `dist.pwd`.
 
-```mermaid
-flowchart TD
-    api["FileSystem and FileSystemSync"] --> paths["Path resolution and checks"]
-    paths --> files["Reading and writing"]
-    paths --> search["Traversal and search"]
-    paths --> changes["Copying and removal"]
-    files --> io["Filesystem I/O"]
-    search --> io
-    changes --> io
-    io -->|Async| promises["node:fs/promises"]
-    io -->|Sync| sync["node:fs"]
-    io -.->|Proposed adapter| memory["In-memory filesystem"]
+```text
+                 +-------------------------------+
+                 | FileSystem and FileSystemSync |
+                 +---------------+---------------+
+                                 v
+                    Path resolution and checks
+                                 |
+         +-----------------------+-----------------------+
+         v                       v                       v
+Reading and writing    Traversal and search     Copying and removal
+         |                       |                       |
+         +-----------------------+-----------------------+
+                                 v
+                          Filesystem I/O
+                                 |
+         +-----------------------+.......................+
+         v                       v                       v
+ node:fs/promises             node:fs          In-memory filesystem
+      (async)                 (sync)            (proposed adapter)
 ```
 
 Both interfaces call Node.js directly. The proposed internal adapter
