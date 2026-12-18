@@ -33,7 +33,8 @@ describe('FileSystem', () => {
     it('resolves the canonical target path', async () => {
       const target = await pfs.realpath(path.join(tmpDir, 'flexapp'));
 
-      assert.strictEqual(target, fs.realpathSync(path.join(tmpDir, 'tings.txt')));
+      // On Windows, realpathSync can keep a short name that the native async call expands.
+      assert.strictEqual(target, await fs.promises.realpath(path.join(tmpDir, 'tings.txt')));
     });
 
     it('resolves the canonical target path synchronously', () => {
