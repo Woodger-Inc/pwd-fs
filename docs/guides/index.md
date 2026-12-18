@@ -15,5 +15,5 @@ Use these guides for task-oriented examples:
 For individual method signatures and options, use the
 [API reference](../../readme.md#class-poweredfilesystem). The exported
 TypeScript declarations in
-[`src/powered-file-system.ts`](https://github.com/woodger/pwd-fs/blob/main/src/powered-file-system.ts)
+[`src/powered-file-system.ts`](https://github.com/Woodger-Inc/pwd-fs/blob/main/src/powered-file-system.ts)
 are the source of truth for the public contract.
