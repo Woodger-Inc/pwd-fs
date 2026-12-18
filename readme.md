@@ -47,12 +47,39 @@ $ node dist/main.js
 Hello world
 ```
 
-See the [examples](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/examples/index.md)
-for complete workflows. The [API reference](#api-reference) lists every method.
-Run the examples in an empty working directory as they create and replace files.
+## Architecture
 
-See [standards and platform guarantees](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/standards.md)
-for path resolution, permissions, atomic replacement and symbolic links.
+Each directory context resolves relative paths against its own `pwd`.
+In the [Quick Start](#quick-start), `copyInto` reads `hello.txt` from
+`src.pwd` and writes a copy with the same name in `dist.pwd`.
+
+```mermaid
+flowchart TD
+    api["FileSystem and FileSystemSync"] --> paths["Path resolution and checks"]
+    paths --> files["Reading and writing"]
+    paths --> search["Traversal and search"]
+    paths --> changes["Copying and removal"]
+    files --> io["Filesystem I/O"]
+    search --> io
+    changes --> io
+    io -->|Async| promises["node:fs/promises"]
+    io -->|Sync| sync["node:fs"]
+    io -.->|Proposed adapter| memory["In-memory filesystem"]
+```
+
+Both interfaces call Node.js directly. The proposed internal adapter
+would let tests use the same API without touching the disk.
+
+## Documentation
+
+- Browse the [examples](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/examples/index.md)
+  for complete workflows or look up individual methods in the [API reference](#api-reference).
+  Run the examples in an empty working directory as they create and replace files.
+- Read [standards and platform guarantees](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/standards.md)
+  to learn how paths, permissions, atomic writes and symbolic links behave across platforms.
+- See the [changelog](CHANGELOG.md) for release history, the
+  [roadmap](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/roadmap.md) for upcoming work
+  and the [development policies](https://woodger.org/development) for contributor guidelines.
 
 ## API Reference
 
@@ -969,25 +996,6 @@ async function readOptionalConfig(): Promise<unknown> {
 
 readOptionalConfig().then(console.log).catch(console.error);
 ```
-
-## Development
-
-Follow the [Woodger development policies](https://woodger.org/development).
-See the [roadmap](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/roadmap.md)
-for release plans and open design questions.
-
-From the repository root, run the same checks as CI.
-
-```bash
-npm ci --strict-peer-deps
-npm run build
-npm run lint
-npm test
-```
-
-`npm test` runs compiled tests from `dist/`. Rebuild after editing TypeScript.
-If a compiled test has no matching source, the runner reports it and stops.
-Check the reported paths and remove only obsolete build artifacts before retrying.
 
 ## License
 
