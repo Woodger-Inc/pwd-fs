@@ -1,9 +1,9 @@
 # Powered File System
 
-[![npm version](https://img.shields.io/npm/v/pwd-fs.svg)](https://www.npmjs.com/package/pwd-fs)
-[![node](https://img.shields.io/node/v/pwd-fs.svg)](https://www.npmjs.com/package/pwd-fs)
-[![types](https://img.shields.io/npm/types/pwd-fs.svg)](https://www.npmjs.com/package/pwd-fs)
-[![license](https://img.shields.io/npm/l/pwd-fs.svg)](LICENSE)
+[![npm version](https://img.shields.io/npm/v/pwd-fs.svg?logo=npm&logoColor=white&color=CB3837)](https://www.npmjs.com/package/pwd-fs)
+[![Node.js version](https://img.shields.io/node/v/pwd-fs.svg?logo=nodedotjs&logoColor=white&color=339933)](https://www.npmjs.com/package/pwd-fs)
+[![TypeScript types](https://img.shields.io/npm/types/pwd-fs.svg?logo=typescript&logoColor=white&color=3178C6)](https://www.npmjs.com/package/pwd-fs)
+[![License](https://img.shields.io/npm/l/pwd-fs.svg?color=007EC6)](LICENSE)
 
 This module extends the [Node.js®](https://nodejs.org) file system API with a declared `pwd` (working directory) and recursive execution helpers. By default, all file system operations have asynchronous forms. The API provides an alternative set of asynchronous file system methods that return `Promise` objects.
 
