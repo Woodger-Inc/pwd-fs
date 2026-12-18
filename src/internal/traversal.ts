@@ -1,3 +1,9 @@
+/**
+ * Visits entries for recursive operations, enforcing link policy, cycle detection
+ * and a shared concurrency limit. Visitors own all mutations. The walk iterators
+ * share classification and cycle checks but control their own lazy descent.
+ */
+
 import fs, { type Dirent, type Stats } from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -24,6 +30,7 @@ interface Visitor<T> {
   leave?: (entry: Entry) => T;
 }
 
+/** Use the same classification for stat results and native glob directory entries. */
 export function entryType(entry: Stats | Dirent): EntryType {
   if (entry.isFile()) return 'file';
   if (entry.isDirectory()) return 'directory';
@@ -31,6 +38,7 @@ export function entryType(entry: Stats | Dirent): EntryType {
   return 'other';
 }
 
+/** Reject unsupported link handling before any visitor can modify the tree. */
 export function checkPolicy(policy: SymlinkPolicy) {
   if (policy !== 'follow' && policy !== 'preserve' && policy !== 'skip') {
     throw new TypeError('Unknown symbolic link policy');
@@ -48,6 +56,7 @@ export function descend(entry: Entry, ancestors: readonly Stats[]): readonly Sta
   return [...ancestors, entry.stats];
 }
 
+/** Share one concurrency budget across branches and drain active work before reporting failure. */
 export async function traverse(root: string, options: TreeOptions, visitor: Visitor<Promise<boolean | void>>) {
   const { signal, symlinks = 'preserve', concurrency = 8, recursive = true } = options;
   checkPolicy(symlinks);
@@ -55,11 +64,13 @@ export async function traverse(root: string, options: TreeOptions, visitor: Visi
     throw new RangeError('concurrency must be a positive integer');
   }
   let failure: Error | undefined;
+  /** Stop new work on cancellation or the first failure reported by another branch. */
   const check = () => {
     if (failure) throw failure;
     signal?.throwIfAborted();
   };
 
+  /** Apply child selection before stat, then bracket descent with the visitor hooks. */
   async function visitEntry(file: string, parents: readonly Stats[], budget: number): Promise<void> {
     check();
     if (parents.length && visitor.includeChild?.(file) === false) return;
@@ -78,6 +89,7 @@ export async function traverse(root: string, options: TreeOptions, visitor: Visi
       // while waiting for a child to acquire one.
       const count = Math.min(items.length, budget);
       const pending = items.values();
+      /** Claim siblings from the shared iterator and retain the first error across workers. */
       const worker = async () => {
         try {
           for (const item of pending) {
@@ -96,6 +108,7 @@ export async function traverse(root: string, options: TreeOptions, visitor: Visi
     await visitor.leave?.(entry);
   }
 
+  /** Let forced removal tolerate a disappearing entry while preserving cancellation. */
   const visit: typeof visitEntry = visitor.ignoreMissing
     ? (...args) => visitEntry(...args).catch((reason: unknown) => {
       signal?.throwIfAborted();
@@ -105,10 +118,12 @@ export async function traverse(root: string, options: TreeOptions, visitor: Visi
   await visit(root, [], concurrency);
 }
 
+/** Process siblings serially with the same entry selection and cycle rules as async traversal. */
 export function traverseSync(root: string, options: TreeOptions, visitor: Visitor<boolean | void>) {
   const { signal, symlinks = 'preserve', recursive = true } = options;
   checkPolicy(symlinks);
 
+  /** Visit a selected branch in order, skipping descendants when the entry hook returns false. */
   function visitEntry(file: string, parents: readonly Stats[]) {
     signal?.throwIfAborted();
     if (parents.length && visitor.includeChild?.(file) === false) return;
@@ -126,6 +141,7 @@ export function traverseSync(root: string, options: TreeOptions, visitor: Visito
     signal?.throwIfAborted();
     visitor.leave?.(entry);
   }
+  /** Handle a missing entry locally so forced removal still reaches its siblings. */
   const visit: typeof visitEntry = visitor.ignoreMissing
     ? (...args) => {
       try {

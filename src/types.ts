@@ -1,3 +1,9 @@
+/**
+ * Defines the public contracts shared by both directory interfaces. Option types
+ * describe supported inputs and results. Factories and operation modules enforce
+ * the runtime defaults, validation and platform-specific behavior.
+ */
+
 import type { Stats } from 'node:fs';
 
 /** Check for existence (`e`), read (`r`), write (`w`) or execute (`x`) access. */

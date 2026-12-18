@@ -1,3 +1,9 @@
+/**
+ * Creates missing directories recursively and applies explicit masks only to
+ * directories created by this call. The calling context resolves the path.
+ * Copies manage their own modes while populating a destination tree.
+ */
+
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -15,6 +21,7 @@ function* createdDirectories(dir: string, first: string | undefined) {
   yield first;
 }
 
+/** Leave existing parents untouched and use native creation rules unless a mask is supplied. */
 export async function mkdir(dir: string, { umask }: MkdirOptions = {}) {
   if (umask === undefined) {
     await fsp.mkdir(dir, { recursive: true });
@@ -27,6 +34,7 @@ export async function mkdir(dir: string, { umask }: MkdirOptions = {}) {
   }
 }
 
+/** Apply an explicit mask from the innermost new directory back to the first created parent. */
 export function mkdirSync(dir: string, { umask }: MkdirOptions = {}) {
   if (umask === undefined) {
     fs.mkdirSync(dir, { recursive: true });

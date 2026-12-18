@@ -1,7 +1,14 @@
+/**
+ * Creates individual files and directories with bounded permissions. This module
+ * owns file handles and incomplete file cleanup. The tree copy controls filters,
+ * link handling, replacement and final directory modes.
+ */
+
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import type { Entry } from '../internal/traversal';
 
+/** Restrict the requested mode to source rwx bits allowed by the optional mask. */
 function copyMode(entry: Entry, umask = 0) {
   return entry.stats.mode & 0o777 & ~umask;
 }
@@ -17,6 +24,7 @@ export async function createDirectory(entry: Entry, dest: string, umask?: number
   return umask === undefined ? mode & created : mode;
 }
 
+/** Reserve owner access for population and return the mode to apply after visiting children. */
 export function createDirectorySync(entry: Entry, dest: string, umask?: number) {
   const mode = copyMode(entry, umask);
   fs.mkdirSync(dest, { mode: umask === undefined ? mode : 0o700 });
@@ -48,11 +56,17 @@ export async function copyFile(entry: Entry, dest: string, umask?: number) {
   }
 }
 
+/** Tie the descriptor to its using scope, including failures during a buffer transfer. */
 function openSync(file: string, flags: string, mode?: number) {
   const fd = fs.openSync(file, flags, mode);
-  return { fd, [Symbol.dispose]: () => fs.closeSync(fd) };
+  return {
+    fd,
+    /** Close the descriptor when its owning scope exits, before removing a partial copy. */
+    [Symbol.dispose]: () => fs.closeSync(fd)
+  };
 }
 
+/** Copy in bounded chunks on POSIX and remove only destinations created by this transfer. */
 export function copyFileSync(entry: Entry, dest: string, umask?: number) {
   if (process.platform === 'win32' || !entry.stats.isFile()) {
     fs.copyFileSync(entry.path, dest, fs.constants.COPYFILE_EXCL);

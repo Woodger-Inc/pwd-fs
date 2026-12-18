@@ -1,3 +1,9 @@
+/**
+ * Builds the blocking API for one absolute working directory. Calls resolve paths
+ * and check cancellation on the calling thread. Shared operation modules implement
+ * the same copy, removal and write policies as the asynchronous context.
+ */
+
 import fs from 'node:fs';
 import path from 'node:path';
 import { targetIn } from './internal/copy-paths';
@@ -15,20 +21,25 @@ import { walkSync } from './operations/walk';
 import { writeSync } from './operations/write';
 import type { FileSystemSync, ReadOptions, TemporaryFileSystemSync } from './types';
 
+/** Capture an absolute base for blocking calls without changing the process working directory. */
 export function createSync(pwd: string): FileSystemSync {
+  /** Resolve against the captured directory, even if the process changes its working directory. */
   const resolve = (file: string) => path.resolve(pwd, file);
 
+  /** Translate only a missing target into undefined, following the final link. */
   function statIfExists(file: string) {
     const resolved = resolve(file);
     return ifPresentSync(() => fs.statSync(resolved));
   }
 
+  /** Apply text defaults before reading the whole file relative to the working directory. */
   function read(file: string, options?: BufferEncoding | ReadOptions) {
     const settings = textOptions(options);
     settings.signal?.throwIfAborted();
     return fs.readFileSync(resolve(file), settings);
   }
 
+  /** Keep empty text distinct from a missing path when supplying optional readers. */
   function readIfExists(file: string, options?: BufferEncoding | ReadOptions) {
     const settings = textOptions(options);
     settings.signal?.throwIfAborted();
@@ -36,8 +47,11 @@ export function createSync(pwd: string): FileSystemSync {
     return ifPresentSync(() => fs.readFileSync(resolved, settings));
   }
 
+  /** Default to text names and list the working directory when no path is supplied. */
   function readdir(dir?: string, options?: { encoding?: BufferEncoding }): string[];
+  /** Preserve filenames as raw bytes when the caller explicitly requests null encoding. */
   function readdir(dir: string, options: { encoding: null }): Buffer[];
+  /** Translate the public null encoding into the native buffer option. */
   function readdir(dir = '.', { encoding = 'utf8' }: { encoding?: BufferEncoding | null } = {}): string[] | Buffer[] {
     return encoding === null ? fs.readdirSync(resolve(dir), { encoding: 'buffer' }) : fs.readdirSync(resolve(dir), { encoding });
   }
@@ -45,14 +59,18 @@ export function createSync(pwd: string): FileSystemSync {
   return Object.freeze<FileSystemSync>({
     pwd,
     resolve,
+    /** Derive an independent context without creating its directory. */
     at: dir => createSync(resolve(dir)),
+    /** Expose cleanup only on the newly allocated directory context. */
     tempDir(prefix) {
       const dir = fs.mkdtempDisposableSync(temporaryPrefix(pwd, prefix));
       return Object.freeze<TemporaryFileSystemSync>({
         ...createSync(dir.path),
+        /** Remove this temporary directory and its contents on scope exit. */
         [Symbol.dispose]: () => dir.remove()
       });
     },
+    /** Distinguish a missing target from an access failure. */
     exists(file) {
       try {
         fs.accessSync(resolve(file));
@@ -63,40 +81,61 @@ export function createSync(pwd: string): FileSystemSync {
         throw reason;
       }
     },
+    /** Check one requested capability and propagate errors from the OS. */
     access: (file, mode) => fs.accessSync(resolve(file), accessMode(mode)),
+    /** Resolve the target of the final link for metadata queries. */
     stat: file => fs.statSync(resolve(file)),
     statIfExists,
+    /** Report false for a missing target while propagating permission errors. */
     isFile: file => statIfExists(file)?.isFile() ?? false,
+    /** Classify a followed target even when the last component is a link. */
     isDirectory: file => statIfExists(file)?.isDirectory() ?? false,
+    /** Inspect the last entry even when a link target is missing. */
     lstat: file => fs.lstatSync(resolve(file)),
     read,
     readIfExists,
+    /** Force a binary result regardless of text defaults. */
     readBuffer(file, options) {
       options?.signal?.throwIfAborted();
       return fs.readFileSync(resolve(file), { ...options, encoding: null });
     },
+    /** Pass the final path to the writer so temporary files share its parent. */
     write: (file, data, options) => writeSync(resolve(file), data, options),
     readJson: jsonReaderSync(read),
     readJsonIfExists: jsonReaderSync(readIfExists),
+    /** Serialize before the writer can create parents or replace an existing file. */
     writeJson(file, value, { spaces, ...options } = {}) {
       return writeSync(resolve(file), serialize(value, spaces), options);
     },
     readdir,
+    /** Keep the iteration root separate from the base for returned paths. */
     walk: (dir = '.', options) => walkSync(pwd, resolve(dir), options),
+    /** Keep patterns relative to pwd so wildcards reach the native glob engine unchanged. */
     glob: (pattern, options) => globSync(pwd, pattern, options),
+    /** Create the context directory itself when no subpath is provided. */
     mkdir: (dir = '.', options) => mkdirSync(resolve(dir), options),
+    /** Require an existing directory and keep the source basename in the destination context. */
     copyInto(source, directory, options) {
       const src = resolve(source);
       copySync(pwd, src, targetIn(src, directory, resolve), { ...options, parents: false });
     },
+    /** Treat the second path as the exact destination of the copied entry. */
     copyTo: (source, dest, options) => copySync(pwd, resolve(source), resolve(dest), options),
+    /** Resolve both endpoints against the same directory and retain native rename semantics. */
     rename: (source, dest) => fs.renameSync(resolve(source), resolve(dest)),
+    /** Supply the working directory separately so removal can protect it and its ancestors. */
     remove: (file, options) => removeSync(pwd, resolve(file), options),
+    /** Request recursive removal of the contents while retaining the named directory. */
     emptyDir: (dir, options) => removeSync(pwd, resolve(dir), options, true),
+    /** Apply permissions to a single resolved path unless recursion is requested. */
     chmod: (file, mode, options) => chmodSync(resolve(file), mode, options),
+    /** Keep omitted user and group IDs available for per-entry resolution. */
     chown: (file, options) => chownSync(resolve(file), options),
+    /** Resolve the target from pwd even when the link lives in a subdirectory. */
     symlink: (target, link) => symlinkSync(resolve(target), resolve(link)),
+    /** Return the stored link text even if it is relative or dangling. */
     readlink: (link, options) => fs.readlinkSync(resolve(link), options),
+    /** Resolve existing filesystem aliases after applying the lexical base path. */
     realpath: (file, options) => fs.realpathSync(resolve(file), options)
   });
 }

@@ -1,3 +1,9 @@
+/**
+ * Coordinates a tree copy from an absolute source to the final destination.
+ * Checks and filters run before destructive replacement. Traversal schedules the
+ * work and the entry helpers transfer data and calculate creation permissions.
+ */
+
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -10,6 +16,7 @@ import type { CopyOptions, CopyToOptions } from '../types';
 import { copyFile, copyFileSync, createDirectory, createDirectorySync } from './copy-entry';
 import { remove, removeSync } from './remove';
 
+/** Honor cancellation triggered inside a filter and normalize values thrown by user code. */
 function include(source: string, target: string, options: CopyOptions) {
   try {
     const keep = options.filter?.(source, target) !== false;
@@ -21,6 +28,7 @@ function include(source: string, target: string, options: CopyOptions) {
   }
 }
 
+/** Preserve each entry’s path below the source when mapping it to the destination. */
 function destination(root: string, target: string, entry: Entry) {
   return path.join(target, path.relative(root, entry.path));
 }
@@ -38,6 +46,7 @@ function refreshDirectory(entry: Entry, current: fs.Stats) {
   entry.stats = current;
 }
 
+/** Check exclusions, filters and followed links before replacing a target or creating parents. */
 function needsPreflight({ overwrite, parents, symlinks, filter, exclude }: CopyToOptions) {
   return Boolean((overwrite && (filter || exclude?.length)) || ((overwrite || parents) && symlinks === 'follow'));
 }
@@ -49,6 +58,7 @@ function copyFilter(src: string, dest: string, options: CopyToOptions) {
   const excluded = exclusions(src, options.exclude);
   if (excluded(src)) return undefined;
   const decisions = needsPreflight(options) && options.filter ? new Map<string, boolean>() : undefined;
+  /** Reuse preflight decisions so the filter runs at most once per included path. */
   return (file: string) => {
     if (excluded(file)) return false;
     if (!options.filter) return true;
@@ -60,10 +70,12 @@ function copyFilter(src: string, dest: string, options: CopyToOptions) {
   };
 }
 
+/** Use a Windows junction only for an existing directory target. */
 function linkType(stats: fs.Stats | undefined): fs.symlink.Type {
   return stats?.isDirectory() ? 'junction' : 'file';
 }
 
+/** Preserve the stored target text even if the original link no longer resolves. */
 async function copyLink(src: string, dest: string) {
   const value = await fsp.readlink(src);
   let type: fs.symlink.Type | undefined;
@@ -73,11 +85,13 @@ async function copyLink(src: string, dest: string) {
   await fsp.symlink(value, dest, type);
 }
 
+/** Copy a link without requiring its target to exist on POSIX. */
 function copyLinkSync(src: string, dest: string) {
   const type = process.platform === 'win32' ? linkType(fs.statSync(src, { throwIfNoEntry: false })) : undefined;
   fs.symlinkSync(fs.readlinkSync(src), dest, type);
 }
 
+/** Check the selected tree before replacement and finalize directory modes after their children. */
 export async function copy(pwd: string, src: string, dest: string, options: CopyToOptions = {}) {
   const { umask, parents, overwrite = false, symlinks = 'preserve', signal } = options;
   const directoryModes = new WeakMap<Entry, number>();
@@ -87,6 +101,7 @@ export async function copy(pwd: string, src: string, dest: string, options: Copy
 
   await traverse(src, { ...options, recursive: true }, {
     includeChild,
+    /** Validate the root before mutation and create parents before their children. */
     async enter(entry) {
       const file = destination(src, dest, entry);
       if (entry.depth === 0) {
@@ -99,6 +114,7 @@ export async function copy(pwd: string, src: string, dest: string, options: Copy
           // A nested source link can point inside the target about to be removed.
           await traverse(src, options, {
             includeChild,
+            /** Reject followed sources inside the destination before it can be removed. */
             async enter(child) {
               if (symlinks === 'follow') checkOverlap(await fsp.realpath(child.path), target);
             }
@@ -136,6 +152,7 @@ export async function copy(pwd: string, src: string, dest: string, options: Copy
       }
       return true;
     },
+    /** Restore the final mode only after all writes in this directory have settled. */
     async leave(entry) {
       const mode = directoryModes.get(entry);
       if (mode !== undefined && mode !== 0o700) await fsp.chmod(destination(src, dest, entry), mode);
@@ -143,6 +160,7 @@ export async function copy(pwd: string, src: string, dest: string, options: Copy
   });
 }
 
+/** Copy each selected branch serially after checking the final destination for overlap. */
 export function copySync(pwd: string, src: string, dest: string, options: CopyToOptions = {}) {
   const { umask, parents, overwrite = false, symlinks = 'preserve', signal } = options;
   const directoryModes = new WeakMap<Entry, number>();
@@ -152,6 +170,7 @@ export function copySync(pwd: string, src: string, dest: string, options: CopyTo
 
   traverseSync(src, { ...options, recursive: true }, {
     includeChild,
+    /** Check replacement safety at the root, then create each selected entry. */
     enter(entry) {
       const file = destination(src, dest, entry);
       if (entry.depth === 0) {
@@ -163,6 +182,7 @@ export function copySync(pwd: string, src: string, dest: string, options: CopyTo
         if (needsPreflight(options)) {
           traverseSync(src, options, {
             includeChild,
+            /** Protect followed targets during the replacement check. */
             enter(child) {
               if (symlinks === 'follow') checkOverlap(fs.realpathSync(child.path), target);
             }
@@ -198,6 +218,7 @@ export function copySync(pwd: string, src: string, dest: string, options: CopyTo
       }
       return true;
     },
+    /** Apply a restrictive directory mode only after processing its children. */
     leave(entry) {
       const mode = directoryModes.get(entry);
       if (mode !== undefined && mode !== 0o700) fs.chmodSync(destination(src, dest, entry), mode);

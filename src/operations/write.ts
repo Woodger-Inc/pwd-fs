@@ -1,3 +1,9 @@
+/**
+ * Writes encoded text or bytes to a resolved path and owns conditional writes,
+ * temporary file cleanup and atomic replacement. Callers handle serialization.
+ * The rename provides no locking or guarantee of durability after power loss.
+ */
+
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -5,6 +11,7 @@ import path from 'node:path';
 import { ifPresentSync, ignoreMissing } from '../internal/paths';
 import type { WriteOptions, WriteResult } from '../types';
 
+/** Reject incompatible flags and check cancellation before creating parent directories. */
 function settings({ atomic, parents, ifChanged, ...native }: WriteOptions) {
   native.signal?.throwIfAborted();
   if ((atomic || ifChanged) && native.flag !== undefined && native.flag !== 'w') {
@@ -13,16 +20,19 @@ function settings({ atomic, parents, ifChanged, ...native }: WriteOptions) {
   return { atomic, parents, ifChanged, native };
 }
 
+/** Choose a sibling path so replacement stays on the destination filesystem. */
 function temporaryName(file: string) {
   return path.join(path.dirname(file), '.pwd-fs-' + randomUUID() + '.tmp');
 }
 
+/** Avoid reading the target when its type or byte length rules out equality. */
 function comparisonBytes(stats: fs.Stats | undefined, data: string | Uint8Array, encoding?: BufferEncoding) {
   if (!stats?.isFile()) return undefined;
   const bytes = typeof data === 'string' ? Buffer.from(data, encoding) : data;
   return stats.size === bytes.byteLength ? bytes : undefined;
 }
 
+/** Allow atomic replacement only for a missing or regular file and retain existing rwx bits. */
 function existingMode(file: string, stats: fs.Stats | undefined) {
   if (!stats) return undefined;
   // Renaming a temporary file onto a link would replace the link itself.
@@ -66,6 +76,7 @@ function writeAndCloseSync(
   }
 }
 
+/** Compare encoded content on request and publish atomic writes only after closing the file. */
 export async function write(
   file: string,
   data: string | Uint8Array,
@@ -105,6 +116,7 @@ export async function write(
   }
 }
 
+/** Perform the same byte comparison and replacement steps with synchronous filesystem calls. */
 export function writeSync(
   file: string,
   data: string | Uint8Array,

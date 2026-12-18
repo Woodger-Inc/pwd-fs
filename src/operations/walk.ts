@@ -1,3 +1,9 @@
+/**
+ * Yields descendants lazily in depth-first order. The iterator controls filters,
+ * depth and cancellation between entries. Shared traversal helpers classify
+ * entries and detect cycles without scheduling work ahead of the consumer.
+ */
+
 import fs, { type Stats } from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -5,6 +11,7 @@ import { exclusions } from '../internal/exclude';
 import { checkPolicy, descend, entryType, type Entry } from '../internal/traversal';
 import type { WalkEntry, WalkOptions } from '../types';
 
+/** Validate the depth and link policy before the first filesystem lookup. */
 function settings({ signal, symlinks = 'preserve', maxDepth }: WalkOptions) {
   checkPolicy(symlinks);
   if (maxDepth !== undefined && (!Number.isSafeInteger(maxDepth) || maxDepth < 0)) {
@@ -13,6 +20,7 @@ function settings({ signal, symlinks = 'preserve', maxDepth }: WalkOptions) {
   return { symlinks, signal, maxDepth: maxDepth ?? Infinity };
 }
 
+/** Capture the observed type and both path forms without resolving link names. */
 function describe(pwd: string, { path: file, depth, stats }: Entry): WalkEntry {
   const type = entryType(stats);
   return {
@@ -21,12 +29,16 @@ function describe(pwd: string, { path: file, depth, stats }: Entry): WalkEntry {
     type,
     name: path.basename(file),
     depth,
+    /** Report whether this entry can have children under the selected link policy. */
     isDirectory: () => type === 'directory',
+    /** Classify a followed link by its target without repeating the lookup. */
     isFile: () => type === 'file',
+    /** Identify links that were preserved during traversal. */
     isSymbolicLink: () => type === 'symlink'
   };
 }
 
+/** Require a directory at the starting path and reject cycles on the active branch. */
 function ancestorsOfChildren(entry: Entry, parents: readonly Stats[]) {
   if (entry.stats.isDirectory()) return descend(entry, parents);
   if (entry.depth === 0) {
@@ -37,10 +49,12 @@ function ancestorsOfChildren(entry: Entry, parents: readonly Stats[]) {
   return undefined;
 }
 
+/** Yield a directory before reading its children, so stopping early avoids further descent. */
 export async function* walk(pwd: string, root: string, options: WalkOptions = {}): AsyncGenerator<WalkEntry> {
   const { signal, maxDepth, symlinks } = settings(options);
   const excluded = exclusions(root, options.exclude);
 
+  /** Skip excluded paths before resolving links and apply the filter to the observed entry. */
   async function* visit(file: string, parents: readonly Stats[]): AsyncGenerator<WalkEntry> {
     signal?.throwIfAborted();
     if (parents.length && excluded(file)) return;
@@ -64,10 +78,12 @@ export async function* walk(pwd: string, root: string, options: WalkOptions = {}
   yield* visit(root, []);
 }
 
+/** Traverse lazily in native sibling order without allocating a list of all descendants. */
 export function* walkSync(pwd: string, root: string, options: WalkOptions = {}): Generator<WalkEntry> {
   const { signal, maxDepth, symlinks } = settings(options);
   const excluded = exclusions(root, options.exclude);
 
+  /** Preserve the lexical path while tracking ancestor identities for cycle detection. */
   function* visit(file: string, parents: readonly Stats[]): Generator<WalkEntry> {
     signal?.throwIfAborted();
     if (parents.length && excluded(file)) return;

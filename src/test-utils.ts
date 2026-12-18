@@ -1,3 +1,8 @@
+/**
+ * Builds isolated filesystem fixtures and checks platform-dependent results.
+ * Each test owns the lifetime of its temporary tree and registers cleanup.
+ */
+
 import { strict as assert } from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -82,6 +87,7 @@ export function createFixtureTree(frame: FixtureTree) {
  * Removes the temporary fixture tree while resetting restrictive permissions first.
  */
 export function removeFixtureTree(tmpDir: string) {
+  /** Restore access to test directories and unlink symlinks without touching their targets. */
   const removeRecursive = (src: string) => {
     if (fs.existsSync(src)) {
       const stats = fs.lstatSync(src);
