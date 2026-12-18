@@ -1,0 +1,94 @@
+import { strict as assert } from 'node:assert';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { createFs } from './index';
+import { createTmpDir, removeFixtureTree } from './test-utils';
+
+/**
+ * Verifies path resolution semantics for the main API surface.
+ */
+describe('createFs', () => {
+  it('uses process.cwd() as the default pwd', () => {
+    const { pwd } = createFs();
+    assert(pwd === process.cwd());
+  });
+
+  it('uses an absolute path as pwd', () => {
+    const { pwd } = createFs(__dirname);
+    assert(pwd === __dirname);
+  });
+
+  it('resolves relative paths against pwd', () => {
+    const tmpDir = createTmpDir();
+
+    try {
+      const pfs = createFs(tmpDir);
+      const resolved = pfs.resolve('./nested/file.txt');
+
+      assert(resolved === path.join(tmpDir, 'nested', 'file.txt'));
+    }
+    finally {
+      removeFixtureTree(tmpDir);
+    }
+  });
+
+  it('preserves absolute paths outside pwd', () => {
+    const tmpDir = createTmpDir();
+    const outsidePath = path.resolve(path.dirname(tmpDir), 'outside.txt');
+
+    try {
+      const pfs = createFs(tmpDir);
+      const resolved = pfs.resolve(outsidePath);
+
+      assert(resolved === outsidePath);
+    }
+    finally {
+      removeFixtureTree(tmpDir);
+    }
+  });
+});
+
+describe('directory contexts', () => {
+  it('derives independent paths without creating directories', async (t) => {
+    const root = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(root.pwd));
+
+    const output = root.at('build').at('dist');
+    assert.strictEqual(output.pwd, root.resolve('build/dist'));
+    assert.strictEqual(root.sync.at('build/dist').pwd, output.sync.pwd);
+    assert.strictEqual(await root.exists('build'), false);
+    assert(Object.isFrozen(output));
+    assert(Object.isFrozen(output.sync));
+
+    await output.mkdir();
+    assert.deepStrictEqual(output.sync.readdir(), []);
+    assert.deepStrictEqual(await root.readdir(), ['build']);
+  });
+
+  it('keeps relative source and destination paths bound to their own directories', async (t) => {
+    const root = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(root.pwd));
+    const src = root.at('src');
+    const dest = root.at('dist');
+    src.sync.mkdir();
+    dest.sync.mkdir();
+    await src.write('file', 'hello');
+    await src.copyInto('file', dest);
+    assert.strictEqual(dest.sync.read('file'), 'hello');
+    dest.sync.rename('file', 'renamed');
+    src.sync.copyInto('file', dest.sync);
+    assert.deepStrictEqual((await dest.readdir()).sort((a, b) => a.localeCompare(b)), ['file', 'renamed']);
+    assert.deepStrictEqual(await src.readdir(), ['file']);
+  });
+
+  it('keeps text and binary reads distinct in both interfaces', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    const payload = Buffer.from([0, 255, 1]);
+    files.sync.write('binary', payload);
+    assert.strictEqual(await files.read('binary', 'hex'), '00ff01');
+    assert.strictEqual(files.sync.read('binary', { encoding: 'hex' }), '00ff01');
+    assert.deepStrictEqual(await files.readBuffer('binary'), payload);
+    assert.deepStrictEqual(files.sync.readBuffer('binary'), payload);
+  });
+});

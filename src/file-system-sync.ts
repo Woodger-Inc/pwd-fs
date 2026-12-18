@@ -1,0 +1,68 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { targetIn } from './internal/copy-paths';
+import { accessMode, isMissing } from './operations/access';
+import { copySync } from './operations/copy';
+import { mkdirSync } from './operations/mkdir';
+import { chmodSync, chownSync } from './operations/permissions';
+import { textOptions } from './operations/read';
+import { removeSync } from './operations/remove';
+import { symlinkSync } from './operations/symlink';
+import type { FileSystemSync } from './types';
+
+export function createSync(pwd: string): FileSystemSync {
+  const resolve = (file: string) => path.resolve(pwd, file);
+
+  function readdir(dir?: string, options?: { encoding?: BufferEncoding }): string[];
+  function readdir(dir: string, options: { encoding: null }): Buffer[];
+  function readdir(dir = '.', { encoding = 'utf8' }: { encoding?: BufferEncoding | null } = {}): string[] | Buffer[] {
+    return encoding === null ? fs.readdirSync(resolve(dir), { encoding: 'buffer' }) : fs.readdirSync(resolve(dir), { encoding });
+  }
+
+  return Object.freeze<FileSystemSync>({
+    pwd,
+    resolve,
+    at: dir => createSync(resolve(dir)),
+    exists(file) {
+      try {
+        fs.accessSync(resolve(file));
+        return true;
+      }
+      catch (reason) {
+        if (isMissing(reason)) return false;
+        throw reason;
+      }
+    },
+    access: (file, mode) => fs.accessSync(resolve(file), accessMode(mode)),
+    stat: file => fs.statSync(resolve(file)),
+    lstat: file => fs.lstatSync(resolve(file)),
+    read(file, options) {
+      const settings = textOptions(options);
+      settings.signal?.throwIfAborted();
+      return fs.readFileSync(resolve(file), settings);
+    },
+    readBuffer(file, options) {
+      options?.signal?.throwIfAborted();
+      return fs.readFileSync(resolve(file), { ...options, encoding: null });
+    },
+    write(file, data, options) {
+      options?.signal?.throwIfAborted();
+      fs.writeFileSync(resolve(file), data, options);
+    },
+    readdir,
+    mkdir: (dir = '.', options) => mkdirSync(resolve(dir), options),
+    copyInto(source, directory, options) {
+      const src = resolve(source);
+      copySync(src, targetIn(src, directory, resolve), options);
+    },
+    copyTo: (source, dest, options) => copySync(resolve(source), resolve(dest), options),
+    rename: (source, dest) => fs.renameSync(resolve(source), resolve(dest)),
+    remove: (file, options) => removeSync(resolve(file), options),
+    emptyDir: (dir, options) => removeSync(resolve(dir), options, true),
+    chmod: (file, mode, options) => chmodSync(resolve(file), mode, options),
+    chown: (file, options) => chownSync(resolve(file), options),
+    symlink: (target, link) => symlinkSync(resolve(target), resolve(link)),
+    readlink: (link, options) => fs.readlinkSync(resolve(link), options),
+    realpath: (file, options) => fs.realpathSync(resolve(file), options)
+  });
+}

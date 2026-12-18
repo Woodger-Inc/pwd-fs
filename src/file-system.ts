@@ -1,0 +1,94 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { createSync } from './file-system-sync';
+import { targetIn } from './internal/copy-paths';
+import { accessMode, isMissing } from './operations/access';
+import { copy } from './operations/copy';
+import { mkdir } from './operations/mkdir';
+import { chmod, chown } from './operations/permissions';
+import { textOptions } from './operations/read';
+import { remove } from './operations/remove';
+import { symlink } from './operations/symlink';
+import type { FileSystem } from './types';
+
+/** Capture the working directory once. Creating a context never touches disk. */
+export function createFs(directory = process.cwd()): FileSystem {
+  const pwd = path.resolve(directory);
+  const resolve = (file: string) => path.resolve(pwd, file);
+
+  function readdir(dir?: string, options?: { encoding?: BufferEncoding }): Promise<string[]>;
+  function readdir(dir: string, options: { encoding: null }): Promise<Buffer[]>;
+  async function readdir(dir = '.', { encoding = 'utf8' }: { encoding?: BufferEncoding | null } = {}): Promise<string[] | Buffer[]> {
+    return encoding === null ? fs.readdir(resolve(dir), { encoding: 'buffer' }) : fs.readdir(resolve(dir), { encoding });
+  }
+
+  return Object.freeze<FileSystem>({
+    pwd,
+    resolve,
+    sync: createSync(pwd),
+    at: dir => createFs(resolve(dir)),
+    async exists(file) {
+      try {
+        await fs.access(resolve(file));
+        return true;
+      }
+      catch (reason) {
+        if (isMissing(reason)) return false;
+        throw reason;
+      }
+    },
+    async access(file, mode) {
+      await fs.access(resolve(file), accessMode(mode));
+    },
+    async stat(file) {
+      return fs.stat(resolve(file));
+    },
+    async lstat(file) {
+      return fs.lstat(resolve(file));
+    },
+    async read(file, options) {
+      return fs.readFile(resolve(file), textOptions(options));
+    },
+    async readBuffer(file, options) {
+      return fs.readFile(resolve(file), { ...options, encoding: null });
+    },
+    async write(file, data, options) {
+      await fs.writeFile(resolve(file), data, options);
+    },
+    readdir,
+    async mkdir(dir = '.', options) {
+      await mkdir(resolve(dir), options);
+    },
+    async copyInto(source, directory, options) {
+      const src = resolve(source);
+      await copy(src, targetIn(src, directory, resolve), options);
+    },
+    async copyTo(source, destination, options) {
+      await copy(resolve(source), resolve(destination), options);
+    },
+    async rename(source, destination) {
+      await fs.rename(resolve(source), resolve(destination));
+    },
+    async remove(file, options) {
+      await remove(resolve(file), options);
+    },
+    async emptyDir(dir, options) {
+      await remove(resolve(dir), options, true);
+    },
+    async chmod(file, mode, options) {
+      await chmod(resolve(file), mode, options);
+    },
+    async chown(file, options) {
+      await chown(resolve(file), options);
+    },
+    async symlink(target, link) {
+      await symlink(resolve(target), resolve(link));
+    },
+    async readlink(link, options) {
+      return fs.readlink(resolve(link), options);
+    },
+    async realpath(file, options) {
+      return fs.realpath(resolve(file), options);
+    }
+  });
+}

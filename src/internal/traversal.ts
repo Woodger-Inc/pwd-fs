@@ -1,0 +1,111 @@
+import fs, { type Stats } from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import type { SymlinkPolicy, TraversalOptions } from '../types';
+import { normalizeError } from './normalize-error';
+
+export interface TreeOptions extends TraversalOptions {
+  recursive?: boolean;
+  symlinks?: SymlinkPolicy;
+}
+
+export interface Entry {
+  path: string;
+  stats: Stats;
+  depth: number;
+}
+
+interface Visitor<T> {
+  enter?: (entry: Entry) => T;
+  leave?: (entry: Entry) => T;
+}
+
+export function checkPolicy(policy: SymlinkPolicy) {
+  if (policy !== 'follow' && policy !== 'preserve' && policy !== 'skip') {
+    throw new TypeError('Unknown symbolic link policy');
+  }
+}
+
+// Only ancestors count as cycles. Independent links to the same tree are valid.
+export function descend(entry: Entry, ancestors: readonly Stats[]): readonly Stats[] {
+  const { dev, ino } = entry.stats;
+  if (ancestors.some(parent => parent.dev === dev && parent.ino === ino)) {
+    throw Object.assign(new Error('Symbolic link cycle at ' + entry.path), {
+      code: 'ELOOP', path: entry.path
+    });
+  }
+  return [...ancestors, entry.stats];
+}
+
+export async function traverse(root: string, options: TreeOptions, visitor: Visitor<Promise<boolean | void>>) {
+  const { signal, symlinks = 'preserve', concurrency = 8, recursive = true } = options;
+  checkPolicy(symlinks);
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
+    throw new RangeError('concurrency must be a positive integer');
+  }
+  let failure: Error | undefined;
+  const check = () => {
+    if (failure) throw failure;
+    signal?.throwIfAborted();
+  };
+
+  async function visit(file: string, parents: readonly Stats[], budget: number): Promise<void> {
+    check();
+    const stats = symlinks === 'follow' ? await fsp.stat(file) : await fsp.lstat(file);
+    if (symlinks === 'skip' && stats.isSymbolicLink()) return;
+
+    const entry = { path: file, stats, depth: parents.length };
+    check();
+    if (await visitor.enter?.(entry) === false) return;
+
+    if (recursive && stats.isDirectory()) {
+      const ancestors = descend(entry, parents);
+      check();
+      const items = await fsp.readdir(file);
+      // Split the parent's budget between siblings. No worker holds a slot
+      // while waiting for a child to acquire one.
+      const count = Math.min(items.length, budget);
+      const pending = items.values();
+      const worker = async () => {
+        try {
+          for (const item of pending) {
+            check();
+            await visit(path.join(file, item), ancestors, Math.floor(budget / count));
+          }
+        }
+        catch (reason) {
+          failure ??= normalizeError(reason);
+        }
+      };
+      // Hold the first failure until all in-flight branches have settled.
+      await Promise.all(Array.from({ length: count }, worker));
+    }
+    check();
+    await visitor.leave?.(entry);
+  }
+
+  await visit(root, [], concurrency);
+}
+
+export function traverseSync(root: string, options: TreeOptions, visitor: Visitor<boolean | void>) {
+  const { signal, symlinks = 'preserve', recursive = true } = options;
+  checkPolicy(symlinks);
+
+  function visit(file: string, parents: readonly Stats[]) {
+    signal?.throwIfAborted();
+    const stats = symlinks === 'follow' ? fs.statSync(file) : fs.lstatSync(file);
+    if (symlinks === 'skip' && stats.isSymbolicLink()) return;
+    const entry = { path: file, stats, depth: parents.length };
+    if (visitor.enter?.(entry) === false) return;
+
+    if (recursive && stats.isDirectory()) {
+      const ancestors = descend(entry, parents);
+      for (const item of fs.readdirSync(file)) {
+        visit(path.join(file, item), ancestors);
+      }
+    }
+    signal?.throwIfAborted();
+    visitor.leave?.(entry);
+  }
+  visit(root, []);
+}
