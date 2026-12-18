@@ -13,6 +13,8 @@ dates correspond to the commits referenced by those tags.
 
 ### Changed
 
+- Updated TypeScript to 7.1.2, Oxlint to 1.98.0, `oxlint-tsgolint` to 7.1.2000,
+  and `fwa` to 2.2.1.
 - Targeted Node.js 20 and ES2023 in the TypeScript build and enabled checks
   for isolated compilation, switch fallthrough, and unused locals and parameters.
 - Updated repository links after the move to `Woodger-Inc/pwd-fs` and removed

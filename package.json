@@ -46,9 +46,9 @@
   },
   "devDependencies": {
     "@types/node": "20.19.43",
-    "fwa": "^2.1.4",
-    "oxlint": "1.78.0",
-    "oxlint-tsgolint": "^7.0.2001",
-    "typescript": "7.0.2"
+    "fwa": "^2.2.1",
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "typescript": "7.1.2"
   }
 }
