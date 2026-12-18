@@ -82,12 +82,12 @@ export function createSync(pwd: string): FileSystemSync {
     mkdir: (dir = '.', options) => mkdirSync(resolve(dir), options),
     copyInto(source, directory, options) {
       const src = resolve(source);
-      copySync(src, targetIn(src, directory, resolve), { ...options, parents: false });
+      copySync(pwd, src, targetIn(src, directory, resolve), { ...options, parents: false });
     },
-    copyTo: (source, dest, options) => copySync(resolve(source), resolve(dest), options),
+    copyTo: (source, dest, options) => copySync(pwd, resolve(source), resolve(dest), options),
     rename: (source, dest) => fs.renameSync(resolve(source), resolve(dest)),
-    remove: (file, options) => removeSync(resolve(file), options),
-    emptyDir: (dir, options) => removeSync(resolve(dir), options, true),
+    remove: (file, options) => removeSync(pwd, resolve(file), options),
+    emptyDir: (dir, options) => removeSync(pwd, resolve(dir), options, true),
     chmod: (file, mode, options) => chmodSync(resolve(file), mode, options),
     chown: (file, options) => chownSync(resolve(file), options),
     symlink: (target, link) => symlinkSync(resolve(target), resolve(link)),

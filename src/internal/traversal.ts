@@ -3,6 +3,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import type { SymlinkPolicy, TraversalOptions } from '../types';
 import { normalizeError } from './normalize-error';
+import { ignoreMissing } from './paths';
 
 export interface TreeOptions extends TraversalOptions {
   recursive?: boolean;
@@ -16,6 +17,8 @@ export interface Entry {
 }
 
 interface Visitor<T> {
+  /** A forced removal can lose an entry between readdir and lstat. Keep processing its siblings. */
+  ignoreMissing?: boolean;
   includeChild?: (file: string) => boolean;
   enter?: (entry: Entry) => T;
   leave?: (entry: Entry) => T;
@@ -50,7 +53,7 @@ export async function traverse(root: string, options: TreeOptions, visitor: Visi
     signal?.throwIfAborted();
   };
 
-  async function visit(file: string, parents: readonly Stats[], budget: number): Promise<void> {
+  async function visitEntry(file: string, parents: readonly Stats[], budget: number): Promise<void> {
     check();
     if (parents.length && visitor.includeChild?.(file) === false) return;
     const stats = symlinks === 'follow' ? await fsp.stat(file) : await fsp.lstat(file);
@@ -86,6 +89,12 @@ export async function traverse(root: string, options: TreeOptions, visitor: Visi
     await visitor.leave?.(entry);
   }
 
+  const visit: typeof visitEntry = visitor.ignoreMissing
+    ? (...args) => visitEntry(...args).catch((reason: unknown) => {
+      signal?.throwIfAborted();
+      ignoreMissing(reason);
+    })
+    : visitEntry;
   await visit(root, [], concurrency);
 }
 
@@ -93,7 +102,7 @@ export function traverseSync(root: string, options: TreeOptions, visitor: Visito
   const { signal, symlinks = 'preserve', recursive = true } = options;
   checkPolicy(symlinks);
 
-  function visit(file: string, parents: readonly Stats[]) {
+  function visitEntry(file: string, parents: readonly Stats[]) {
     signal?.throwIfAborted();
     if (parents.length && visitor.includeChild?.(file) === false) return;
     const stats = symlinks === 'follow' ? fs.statSync(file) : fs.lstatSync(file);
@@ -110,5 +119,16 @@ export function traverseSync(root: string, options: TreeOptions, visitor: Visito
     signal?.throwIfAborted();
     visitor.leave?.(entry);
   }
+  const visit: typeof visitEntry = visitor.ignoreMissing
+    ? (...args) => {
+      try {
+        visitEntry(...args);
+      }
+      catch (reason) {
+        signal?.throwIfAborted();
+        ignoreMissing(reason);
+      }
+    }
+    : visitEntry;
   visit(root, []);
 }

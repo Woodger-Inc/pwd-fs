@@ -15,6 +15,15 @@ export interface TraversalOptions {
   concurrency?: number;
 }
 
+/** Options for removing an entry. Links are never followed. */
+export interface RemoveOptions extends TraversalOptions {
+  /** Delete directory contents before the directory itself. Defaults to false. */
+  recursive?: boolean;
+
+  /** Ignore ENOENT for missing entries. Defaults to false. */
+  force?: boolean;
+}
+
 /** Controls how chmod and chown handle directories and links. */
 export interface PermissionOptions extends TraversalOptions {
   /** Process descendants before their parents. Defaults to false. */
@@ -245,8 +254,8 @@ export interface FileSystem extends FileSystemPaths {
   /** Move an entry to an exact destination path using the filesystem rename operation. */
   rename(source: string, destination: string): Promise<void>;
 
-  /** Delete the entry and its descendants. A link is removed without following its target. */
-  remove(path: string, options?: TraversalOptions): Promise<void>;
+  /** Delete a file, link or empty directory. Non-empty directories require recursive. Protect pwd and its ancestors. */
+  remove(path: string, options?: RemoveOptions): Promise<void>;
 
   /** Delete all children but keep the starting directory. A link at the root raises ENOTDIR. */
   emptyDir(path: string, options?: TraversalOptions): Promise<void>;
@@ -341,8 +350,8 @@ export interface FileSystemSync extends FileSystemPaths {
   /** Move an entry to an exact destination path using the filesystem rename operation. */
   rename(source: string, destination: string): void;
 
-  /** Delete the entry and its descendants. A link is removed without following its target. */
-  remove(path: string, options?: TraversalOptions): void;
+  /** Delete a file, link or empty directory. Non-empty directories require recursive. Protect pwd and its ancestors. */
+  remove(path: string, options?: RemoveOptions): void;
 
   /** Delete all children but keep the starting directory. A link at the root raises ENOTDIR. */
   emptyDir(path: string, options?: TraversalOptions): void;

@@ -103,19 +103,19 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     },
     async copyInto(source, directory, options) {
       const src = resolve(source);
-      await copy(src, targetIn(src, directory, resolve), { ...options, parents: false });
+      await copy(pwd, src, targetIn(src, directory, resolve), { ...options, parents: false });
     },
     async copyTo(source, destination, options) {
-      await copy(resolve(source), resolve(destination), options);
+      await copy(pwd, resolve(source), resolve(destination), options);
     },
     async rename(source, destination) {
       await fs.rename(resolve(source), resolve(destination));
     },
     async remove(file, options) {
-      await remove(resolve(file), options);
+      await remove(pwd, resolve(file), options);
     },
     async emptyDir(dir, options) {
-      await remove(resolve(dir), options, true);
+      await remove(pwd, resolve(dir), options, true);
     },
     async chmod(file, mode, options) {
       await chmod(resolve(file), mode, options);

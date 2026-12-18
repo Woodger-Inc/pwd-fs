@@ -59,7 +59,7 @@ function copyLinkSync(src: string, dest: string) {
   fs.symlinkSync(fs.readlinkSync(src), dest, type);
 }
 
-export async function copy(src: string, dest: string, options: CopyToOptions = {}) {
+export async function copy(pwd: string, src: string, dest: string, options: CopyToOptions = {}) {
   const { umask = 0o000, parents, overwrite = false, symlinks = 'preserve', signal } = options;
   const mode = 0o777 & ~umask;
   let target = dest;
@@ -92,7 +92,7 @@ export async function copy(src: string, dest: string, options: CopyToOptions = {
           const referent = await fsp.realpath(src).catch(ignoreMissing);
           if (referent) checkOverlap(referent, target);
         }
-        await remove(dest, options).catch(ignoreMissing);
+        await remove(pwd, dest, { ...options, recursive: true, force: true });
         signal?.throwIfAborted();
       }
       if (entry.depth === 0 && parents) {
@@ -119,7 +119,7 @@ export async function copy(src: string, dest: string, options: CopyToOptions = {
   });
 }
 
-export function copySync(src: string, dest: string, options: CopyToOptions = {}) {
+export function copySync(pwd: string, src: string, dest: string, options: CopyToOptions = {}) {
   const { umask = 0o000, parents, overwrite = false, symlinks = 'preserve', signal } = options;
   const mode = 0o777 & ~umask;
   let target = dest;
@@ -153,12 +153,7 @@ export function copySync(src: string, dest: string, options: CopyToOptions = {})
         catch (reason) {
           ignoreMissing(reason);
         }
-        try {
-          removeSync(dest, options);
-        }
-        catch (reason) {
-          ignoreMissing(reason);
-        }
+        removeSync(pwd, dest, { ...options, recursive: true, force: true });
       }
       if (entry.depth === 0 && parents) fs.mkdirSync(path.dirname(dest), { recursive: true });
       if (entry.stats.isDirectory()) {

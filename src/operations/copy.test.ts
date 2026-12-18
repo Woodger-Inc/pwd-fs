@@ -528,3 +528,20 @@ describe('copyTo parents', () => {
     assert.strictEqual(files.sync.exists('target/out'), false);
   });
 });
+
+describe('copy replacement', () => {
+  it('replaces a non-empty tree but cannot delete the current context', async (t) => {
+    const root = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(root.pwd));
+    const files = root.at('project');
+    files.sync.write('old/file', 'keep', { parents: true });
+    root.sync.write('source', 'new');
+    const options = { overwrite: true };
+    const code = 'ERR_FS_PROTECTED_PATH';
+    await assert.rejects(files.copyTo('../source', '.', options), { code });
+    assert.throws(() => files.sync.copyTo('../source', '.', options), { code });
+    assert.strictEqual(files.sync.read('old/file'), 'keep');
+    await files.copyTo('../source', 'old', options);
+    assert.strictEqual(files.sync.read('old'), 'new');
+  });
+});
