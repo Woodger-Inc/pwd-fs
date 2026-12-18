@@ -419,3 +419,59 @@ describe('copy replacement through links', () => {
     assert.strictEqual(await files.read('source'), 'original');
   });
 });
+
+describe('copy preflight checks', () => {
+  it('reports overlap even when a destination parent has yet to be created', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    files.sync.mkdir('src');
+    const code = 'ERR_FS_PATH_OVERLAP';
+    await assert.rejects(files.copyTo('src', 'src/missing/new'), { code });
+    assert.throws(() => files.sync.copyTo('src', 'src/missing/new'), { code });
+  });
+
+  it('filters excluded links before following them and calls the filter once per entry', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    files.sync.mkdir('src/excluded');
+    files.sync.symlink('src', 'src/excluded/loop');
+    files.sync.write('src/keep', 'data');
+    fs.symlinkSync(files.resolve('missing'), files.resolve('src/dangling'), 'file');
+    files.sync.mkdir('dest');
+
+    for (const context of [files, files.sync]) {
+      const visited = new Set<string>();
+      await context.copyTo('src', 'dest', {
+        overwrite: true,
+        symlinks: 'follow',
+        filter(source, target) {
+          assert(!visited.has(source));
+          visited.add(source);
+          assert.strictEqual(target, path.join(files.resolve('dest'), path.relative(files.resolve('src'), source)));
+          return source !== files.resolve('src/excluded') && source !== files.resolve('src/dangling');
+        }
+      });
+      assert.strictEqual(visited.size, 4);
+      assert.deepStrictEqual(files.sync.readdir('dest'), ['keep']);
+    }
+  });
+
+  it('leaves an existing destination intact when a nested filter fails', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    files.sync.mkdir('src');
+    files.sync.write('src/file', 'original');
+    files.sync.write('dest', 'keep');
+    const failure = new Error('nested filter failed');
+    const options = {
+      overwrite: true,
+      filter(source: string) {
+        if (source.endsWith('file')) throw failure;
+        return true;
+      }
+    };
+    await assert.rejects(files.copyTo('src', 'dest', options), reason => reason === failure);
+    assert.throws(() => files.sync.copyTo('src', 'dest', options), reason => reason === failure);
+    assert.strictEqual(await files.read('dest'), 'keep');
+  });
+});

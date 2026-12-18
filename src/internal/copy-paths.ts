@@ -24,7 +24,6 @@ export function checkOverlap(source: string, target: string) {
 export function checkParents(src: string, dest: string, sourceParent: string, targetParent: string) {
   const source = path.join(sourceParent, path.basename(src));
   const target = path.join(targetParent, path.basename(dest));
-  checkOverlap(src, dest);
   checkOverlap(source, target);
   checkOverlap(src, target);
   checkOverlap(source, dest);

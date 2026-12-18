@@ -8,9 +8,9 @@ import type { CopyOptions } from '../types';
 import { isMissing } from './access';
 import { remove, removeSync } from './remove';
 
-function include(entry: Entry, target: string, options: CopyOptions) {
+function include(source: string, target: string, options: CopyOptions) {
   try {
-    const keep = options.filter?.(entry.path, target) !== false;
+    const keep = options.filter?.(source, target) !== false;
     options.signal?.throwIfAborted();
     return keep;
   }
@@ -21,6 +21,20 @@ function include(entry: Entry, target: string, options: CopyOptions) {
 
 function destination(root: string, target: string, entry: Entry) {
   return path.join(target, path.relative(root, entry.path));
+}
+
+// Preflight must skip the same branches as the actual copy, including
+// dangling links. A user filter can have side effects, so call it only once.
+function childFilter(src: string, dest: string, options: CopyOptions) {
+  const decisions = options.overwrite && options.filter ? new Map<string, boolean>() : undefined;
+  return (file: string) => {
+    if (!options.filter) return true;
+    const known = decisions?.get(file);
+    if (known !== undefined) return known;
+    const result = include(file, path.join(dest, path.relative(src, file)), options);
+    decisions?.set(file, result);
+    return result;
+  };
 }
 
 function linkType(stats: fs.Stats | undefined): fs.symlink.Type {
@@ -50,18 +64,22 @@ export async function copy(src: string, dest: string, options: CopyOptions = {})
   const { umask = 0o000, overwrite = false, symlinks = 'preserve', signal } = options;
   const mode = 0o777 & ~umask;
   let target = dest;
+  const includeChild = childFilter(src, dest, options);
 
   await traverse(src, { ...options, recursive: true }, {
+    includeChild,
     async enter(entry) {
       const file = destination(src, dest, entry);
-      if (!include(entry, file, options)) return false;
       if (entry.depth === 0) {
+        if (!include(src, dest, options)) return false;
+        checkOverlap(src, dest);
         target = checkParents(src, dest, await fsp.realpath(path.dirname(src)), await fsp.realpath(path.dirname(dest)));
-        if (symlinks === 'follow' && overwrite) {
+        if (overwrite && (symlinks === 'follow' || options.filter)) {
           // A nested source link can point inside the target about to be removed.
           await traverse(src, options, {
+            includeChild,
             async enter(child) {
-              checkOverlap(await fsp.realpath(child.path), target);
+              if (symlinks === 'follow') checkOverlap(await fsp.realpath(child.path), target);
             }
           });
         }
@@ -100,17 +118,21 @@ export function copySync(src: string, dest: string, options: CopyOptions = {}) {
   const { umask = 0o000, overwrite = false, symlinks = 'preserve', signal } = options;
   const mode = 0o777 & ~umask;
   let target = dest;
+  const includeChild = childFilter(src, dest, options);
 
   traverseSync(src, { ...options, recursive: true }, {
+    includeChild,
     enter(entry) {
       const file = destination(src, dest, entry);
-      if (!include(entry, file, options)) return false;
       if (entry.depth === 0) {
+        if (!include(src, dest, options)) return false;
+        checkOverlap(src, dest);
         target = checkParents(src, dest, fs.realpathSync(path.dirname(src)), fs.realpathSync(path.dirname(dest)));
-        if (symlinks === 'follow' && overwrite) {
+        if (overwrite && (symlinks === 'follow' || options.filter)) {
           traverseSync(src, options, {
+            includeChild,
             enter(child) {
-              checkOverlap(fs.realpathSync(child.path), target);
+              if (symlinks === 'follow') checkOverlap(fs.realpathSync(child.path), target);
             }
           });
         }

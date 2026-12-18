@@ -16,6 +16,7 @@ export interface Entry {
 }
 
 interface Visitor<T> {
+  includeChild?: (file: string) => boolean;
   enter?: (entry: Entry) => T;
   leave?: (entry: Entry) => T;
 }
@@ -51,6 +52,7 @@ export async function traverse(root: string, options: TreeOptions, visitor: Visi
 
   async function visit(file: string, parents: readonly Stats[], budget: number): Promise<void> {
     check();
+    if (parents.length && visitor.includeChild?.(file) === false) return;
     const stats = symlinks === 'follow' ? await fsp.stat(file) : await fsp.lstat(file);
     if (symlinks === 'skip' && stats.isSymbolicLink()) return;
 
@@ -93,6 +95,7 @@ export function traverseSync(root: string, options: TreeOptions, visitor: Visito
 
   function visit(file: string, parents: readonly Stats[]) {
     signal?.throwIfAborted();
+    if (parents.length && visitor.includeChild?.(file) === false) return;
     const stats = symlinks === 'follow' ? fs.statSync(file) : fs.lstatSync(file);
     if (symlinks === 'skip' && stats.isSymbolicLink()) return;
     const entry = { path: file, stats, depth: parents.length };
