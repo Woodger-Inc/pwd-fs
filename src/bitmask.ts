@@ -10,7 +10,13 @@
  */
 
 /**
- * Normalizes a permission mask to the standard rwxrwxrwx bit set.
+ * Extract the nine rwx permission bits from a numeric file mode.
+ *
+ * @param mode A mode such as `stats.mode` from `stat` or `lstat`.
+ * @returns The permission bits, excluding the file type and special bits.
+ * @throws TypeError if the argument is not a number.
+ * @example
+ * bitmask(0o100640) // 0o640
  */
 export function bitmask(mode: number): number {
   if (typeof mode !== 'number') {

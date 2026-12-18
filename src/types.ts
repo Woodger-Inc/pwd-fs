@@ -1,130 +1,298 @@
 import type { Stats } from 'node:fs';
 
+/** Check for existence (`e`), read (`r`), write (`w`) or execute (`x`) access. */
 export type AccessMode = 'e' | 'r' | 'w' | 'x';
+
+/** Report or copy a link itself, follow its target, or skip the entry. */
 export type SymlinkPolicy = 'preserve' | 'follow' | 'skip';
 
+/** Shared controls for recursive copies, removal and permission changes. */
 export interface TraversalOptions {
+  /** Request cancellation between operations. Finished changes remain on disk. */
   signal?: AbortSignal;
-  /** Maximum number of active branches across the entire async operation. */
+
+  /** Maximum active branches across an async operation. Defaults to 8. Ignored by sync methods. */
   concurrency?: number;
 }
 
+/** Controls how chmod and chown handle directories and links. */
 export interface PermissionOptions extends TraversalOptions {
+  /** Process descendants before their parents. Defaults to false. */
   recursive?: boolean;
+
+  /** Defaults to skip for recursive changes and follow for a single path. */
   symlinks?: 'skip' | 'follow';
 }
 
+/** Ownership fields omitted by the caller keep their value on each entry. */
 export interface ChownOptions extends PermissionOptions {
+  /** Numeric user ID. Omit to keep the owner of each entry. */
   uid?: number;
+
+  /** Numeric group ID. Omit to keep the group of each entry. */
   gid?: number;
 }
 
+/** Options shared by copyInto and copyTo for files, links and directory trees. */
 export interface CopyOptions extends TraversalOptions {
+  /** Remove an existing destination before copying. Defaults to false. Directories are never merged. */
   overwrite?: boolean;
+
+  /** POSIX creation mask for copied files and directories. Defaults to 0o000. */
   umask?: number;
+
+  /** Defaults to 'preserve'. Following a cycle raises ELOOP. */
   symlinks?: SymlinkPolicy;
-  /** Both arguments are absolute paths, including the final entry name. */
+
+  /** Receives absolute source and final destination paths. Return false synchronously to skip a subtree. */
   filter?: (source: string, destination: string) => boolean;
 }
 
+/** Creation settings for all missing directories in a path. */
 export interface MkdirOptions {
+  /** POSIX creation mask for new directories only. Defaults to 0o000. */
   umask?: number;
 }
 
+/** Options for reading text. `readBuffer` accepts only `flag` and `signal`. */
 export interface ReadOptions {
+  /** Text encoding for the result. Defaults to 'utf8'. */
   encoding?: BufferEncoding;
+
+  /** File open flag. Defaults to 'r'. */
   flag?: string;
+
+  /** Request cancellation of a read. Synchronous reads check the signal before opening the file. */
   signal?: AbortSignal;
 }
 
+/** Settings for serializing JSON to a UTF-8 file. */
 export interface JsonWriteOptions {
+  /** Indent JSON by 0 through 10 spaces. Defaults to compact output. */
   spaces?: number;
+
+  /** Write a temporary file and rename it over the target. Defaults to false. Links are rejected. */
   atomic?: boolean;
+
+  /** Creation mode before the process umask. Defaults to 0o666. Existing rwx bits are preserved. */
   mode?: number;
+
+  /** Request cancellation of the file write. JSON serialization runs synchronously. */
   signal?: AbortSignal;
 }
 
+/** Settings for creating, replacing or appending to a file. */
 export interface WriteOptions {
+  /** Write a temporary file and rename it over the target. Defaults to false. Links are rejected. */
   atomic?: boolean;
+
+  /** Creation mode before the process umask. Defaults to 0o666. Existing rwx bits are preserved. */
   mode?: number;
+
+  /** Encoding for string data. Defaults to 'utf8'. */
   encoding?: BufferEncoding;
+
+  /** Defaults to 'w'. Use 'a' to append or 'wx' for exclusive creation. Atomic writes only accept 'w'. */
   flag?: string;
+
+  /** Request cancellation. An interrupted ordinary write can leave partial data. */
   signal?: AbortSignal;
 }
 
+/** Controls the depth and link handling of a lazy directory walk. */
 export interface WalkOptions {
+  /** Stop iteration when the signal is aborted. */
   signal?: AbortSignal;
+
+  /** Defaults to 'preserve'. Following a cycle raises ELOOP. */
   symlinks?: SymlinkPolicy;
+
+  /** Maximum depth relative to the starting directory. Zero yields nothing. Omit for unlimited depth. */
   maxDepth?: number;
 }
 
+/** A descendant as observed during traversal. The selected link policy determines the reported file type. */
 export interface WalkEntry {
+  /** Absolute path through the traversed tree. */
   readonly path: string;
+
+  /** Last component of the path. */
   readonly name: string;
+
+  /** Distance from the starting directory. Immediate children have depth 1. */
   readonly depth: number;
+
+  /** Whether the visited entry is a regular file. */
   isFile(): boolean;
+
+  /** Whether the visited entry is a directory. */
   isDirectory(): boolean;
+
+  /** Whether the entry is a link reported in preserve mode. */
   isSymbolicLink(): boolean;
 }
 
+/** Path operations shared by asynchronous and synchronous contexts. */
 export interface FileSystemPaths {
+  /** Absolute base directory captured when the context was created. */
   readonly pwd: string;
+
+  /** Resolve a path against pwd without accessing the filesystem. Absolute paths can point outside pwd. */
   resolve(path: string): string;
 }
 
+/** A destination directory path or a context whose pwd supplies the destination. */
 export type Directory = string | FileSystemPaths;
 
+/** An immutable directory context with promise-based I/O and a synchronous view. */
 export interface FileSystem extends FileSystemPaths {
+  /** Synchronous view of this working directory. */
   readonly sync: FileSystemSync;
+
+  /** Derive a new context without changing this one or creating any directories. */
   at(path: string): FileSystem;
+
+  /** Visit descendants depth first, excluding the starting directory. Defaults to `pwd`. */
   walk(path?: string, options?: WalkOptions): AsyncIterableIterator<WalkEntry>;
+
+  /** Follow links and return false only for ENOENT. Other errors propagate. */
   exists(path: string): Promise<boolean>;
+
+  /** Check one mode for the current process. Defaults to existence ('e'). A failed check raises an error. */
   access(path: string, mode?: AccessMode): Promise<void>;
+
+  /** Return metadata for the target, following symbolic links. */
   stat(path: string): Promise<Stats>;
+
+  /** Return metadata for the entry itself, including a dangling link. */
   lstat(path: string): Promise<Stats>;
+
+  /** Read the entire file as text. The default encoding is UTF-8. */
   read(path: string, options?: BufferEncoding | ReadOptions): Promise<string>;
+
+  /** Read the entire file as raw bytes. */
   readBuffer(path: string, options?: Omit<ReadOptions, 'encoding'>): Promise<Buffer>;
+
+  /** Write text or bytes to a file in an existing directory. Existing contents are replaced by default. */
   write(path: string, data: string | Uint8Array, options?: WriteOptions): Promise<void>;
+
+  /** Parse UTF-8 JSON. Narrow the result before use. Invalid JSON raises SyntaxError. */
   readJson(path: string): Promise<unknown>;
+
+  /** Serialize a value before opening the file and write the result as UTF-8. */
   writeJson(path: string, value: unknown, options?: JsonWriteOptions): Promise<void>;
+
+  /** List immediate entry names in pwd or the specified directory. Defaults to UTF-8. */
   readdir(path?: string, options?: { encoding?: BufferEncoding }): Promise<string[]>;
+
+  /** List immediate entry names as raw bytes. Pass `'.'` for the context directory. */
   readdir(path: string, options: { encoding: null }): Promise<Buffer[]>;
+
+  /** Create missing parents and the directory itself. Defaults to pwd. Existing directories keep their mode. */
   mkdir(path?: string, options?: MkdirOptions): Promise<void>;
+
+  /** Copy into an existing directory using the source basename. Pass a path or another context. */
   copyInto(source: string, directory: Directory, options?: CopyOptions): Promise<void>;
+
+  /** Copy to the exact destination path. Its parent must exist. Overlapping paths raise ERR_FS_PATH_OVERLAP. */
   copyTo(source: string, destination: string, options?: CopyOptions): Promise<void>;
+
+  /** Move an entry to an exact destination path using the filesystem rename operation. */
   rename(source: string, destination: string): Promise<void>;
+
+  /** Delete the entry and its descendants. A link is removed without following its target. */
   remove(path: string, options?: TraversalOptions): Promise<void>;
+
+  /** Delete all children but keep the starting directory. A link at the root raises ENOTDIR. */
   emptyDir(path: string, options?: TraversalOptions): Promise<void>;
+
+  /** Set the numeric mode on one entry. Set `recursive` to apply the same mode to all selected descendants. */
   chmod(path: string, mode: number, options?: PermissionOptions): Promise<void>;
+
+  /** Set owner or group on one entry or a tree. On Windows only the named entry is checked for existence. */
   chown(path: string, options?: ChownOptions): Promise<void>;
+
+  /** Create a link at `path`. Resolve both `target` and `path` against `pwd`. */
   symlink(target: string, path: string): Promise<void>;
+
+  /** Read the stored target of a symbolic link as text. Defaults to UTF-8. */
   readlink(path: string, options?: { encoding?: BufferEncoding }): Promise<string>;
+
+  /** Resolve an existing path to its canonical absolute path, following links. Defaults to UTF-8. */
   realpath(path: string, options?: { encoding?: BufferEncoding }): Promise<string>;
 }
 
+/** An immutable directory context with blocking I/O. Failures throw synchronously. */
 export interface FileSystemSync extends FileSystemPaths {
+  /** Derive a new context without changing this one or creating any directories. */
   at(path: string): FileSystemSync;
+
+  /** Visit descendants depth first, excluding the starting directory. Defaults to `pwd`. */
   walk(path?: string, options?: WalkOptions): IterableIterator<WalkEntry>;
+
+  /** Follow links and return false only for ENOENT. Other errors propagate. */
   exists(path: string): boolean;
+
+  /** Check one mode for the current process. Defaults to existence ('e'). A failed check raises an error. */
   access(path: string, mode?: AccessMode): void;
+
+  /** Return metadata for the target, following symbolic links. */
   stat(path: string): Stats;
+
+  /** Return metadata for the entry itself, including a dangling link. */
   lstat(path: string): Stats;
+
+  /** Read the entire file as text. The default encoding is UTF-8. */
   read(path: string, options?: BufferEncoding | ReadOptions): string;
+
+  /** Read the entire file as raw bytes. */
   readBuffer(path: string, options?: Omit<ReadOptions, 'encoding'>): Buffer;
+
+  /** Write text or bytes to a file in an existing directory. Existing contents are replaced by default. */
   write(path: string, data: string | Uint8Array, options?: WriteOptions): void;
+
+  /** Parse UTF-8 JSON. Narrow the result before use. Invalid JSON raises SyntaxError. */
   readJson(path: string): unknown;
+
+  /** Serialize a value before opening the file and write the result as UTF-8. */
   writeJson(path: string, value: unknown, options?: JsonWriteOptions): void;
+
+  /** List immediate entry names in pwd or the specified directory. Defaults to UTF-8. */
   readdir(path?: string, options?: { encoding?: BufferEncoding }): string[];
+
+  /** List immediate entry names as raw bytes. Pass `'.'` for the context directory. */
   readdir(path: string, options: { encoding: null }): Buffer[];
+
+  /** Create missing parents and the directory itself. Defaults to pwd. Existing directories keep their mode. */
   mkdir(path?: string, options?: MkdirOptions): void;
+
+  /** Copy into an existing directory using the source basename. Pass a path or another context. */
   copyInto(source: string, directory: Directory, options?: CopyOptions): void;
+
+  /** Copy to the exact destination path. Its parent must exist. Overlapping paths raise ERR_FS_PATH_OVERLAP. */
   copyTo(source: string, destination: string, options?: CopyOptions): void;
+
+  /** Move an entry to an exact destination path using the filesystem rename operation. */
   rename(source: string, destination: string): void;
+
+  /** Delete the entry and its descendants. A link is removed without following its target. */
   remove(path: string, options?: TraversalOptions): void;
+
+  /** Delete all children but keep the starting directory. A link at the root raises ENOTDIR. */
   emptyDir(path: string, options?: TraversalOptions): void;
+
+  /** Set the numeric mode on one entry. Set `recursive` to apply the same mode to all selected descendants. */
   chmod(path: string, mode: number, options?: PermissionOptions): void;
+
+  /** Set owner or group on one entry or a tree. On Windows only the named entry is checked for existence. */
   chown(path: string, options?: ChownOptions): void;
+
+  /** Create a link at `path`. Resolve both `target` and `path` against `pwd`. */
   symlink(target: string, path: string): void;
+
+  /** Read the stored target of a symbolic link as text. Defaults to UTF-8. */
   readlink(path: string, options?: { encoding?: BufferEncoding }): string;
+
+  /** Resolve an existing path to its canonical absolute path, following links. Defaults to UTF-8. */
   realpath(path: string, options?: { encoding?: BufferEncoding }): string;
 }

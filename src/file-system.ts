@@ -14,7 +14,18 @@ import { walk } from './operations/walk';
 import { write } from './operations/write';
 import type { FileSystem } from './types';
 
-/** Capture the working directory once. Creating a context never touches disk. */
+/**
+ * Create an immutable working directory context without reading or creating the directory.
+ * Relative paths resolve against the captured base. Absolute paths and `..` can leave it.
+ *
+ * @param directory Base path, relative to the current working directory or absolute.
+ * Defaults to `process.cwd()` when called.
+ * @returns A context with promise-based I/O and a matching `sync` interface.
+ * @example
+ * const project = createFs('./project');
+ * const output = project.at('dist');
+ * output.sync.mkdir();
+ */
 export function createFs(directory = process.cwd()): FileSystem {
   const pwd = path.resolve(directory);
   const resolve = (file: string) => path.resolve(pwd, file);
