@@ -55,6 +55,7 @@ describe('FileSystem', () => {
       files.sync.mkdir('src/nested');
       files.sync.write('src/nested/file', '');
       const entries = await collect(files.walk('src'));
+
       assert.deepStrictEqual(entries.map(entry => entry.name), ['nested', 'file']);
       assert.deepStrictEqual(entries.map(entry => entry.depth), [1, 2]);
       assert(entries[0]?.isDirectory());
@@ -62,7 +63,9 @@ describe('FileSystem', () => {
       assert.deepStrictEqual(entries.map(entry => entry.type), ['directory', 'file']);
       assert.strictEqual(entries[1]?.path, path.join('src', 'nested', 'file'));
       assert.strictEqual(entries[1]?.absolutePath, files.resolve('src/nested/file'));
+
       const nested = [...files.at('src').sync.walk()];
+
       assert.strictEqual(nested[1]?.path, path.join('nested', 'file'));
       assert.strictEqual(nested[1]?.absolutePath, entries[1]?.absolutePath);
       assert.deepStrictEqual(
@@ -75,8 +78,11 @@ describe('FileSystem', () => {
       const files = createFs(createTmpDir());
       t.after(() => removeFixtureTree(files.pwd));
       files.sync.mkdir('one/two/three');
+
       assert.deepStrictEqual([...files.sync.walk('.', { maxDepth: 0 })], []);
+
       const entries = await collect(files.walk('.', { maxDepth: 1 }));
+
       assert.deepStrictEqual(entries.map(entry => entry.name), ['one']);
       await assert.rejects(collect(files.walk('.', { maxDepth: -1 })), RangeError);
       assert.throws(() => [...files.sync.walk('.', { maxDepth: 0.5 })], RangeError);
@@ -88,6 +94,7 @@ describe('FileSystem', () => {
       files.sync.symlink('.', 'loop');
 
       const [link] = await collect(files.walk());
+
       assert(link?.isSymbolicLink());
       assert.strictEqual(link?.type, 'symlink');
       assert.deepStrictEqual([...files.sync.walk('.', { symlinks: 'skip' })], []);
@@ -105,6 +112,7 @@ describe('FileSystem', () => {
       files.sync.symlink('shared', 'src/b');
 
       const entries = await collect(files.walk('src', { symlinks: 'follow' }));
+
       assert.strictEqual(entries.filter(entry => entry.type === 'directory').length, 2);
       assert.strictEqual(entries.filter(entry => entry.type === 'file').length, 2);
     });
@@ -115,8 +123,11 @@ describe('FileSystem', () => {
       files.sync.mkdir('one/two');
       const controller = new AbortController();
       const iterator = files.walk('.', { signal: controller.signal });
+
       assert(!(await iterator.next()).done);
+
       controller.abort();
+
       await assert.rejects(iterator.next(), { name: 'AbortError' });
       assert.throws(
         () => files.sync.walk('.', { signal: controller.signal }).next(),
@@ -136,6 +147,7 @@ describe('FileSystem', () => {
         symlinks: 'follow' as const,
         filter: (entry: WalkEntry) => entry.name !== 'ignored' && entry.name !== 'temp'
       };
+
       for (const entries of [
         await collect(files.walk('src', options)),
         [...files.sync.walk('src', options)]
@@ -153,6 +165,7 @@ describe('FileSystem', () => {
       const filter = () => {
         throw error;
       };
+
       await assert.rejects(collect(files.walk('.', { filter })), reason => reason === error);
       assert.throws(() => [...files.sync.walk('.', { filter })], reason => reason === error);
     });
@@ -177,7 +190,9 @@ describe('FileSystem', () => {
             return entry.type !== 'file';
           }
         });
+
         const result = await Array.fromAsync(entries);
+
         assert.deepStrictEqual(inspected, ['lib', 'main.ts']);
         assert.deepStrictEqual(result.map(entry => entry.path), [path.join('src', 'lib')]);
       }

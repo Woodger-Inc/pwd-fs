@@ -34,6 +34,7 @@ describe('FileSystem', () => {
       await pfs.chown(filePath);
 
       const after = fs.statSync(filePath);
+
       assert.strictEqual(after.uid, before.uid);
       assert.strictEqual(after.gid, before.gid);
     });
@@ -45,6 +46,7 @@ describe('FileSystem', () => {
       await pfs.chown(dirPath);
 
       const after = fs.statSync(dirPath);
+
       assert.strictEqual(after.uid, before.uid);
       assert.strictEqual(after.gid, before.gid);
     });
@@ -92,6 +94,7 @@ describe('FileSystem', () => {
       pfs.sync.chown(filePath);
 
       const after = fs.statSync(filePath);
+
       assert.strictEqual(after.uid, before.uid);
       assert.strictEqual(after.gid, before.gid);
     });
@@ -103,6 +106,7 @@ describe('FileSystem', () => {
       pfs.sync.chown(dirPath);
 
       const after = fs.statSync(dirPath);
+
       assert.strictEqual(after.uid, before.uid);
       assert.strictEqual(after.gid, before.gid);
     });

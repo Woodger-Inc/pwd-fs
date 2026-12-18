@@ -9,17 +9,20 @@ import { createTmpDir, removeFixtureTree } from './test-utils';
 describe('createFs', () => {
   it('uses process.cwd() as the default pwd', () => {
     const { pwd } = createFs();
+
     assert(pwd === process.cwd());
   });
 
   it('uses an absolute path as pwd', () => {
     const { pwd } = createFs(__dirname);
+
     assert(pwd === __dirname);
   });
 
   it('decodes the file URL once and normalizes the directory', () => {
     const pwd = path.resolve('space # %20');
     const files = createFs(pathToFileURL(pwd + path.sep));
+
     assert.strictEqual(files.pwd, pwd);
     assert.strictEqual(files.sync.at('src').pwd, path.join(pwd, 'src'));
   });
@@ -72,6 +75,7 @@ describe('FileSystem', () => {
       const name = path.join('Src', 'ReadMe.txt');
       const alias = path.join('Src', 'readme.txt');
       const matches = fs.existsSync(path.join(files.pwd, alias));
+
       assert.strictEqual(await files.exists(alias), matches);
       assert.strictEqual(files.sync.exists(alias), matches);
       assert.strictEqual(await files.readIfExists(alias), matches ? 'fixture' : undefined);
@@ -84,6 +88,7 @@ describe('FileSystem', () => {
       t.after(() => removeFixtureTree(root.pwd));
 
       const output = root.at('build').at('dist');
+
       assert.strictEqual(output.pwd, root.resolve('build/dist'));
       assert.strictEqual(root.sync.at('build/dist').pwd, output.sync.pwd);
       assert.strictEqual(await root.exists('build'), false);
@@ -91,6 +96,7 @@ describe('FileSystem', () => {
       assert(Object.isFrozen(output.sync));
 
       await output.mkdir();
+
       assert.deepStrictEqual(output.sync.readdir(), []);
       assert.deepStrictEqual(await root.readdir(), ['build']);
     });
@@ -103,10 +109,14 @@ describe('FileSystem', () => {
       src.sync.mkdir();
       dest.sync.mkdir();
       await src.write('file', 'hello');
+
       await src.copyInto('file', dest);
+
       assert.strictEqual(dest.sync.read('file'), 'hello');
+
       dest.sync.rename('file', 'renamed');
       src.sync.copyInto('file', dest.sync);
+
       assert.deepStrictEqual(
         (await dest.readdir()).sort((a, b) => a.localeCompare(b)),
         ['file', 'renamed']
@@ -120,6 +130,7 @@ describe('FileSystem', () => {
     t.after(() => removeFixtureTree(files.pwd));
     const payload = Buffer.from([0, 255, 1]);
     files.sync.write('binary', payload);
+
     assert.strictEqual(await files.read('binary', 'hex'), '00ff01');
     assert.strictEqual(files.sync.read('binary', { encoding: 'hex' }), '00ff01');
     assert.deepStrictEqual(await files.readBuffer('binary'), payload);

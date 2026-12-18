@@ -41,6 +41,7 @@ describe('FileSystem', () => {
       await checkMatches(project, 'src/lib/*.js', [path.join('src', 'lib', 'other.js')]);
       await checkMatches(src, 'index.ts', ['index.ts']);
       await checkMatches(src, '**/*.missing', []);
+
       for await (const file of src.glob('lib/*.ts', { exclude })) {
         assert.strictEqual(await src.read(file), 'source');
       }
@@ -58,6 +59,7 @@ describe('FileSystem', () => {
       await checkMatches(files, '*.ts', ['alias.ts'], { type: 'symlink' });
       await checkMatches(files, '*.ts', [], { type: 'other' });
       const invalid = { type: 'unknown' } as unknown as GlobOptions;
+
       await assert.rejects(files.glob('*', invalid).next(), TypeError);
       assert.throws(() => files.sync.glob('*', invalid), TypeError);
     });
@@ -70,8 +72,11 @@ describe('FileSystem', () => {
       const controller = new AbortController();
       const { signal } = controller;
       const iterator = files.glob('*', { signal });
+
       assert.strictEqual((await iterator.next()).done, false);
+
       controller.abort();
+
       await assert.rejects(iterator.next(), { name: 'AbortError' });
       await assert.rejects(files.glob('nothing', { signal }).next(), { name: 'AbortError' });
       assert.throws(() => files.sync.glob('*', { signal }), { name: 'AbortError' });

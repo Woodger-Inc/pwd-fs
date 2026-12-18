@@ -17,6 +17,7 @@ function settings(pwd: string, { type, exclude, signal }: GlobOptions): GlobOpti
   if (type !== undefined && !['file', 'directory', 'symlink', 'other'].includes(type)) {
     throw new TypeError('Unknown glob entry type');
   }
+
   return { cwd: pwd, withFileTypes: true, exclude: exclusionPatterns(exclude) };
 }
 
@@ -32,12 +33,15 @@ export async function* glob(
   options: GlobOptions = {}
 ) {
   const { type, signal } = options;
+
   for await (const entry of fsp.glob(pattern, settings(pwd, options))) {
     signal?.throwIfAborted();
     if (type !== undefined && entryType(entry) !== type) continue;
+
     yield relativePath(pwd, entry);
     signal?.throwIfAborted();
   }
+
   signal?.throwIfAborted();
 }
 
@@ -49,8 +53,10 @@ export function globSync(
 ) {
   const { type } = options;
   const matches: string[] = [];
+
   for (const entry of fs.globSync(pattern, settings(pwd, options))) {
     if (type === undefined || entryType(entry) === type) matches.push(relativePath(pwd, entry));
   }
+
   return matches;
 }

@@ -11,9 +11,12 @@ describe('FileSystem', () => {
       const value = { name: 'файл', count: 3, valid: true };
 
       await files.writeJson('data.json', value, { spaces: 2, atomic: true });
+
       assert.strictEqual(files.sync.read('data.json'), JSON.stringify(value, null, 2));
       assert.deepStrictEqual(files.sync.readJson('data.json'), value);
+
       files.sync.writeJson('data.json', [null, 1], { atomic: true });
+
       assert.strictEqual(await files.read('data.json'), '[null,1]');
       assert.deepStrictEqual(await files.readJson('data.json'), [null, 1]);
     });
@@ -22,6 +25,7 @@ describe('FileSystem', () => {
       const files = createFs(createTmpDir());
       t.after(() => removeFixtureTree(files.pwd));
       files.sync.writeJson('data.json', true);
+
       await assert.rejects(files.writeJson('data.json', undefined), TypeError);
       await assert.rejects(files.writeJson('data.json', 42, { spaces: -1 }), RangeError);
       assert.throws(() => files.sync.writeJson('data.json', 1n), TypeError);
@@ -66,15 +70,19 @@ describe('FileSystem', () => {
 
       const result: number = await files.readJson('count', value => Promise.resolve(count(value)));
       const immediate: number = files.sync.readJson('count', count);
+
       assert.strictEqual(result, 43);
       assert.strictEqual(immediate, 43);
       assert.strictEqual(await files.readJsonIfExists('count', count), 43);
       assert.strictEqual(files.sync.readJsonIfExists('count', count), 43);
+
       files.sync.writeJson('nothing', null);
+
       assert.strictEqual(await files.readJsonIfExists('nothing'), null);
       assert.strictEqual(files.sync.readJsonIfExists('nothing'), null);
       await assert.rejects(files.readJson('nothing', count), TypeError);
       assert.throws(() => files.sync.readJson('nothing', count), TypeError);
+
       const asyncDecoder = () => Promise.reject(new Error('async'));
       // @ts-expect-error A synchronous reader cannot run asynchronous decoders.
       assert.throws(() => files.sync.readJson('count', asyncDecoder), TypeError);
@@ -83,8 +91,11 @@ describe('FileSystem', () => {
     it('propagates filesystem and parse errors', async (t) => {
       const files = createFs(createTmpDir());
       t.after(() => removeFixtureTree(files.pwd));
+
       await assert.rejects(files.readJson('missing'), { code: 'ENOENT' });
+
       files.sync.write('bad.json', '{');
+
       await assert.rejects(files.readJson('bad.json'), SyntaxError);
       assert.throws(() => files.sync.readJson('bad.json'), SyntaxError);
     });
@@ -107,6 +118,7 @@ describe('FileSystem', () => {
       const fail = () => {
         throw error;
       };
+
       files.sync.writeJson('data', false);
 
       await assert.rejects(files.readJsonIfExists('data', () => Promise.reject(error)), error);

@@ -27,11 +27,13 @@ export async function mkdir(dir: string, { umask }: MkdirOptions = {}) {
     await fsp.mkdir(dir, { recursive: true });
     return;
   }
+
   const mode = 0o777 & ~umask;
   const first = await fsp.mkdir(dir, {
     recursive: true,
     mode: process.platform === 'win32' ? mode : 0o700
   });
+
   for (const created of createdDirectories(dir, first)) {
     await fsp.chmod(created, mode);
   }
@@ -43,11 +45,13 @@ export function mkdirSync(dir: string, { umask }: MkdirOptions = {}) {
     fs.mkdirSync(dir, { recursive: true });
     return;
   }
+
   const mode = 0o777 & ~umask;
   const first = fs.mkdirSync(dir, {
     recursive: true,
     mode: process.platform === 'win32' ? mode : 0o700
   });
+
   for (const created of createdDirectories(dir, first)) {
     fs.chmodSync(created, mode);
   }

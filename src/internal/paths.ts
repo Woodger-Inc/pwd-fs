@@ -20,6 +20,7 @@ export function temporaryPrefix(pwd: string, prefix = 'pwd-fs-') {
   ) {
     throw new TypeError('Expected a non-empty temporary directory prefix without path components');
   }
+
   return path.join(pwd, prefix);
 }
 
@@ -54,6 +55,7 @@ export function contains(parent: string, entry: string) {
 // before creating anything under a missing directory.
 export async function realpathWithMissing(file: string) {
   let current = file;
+
   for (;;) {
     try {
       const resolved = await fsp.realpath(current);
@@ -62,6 +64,7 @@ export async function realpathWithMissing(file: string) {
     catch (reason) {
       const parent = path.dirname(current);
       if (parent === current || !isMissing(reason)) throw reason;
+
       current = parent;
     }
   }
@@ -70,6 +73,7 @@ export async function realpathWithMissing(file: string) {
 /** Resolve the longest existing prefix and append the missing components unchanged. */
 export function realpathWithMissingSync(file: string) {
   let current = file;
+
   for (;;) {
     try {
       const resolved = fs.realpathSync(current);
@@ -78,6 +82,7 @@ export function realpathWithMissingSync(file: string) {
     catch (reason) {
       const parent = path.dirname(current);
       if (parent === current || !isMissing(reason)) throw reason;
+
       current = parent;
     }
   }

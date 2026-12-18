@@ -15,6 +15,7 @@ function permissionTree(options: PermissionOptions) {
   if (symlinks !== 'skip' && symlinks !== 'follow') {
     throw new TypeError('Permission changes support skip or follow for symbolic links');
   }
+
   return { ...options, recursive, symlinks };
 }
 
@@ -40,6 +41,7 @@ export async function chown(file: string, options: ChownOptions = {}) {
     await fsp.lstat(file);
     return;
   }
+
   await traverse(file, permissionTree(options), {
     /** Read defaults from this entry because sibling ownership can differ. */
     leave: entry => fsp.chown(
@@ -56,6 +58,7 @@ export function chownSync(file: string, options: ChownOptions = {}) {
     fs.lstatSync(file);
     return;
   }
+
   traverseSync(file, permissionTree(options), {
     /** Keep the current entry’s owner or group when the corresponding ID is omitted. */
     leave: entry => fs.chownSync(

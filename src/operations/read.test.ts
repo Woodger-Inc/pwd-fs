@@ -31,13 +31,17 @@ describe('FileSystem', () => {
     it('distinguishes missing files from empty text and other read errors', async () => {
       const files = pfs.at(tmpDir);
       files.sync.write('empty', '');
+
       assert.strictEqual(await files.readIfExists('missing'), undefined);
       assert.strictEqual(files.sync.readIfExists('missing'), undefined);
       assert.strictEqual(await files.readIfExists('empty'), '');
       assert.strictEqual(files.sync.readIfExists('empty'), '');
+
       const bytes = Buffer.from(tingsContent).toString('hex');
+
       assert.strictEqual(await files.readIfExists('tings.txt', 'hex'), bytes);
       assert.strictEqual(files.sync.readIfExists('tings.txt', { encoding: 'hex' }), bytes);
+
       const child = 'tings.txt/child';
       await assertFileChild(
         () => fs.readFileSync(files.resolve(child), 'utf8'),

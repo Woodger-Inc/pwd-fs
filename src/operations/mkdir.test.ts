@@ -74,9 +74,11 @@ describe('FileSystem', () => {
 
       await files.mkdir('async/child');
       files.sync.mkdir('sync/child');
+
       for (const dir of ['async', 'async/child', 'sync', 'sync/child']) {
         assert.strictEqual(files.sync.stat(dir).mode & 0o777, expected);
       }
+
       assert.strictEqual(files.sync.stat('.').mode, initial);
     });
 

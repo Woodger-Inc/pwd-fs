@@ -49,6 +49,7 @@ export async function createTempFs(prefix?: string): Promise<TemporaryFileSystem
  */
 export function createFs(directory: string | URL = process.cwd()): FileSystem {
   const pwd = path.resolve(typeof directory === 'string' ? directory : fileURLToPath(directory));
+
   /** Resolve against the captured directory, even if the process changes its working directory. */
   const resolve = (file: string) => path.resolve(pwd, file);
 
@@ -90,6 +91,7 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     /** Expose cleanup only on the newly allocated directory context. */
     async tempDir(prefix) {
       const dir = await fs.mkdtempDisposable(temporaryPrefix(pwd, prefix));
+
       return Object.freeze<TemporaryFileSystem>({
         ...createFs(dir.path),
         /** Await recursive cleanup of this temporary directory at scope exit. */
@@ -158,6 +160,7 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     /** Require an existing directory and keep the source basename in the destination context. */
     async copyInto(source, directory, options) {
       const src = resolve(source);
+
       await copy(pwd, src, targetIn(src, directory, resolve), { ...options, parents: false });
     },
     /** Treat the second path as the exact destination of the copied entry. */

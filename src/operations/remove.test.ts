@@ -37,21 +37,27 @@ describe('FileSystem', () => {
     it('requires explicit recursion to delete a non-empty directory even with force', async () => {
       const files = pfs.at(tmpDir);
       files.sync.write('data/nested/file', 'keep', { parents: true });
+
       await assert.rejects(files.remove('data'));
       assert.throws(() => files.sync.remove('data', { force: true }));
       assert.strictEqual(files.sync.read('data/nested/file'), 'keep');
+
       await files.remove('data/nested', { recursive: true });
       files.sync.remove('data');
       files.sync.mkdir('empty');
+
       await files.remove('empty');
+
       assert.deepStrictEqual(files.sync.readdir(), []);
     });
 
     it('ignores only missing paths with force', async () => {
       const files = pfs.at(tmpDir);
       files.sync.write('file', 'keep');
+
       for (const recursive of [true, false]) {
         const options = { force: true, recursive };
+
         await files.remove('missing', options);
         files.sync.remove('missing', options);
         const child = 'file/child';
@@ -62,6 +68,7 @@ describe('FileSystem', () => {
           undefined
         );
         const signal = AbortSignal.abort(Object.assign(new Error('cancelled'), { code: 'ENOENT' }));
+
         await assert.rejects(
           files.remove('file', { ...options, signal }),
           { message: 'cancelled' }
@@ -71,6 +78,7 @@ describe('FileSystem', () => {
           { message: 'cancelled' }
         );
       }
+
       assert.strictEqual(files.sync.read('file'), 'keep');
     });
 
@@ -81,11 +89,13 @@ describe('FileSystem', () => {
       root.sync.symlink('base', 'alias');
       const options = { recursive: true, force: true };
       const code = 'ERR_FS_PROTECTED_PATH';
+
       for (const file of ['.', 'child/..', files.pwd, '..', root.resolve('alias/project')]) {
         await assert.rejects(files.remove(file, options), { code, path: files.resolve(file) });
         assert.throws(() => files.sync.remove(file, options), { code, path: files.resolve(file) });
       }
       const alias = root.at('alias/project');
+
       await assert.rejects(alias.remove(files.pwd, options), { code });
       assert.throws(() => alias.sync.remove(files.pwd, options), { code });
       await assert.rejects(files.emptyDir('..'), { code });
@@ -95,6 +105,7 @@ describe('FileSystem', () => {
 
     it('protects volume roots even when emptying the context', () => {
       const root = path.parse(tmpDir).root;
+
       for (const pwd of [root, tmpDir]) {
         for (const empty of [true, false]) {
           assert.throws(() => checkRemoval(pwd, root, empty), { code: 'ERR_FS_PROTECTED_PATH' });
@@ -106,12 +117,19 @@ describe('FileSystem', () => {
       const files = pfs.at(tmpDir);
       files.sync.write('file', 'keep');
       files.sync.symlink('.', 'link');
+
       await files.remove('link', { recursive: true });
+
       assert.strictEqual(files.sync.read('file'), 'keep');
+
       await files.emptyDir('.');
+
       assert.deepStrictEqual(files.sync.readdir(), []);
+
       files.sync.write('dir/file', 'data', { parents: true });
+
       files.sync.emptyDir('.');
+
       assert.deepStrictEqual(files.sync.readdir(), []);
     });
 

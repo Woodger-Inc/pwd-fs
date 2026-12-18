@@ -93,8 +93,11 @@ describe('FileSystem', () => {
       files.sync.write('src/file', 'data', { mode: 0o600 });
 
       await files.chmod('src', 0o755);
+
       assert.strictEqual(files.sync.stat('src/file').mode & 0o777, 0o600);
+
       files.sync.chmod('src', 0o700);
+
       assert.strictEqual(files.sync.stat('src/file').mode & 0o777, 0o600);
     });
 
@@ -105,8 +108,11 @@ describe('FileSystem', () => {
       files.sync.symlink('outside', 'src/link');
 
       await files.chmod('src', 0o755, { recursive: true });
+
       assert.strictEqual(files.sync.stat('outside').mode & 0o777, 0o600);
+
       files.sync.chmod('src', 0o700, { recursive: true, symlinks: 'follow' });
+
       assert.strictEqual(files.sync.stat('outside').mode & 0o777, 0o700);
     });
   });

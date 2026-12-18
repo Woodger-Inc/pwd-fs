@@ -48,11 +48,13 @@ export function checkPolicy(policy: SymlinkPolicy) {
 // Only ancestors count as cycles. Independent links to the same tree are valid.
 export function descend(entry: Entry, ancestors: readonly Stats[]): readonly Stats[] {
   const { dev, ino } = entry.stats;
+
   if (ancestors.some(parent => parent.dev === dev && parent.ino === ino)) {
     throw Object.assign(new Error('Symbolic link cycle at ' + entry.path), {
       code: 'ELOOP', path: entry.path
     });
   }
+
   return [...ancestors, entry.stats];
 }
 
@@ -63,11 +65,14 @@ export async function traverse(
   visitor: Visitor<Promise<boolean | void>>
 ) {
   const { signal, symlinks = 'preserve', concurrency = 8, recursive = true } = options;
+
   checkPolicy(symlinks);
   if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
     throw new RangeError('concurrency must be a positive integer');
   }
+
   let failure: Error | undefined;
+
   /** Stop new work on cancellation or the first failure reported by another branch. */
   const check = () => {
     if (failure) throw failure;
@@ -82,6 +87,7 @@ export async function traverse(
   ): Promise<void> {
     check();
     if (parents.length && visitor.includeChild?.(file) === false) return;
+
     const stats = symlinks === 'follow' ? await fsp.stat(file) : await fsp.lstat(file);
     if (symlinks === 'skip' && stats.isSymbolicLink()) return;
 
@@ -93,10 +99,12 @@ export async function traverse(
       const ancestors = descend(entry, parents);
       check();
       const items = await fsp.readdir(file);
+
       // Split the parent's budget between siblings. No worker holds a slot
       // while waiting for a child to acquire one.
       const count = Math.min(items.length, budget);
       const pending = items.values();
+
       /** Claim siblings from the shared iterator and retain the first error across workers. */
       const worker = async () => {
         try {
@@ -109,9 +117,11 @@ export async function traverse(
           failure ??= normalizeError(reason);
         }
       };
+
       // Hold the first failure until all in-flight branches have settled.
       await Promise.all(Array.from({ length: count }, worker));
     }
+
     check();
     await visitor.leave?.(entry);
   }
@@ -123,6 +133,7 @@ export async function traverse(
       ignoreMissing(reason);
     })
     : visitEntry;
+
   await visit(root, [], concurrency);
 }
 
@@ -135,8 +146,10 @@ export function traverseSync(root: string, options: TreeOptions, visitor: Visito
   function visitEntry(file: string, parents: readonly Stats[]) {
     signal?.throwIfAborted();
     if (parents.length && visitor.includeChild?.(file) === false) return;
+
     const stats = symlinks === 'follow' ? fs.statSync(file) : fs.lstatSync(file);
     if (symlinks === 'skip' && stats.isSymbolicLink()) return;
+
     const entry = { path: file, stats, depth: parents.length };
     if (visitor.enter?.(entry) === false) return;
 
@@ -146,9 +159,11 @@ export function traverseSync(root: string, options: TreeOptions, visitor: Visito
         visit(path.join(file, item), ancestors);
       }
     }
+
     signal?.throwIfAborted();
     visitor.leave?.(entry);
   }
+
   /** Handle a missing entry locally so forced removal still reaches its siblings. */
   const visit: typeof visitEntry = visitor.ignoreMissing
     ? (...args) => {
@@ -161,5 +176,6 @@ export function traverseSync(root: string, options: TreeOptions, visitor: Visito
       }
     }
     : visitEntry;
+
   visit(root, []);
 }

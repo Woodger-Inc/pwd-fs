@@ -36,6 +36,7 @@ export function createSync(pwd: string): FileSystemSync {
   function read(file: string, options?: BufferEncoding | ReadOptions) {
     const settings = textOptions(options);
     settings.signal?.throwIfAborted();
+
     return fs.readFileSync(resolve(file), settings);
   }
 
@@ -43,6 +44,7 @@ export function createSync(pwd: string): FileSystemSync {
   function readIfExists(file: string, options?: BufferEncoding | ReadOptions) {
     const settings = textOptions(options);
     settings.signal?.throwIfAborted();
+
     const resolved = resolve(file);
     return ifPresentSync(() => fs.readFileSync(resolved, settings));
   }
@@ -69,6 +71,7 @@ export function createSync(pwd: string): FileSystemSync {
     /** Expose cleanup only on the newly allocated directory context. */
     tempDir(prefix) {
       const dir = fs.mkdtempDisposableSync(temporaryPrefix(pwd, prefix));
+
       return Object.freeze<TemporaryFileSystemSync>({
         ...createSync(dir.path),
         /** Remove this temporary directory and its contents on scope exit. */
@@ -122,6 +125,7 @@ export function createSync(pwd: string): FileSystemSync {
     /** Require an existing directory and keep the source basename in the destination context. */
     copyInto(source, directory, options) {
       const src = resolve(source);
+
       copySync(pwd, src, targetIn(src, directory, resolve), { ...options, parents: false });
     },
     /** Treat the second path as the exact destination of the copied entry. */

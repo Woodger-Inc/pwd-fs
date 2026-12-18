@@ -24,11 +24,13 @@ export function checkRemoval(pwd: string, file: string, empty: boolean, original
 /** When emptying a directory, retain the starting entry and reject files and links there. */
 function keepRoot(entry: Entry, empty: boolean) {
   if (!empty || entry.depth !== 0) return false;
+
   if (!entry.stats.isDirectory()) {
     throw Object.assign(new Error('Expected a directory: ' + entry.path), {
       code: 'ENOTDIR', path: entry.path
     });
   }
+
   return true;
 }
 
@@ -41,6 +43,7 @@ export async function remove(
 ) {
   checkRemoval(pwd, file, empty);
   const recursive = empty || options.recursive === true;
+
   await traverse(file, { ...options, symlinks: 'preserve', recursive }, {
     ignoreMissing: !empty && options.force === true,
     /** Check directory aliases at the root while leaving final links unexpanded. */
@@ -62,6 +65,7 @@ export async function remove(
 export function removeSync(pwd: string, file: string, options: RemoveOptions = {}, empty = false) {
   checkRemoval(pwd, file, empty);
   const recursive = empty || options.recursive === true;
+
   traverseSync(file, { ...options, symlinks: 'preserve', recursive }, {
     ignoreMissing: !empty && options.force === true,
     /** Check the resolved starting directory before removing the first child. */

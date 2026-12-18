@@ -33,6 +33,7 @@ export async function assertFileChild(
   missing: unknown
 ) {
   let code: unknown;
+
   try {
     native();
   }
@@ -40,11 +41,13 @@ export async function assertFileChild(
     assert(error instanceof Error && 'code' in error);
     code = error.code;
   }
+
   if (process.platform === 'win32' && code === 'ENOENT') {
     assert.strictEqual(await asyncCall(), missing);
     assert.strictEqual(syncCall(), missing);
     return;
   }
+
   assert.strictEqual(code, 'ENOTDIR');
   await assert.rejects(asyncCall(), { code });
   assert.throws(syncCall, { code });

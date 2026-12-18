@@ -33,8 +33,10 @@ export function checkParents(
 ) {
   const source = path.join(sourceParent, path.basename(src));
   const target = path.join(targetParent, path.basename(dest));
+
   checkOverlap(source, target);
   checkOverlap(src, target);
   checkOverlap(source, dest);
+
   return target;
 }

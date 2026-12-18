@@ -397,12 +397,14 @@ describe('FileSystem', () => {
       fs.writeFileSync(files.resolve('reference/file'), '', { mode: 0o777 });
       files.sync.write('src/bin/run', 'program', { parents: true });
       files.sync.write('src/secret', 'private');
+
       files.sync.chmod('src', 0o777);
       files.sync.chmod('src/bin', 0o550);
       files.sync.chmod('src/bin/run', 0o755);
       files.sync.chmod('src/secret', 0o600);
 
       await context.copyTo('src', 'out');
+
       assert.strictEqual(mode('out'), mode('reference'));
       assert.strictEqual(mode('out/bin'), 0o550 & mode('reference'));
       assert.strictEqual(mode('out/bin/run'), 0o755 & mode('reference/file'));
@@ -420,18 +422,24 @@ describe('FileSystem', () => {
       files.sync.write('secret', 'private', { mode: 0o600 });
       files.sync.symlink('secret', 'link');
       files.sync.write('out/link', 'old');
+
       await context.copyInto('link', 'out', { umask: 0, symlinks: 'follow', overwrite: true });
+
       assert.strictEqual(files.sync.stat('out/link').mode & 0o777, 0o600);
       assert.strictEqual(files.sync.read('out/link'), 'private');
+
       files.sync.chmod('secret', 0o755);
       await context.copyTo('secret', 'out/run', { umask: 0o027 });
+
       assert.strictEqual(files.sync.stat('out/run').mode & 0o777, 0o750);
+
       await context.copyTo('secret', 'out/restricted', {
         filter(source) {
           fs.chmodSync(source, 0o600);
           return true;
         }
       });
+
       assert.strictEqual(files.sync.stat('out/restricted').mode & 0o777, 0o600);
     });
   }
@@ -467,6 +475,7 @@ describe('FileSystem', () => {
 
         await assert.rejects(attempt, { code: 'EISDIR' });
         assert.strictEqual(files.sync.exists('dest'), false);
+
         files.sync.remove('src');
       }
     });
@@ -477,13 +486,18 @@ describe('FileSystem', () => {
       const data = Buffer.alloc(2 * 64 * 1024 + 19, 'abcdefghijk');
       files.sync.write('source', data);
       files.sync.write('empty', '');
+
       for (const context of [files, files.sync]) {
         await context.copyTo('source', 'out');
+
         assert.deepStrictEqual(files.sync.readBuffer('out'), data);
         await assert.rejects(async () => context.copyTo('empty', 'out'), { code: 'EEXIST' });
         assert.deepStrictEqual(files.sync.readBuffer('out'), data);
+
         await context.copyTo('empty', 'out', { overwrite: true });
+
         assert.strictEqual(files.sync.stat('out').size, 0);
+
         files.sync.remove('out');
       }
     });
@@ -493,9 +507,13 @@ describe('FileSystem', () => {
       t.after(() => removeFixtureTree(files.pwd));
       await files.mkdir('assets');
       await files.write('assets/logo', 'test');
+
       await files.copyTo('assets', 'static');
+
       assert.strictEqual(files.sync.read('static/logo'), 'test');
+
       files.sync.copyTo('assets/logo', 'renamed');
+
       assert.strictEqual(await files.read('renamed'), 'test');
       await assert.rejects(files.copyTo('renamed', 'static/logo'), { code: 'EEXIST' });
     });
@@ -507,6 +525,7 @@ describe('FileSystem', () => {
       await files.write('src/nested/file', 'original');
       await files.symlink('src/nested', 'alias');
       const code = 'ERR_FS_PATH_OVERLAP';
+
       await assert.rejects(files.copyTo('src', 'alias/child'), { code });
       assert.throws(
         () => files.sync.copyTo('src/nested/file', 'src', { overwrite: true }),
@@ -522,13 +541,19 @@ describe('FileSystem', () => {
       files.sync.mkdir('src');
       files.sync.write('target', 'value');
       fs.symlinkSync('../target', files.resolve('src/link'), 'file');
+
       await files.copyTo('src', 'preserved');
+
       assert((await files.lstat('preserved/link')).isSymbolicLink());
       assert.strictEqual(files.sync.readlink('preserved/link'), files.sync.readlink('src/link'));
+
       files.sync.copyTo('src', 'skipped', { symlinks: 'skip' });
+
       assert.deepStrictEqual(files.sync.readdir('skipped'), []);
+
       files.sync.remove('target');
       files.sync.copyTo('src/link', 'dangling');
+
       assert(files.sync.lstat('dangling').isSymbolicLink());
     });
 
@@ -537,6 +562,7 @@ describe('FileSystem', () => {
       t.after(() => removeFixtureTree(files.pwd));
       await files.mkdir('src');
       await files.symlink('src', 'src/loop');
+
       await assert.rejects(files.copyTo('src', 'out', { symlinks: 'follow' }), { code: 'ELOOP' });
       assert.throws(
         () => files.sync.copyTo('src', 'other', { symlinks: 'follow' }),
@@ -552,6 +578,7 @@ describe('FileSystem', () => {
       files.sync.write('out/file', 'original');
       files.sync.symlink('out/file', 'src/link');
       const options = { overwrite: true, symlinks: 'follow' } as const;
+
       await assert.rejects(files.copyTo('src', 'out', options), { code: 'ERR_FS_PATH_OVERLAP' });
       assert.throws(
         () => files.sync.copyTo('src', 'out', options),
@@ -566,6 +593,7 @@ describe('FileSystem', () => {
       files.sync.write('src', 'data');
       files.sync.write('dest', 'old');
       const controller = new AbortController();
+
       await assert.rejects(files.copyTo('src', 'dest', {
         overwrite: true,
         signal: controller.signal,
@@ -574,6 +602,7 @@ describe('FileSystem', () => {
           return true;
         }
       }), { name: 'AbortError' });
+
       assert.strictEqual(files.sync.read('dest'), 'old');
     });
 
@@ -583,6 +612,7 @@ describe('FileSystem', () => {
       files.sync.write('source', 'original');
       files.sync.symlink('source', 'alias');
       const code = 'ERR_FS_PATH_OVERLAP';
+
       await assert.rejects(files.copyTo('alias', 'source', { overwrite: true }), { code });
       assert.throws(() => files.sync.copyTo('alias', 'source', { overwrite: true }), { code });
       assert.strictEqual(await files.read('source'), 'original');
@@ -617,6 +647,7 @@ describe('FileSystem', () => {
       t.after(() => removeFixtureTree(files.pwd));
       files.sync.mkdir('src');
       const code = 'ERR_FS_PATH_OVERLAP';
+
       await assert.rejects(files.copyTo('src', 'src/missing/new'), { code });
       assert.throws(() => files.sync.copyTo('src', 'src/missing/new'), { code });
     });
@@ -632,12 +663,14 @@ describe('FileSystem', () => {
 
       for (const context of [files, files.sync]) {
         const visited = new Set<string>();
+
         await context.copyTo('src', 'dest', {
           overwrite: true,
           symlinks: 'follow',
           filter(source, target) {
             assert(!visited.has(source));
             visited.add(source);
+
             assert.strictEqual(
               target,
               path.join(files.resolve('dest'), path.relative(files.resolve('src'), source))
@@ -646,6 +679,7 @@ describe('FileSystem', () => {
               && source !== files.resolve('src/dangling');
           }
         });
+
         assert.strictEqual(visited.size, 4);
         assert.deepStrictEqual(files.sync.readdir('dest'), ['keep']);
       }
@@ -665,6 +699,7 @@ describe('FileSystem', () => {
           return true;
         }
       };
+
       await assert.rejects(files.copyTo('src', 'dest', options), reason => reason === failure);
       assert.throws(() => files.sync.copyTo('src', 'dest', options), reason => reason === failure);
       assert.strictEqual(await files.read('dest'), 'keep');
@@ -675,13 +710,18 @@ describe('FileSystem', () => {
       t.after(() => removeFixtureTree(files.pwd));
       files.sync.write('src/file', 'hello', { parents: true });
       const code = 'ENOENT';
+
       await assert.rejects(files.copyTo('src', 'out/nested/tree'), { code });
       assert.throws(() => files.sync.copyTo('src/file', 'out/nested/file'), { code });
+
       const options = { parents: true, overwrite: true };
+
       await assert.rejects(files.copyInto('src', 'out', options), { code });
       assert.throws(() => files.sync.copyInto('src', 'out', options), { code });
+
       await files.copyTo('src', 'out/nested/tree', options);
       files.sync.copyTo('src/file', 'other/nested/file', options);
+
       assert.strictEqual(files.sync.read('out/nested/tree/file'), 'hello');
       assert.strictEqual(files.sync.read('other/nested/file'), 'hello');
     });
@@ -692,14 +732,17 @@ describe('FileSystem', () => {
       files.sync.write('file', 'data');
       const target = 'out/missing/file';
       const options = { parents: true, filter: () => false };
+
       await files.copyTo('file', target, options);
       files.sync.copyTo('file', target, options);
+
       await assert.rejects(files.copyTo('missing', target, { parents: true }), { code: 'ENOENT' });
       assert.throws(
         () => files.sync.copyTo('missing', target, { parents: true }),
         { code: 'ENOENT' }
       );
       const signal = AbortSignal.abort();
+
       await assert.rejects(
         files.copyTo('file', target, { parents: true, signal }),
         { name: 'AbortError' }
@@ -717,6 +760,7 @@ describe('FileSystem', () => {
       files.sync.mkdir('src');
       files.sync.symlink('src', 'alias');
       const code = 'ERR_FS_PATH_OVERLAP';
+
       for (const dest of ['src/out/nested/tree', 'alias/out/nested/tree']) {
         await assert.rejects(files.copyTo('src', dest, { parents: true }), { code });
         assert.throws(() => files.sync.copyTo('src', dest, { parents: true }), { code });
@@ -724,6 +768,7 @@ describe('FileSystem', () => {
       files.sync.mkdir('target');
       files.sync.symlink('target', 'src/link');
       const options = { parents: true, symlinks: 'follow' } as const;
+
       await assert.rejects(files.copyTo('src', 'target/out/tree', options), { code });
       assert.throws(() => files.sync.copyTo('src', 'target/out/tree', options), { code });
       assert.strictEqual(files.sync.exists('src/out'), false);
@@ -738,10 +783,13 @@ describe('FileSystem', () => {
       root.sync.write('source', 'new');
       const options = { overwrite: true };
       const code = 'ERR_FS_PROTECTED_PATH';
+
       await assert.rejects(files.copyTo('../source', '.', options), { code });
       assert.throws(() => files.sync.copyTo('../source', '.', options), { code });
       assert.strictEqual(files.sync.read('old/file'), 'keep');
+
       await files.copyTo('../source', 'old', options);
+
       assert.strictEqual(files.sync.read('old'), 'new');
     });
 
@@ -771,6 +819,7 @@ describe('FileSystem', () => {
               return !source.endsWith('.txt');
             }
           });
+
           assert.deepStrictEqual(
             visited.sort((a, b) => a.localeCompare(b)),
             ['lib', 'main.ts', 'src', 'temp.txt']
@@ -793,10 +842,12 @@ describe('FileSystem', () => {
         parents: true,
         filter: () => assert.fail('An excluded source reached the filter')
       };
+
       for (const context of [files, files.sync]) {
         await context.copyInto('src/a.test.ts', 'out', options);
         await context.copyTo('src', 'out', options);
         await context.copyTo('src/a.test.ts', 'new/file', options);
+
         assert.strictEqual(files.sync.read('out/a.test.ts'), 'keep');
         assert.strictEqual(files.sync.exists('new'), false);
       }
@@ -807,8 +858,10 @@ describe('FileSystem', () => {
       t.after(() => removeFixtureTree(files.pwd));
       files.sync.write('source', 'new');
       files.sync.write('dest', 'keep');
+
       for (const value of ['*.ts', [42]]) {
         const options = { overwrite: true, exclude: value as unknown as string[] };
+
         await assert.rejects(files.copyTo('source', 'dest', options), TypeError);
         assert.throws(() => files.sync.copyTo('source', 'dest', options), TypeError);
         assert.strictEqual(files.sync.read('dest'), 'keep');

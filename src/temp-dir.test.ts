@@ -17,11 +17,15 @@ describe('createTempFs', () => {
     {
       await using files = await createTempFs();
       directory = files.pwd;
+
       assert.strictEqual(path.dirname(directory), system.pwd);
       assert(path.basename(directory).startsWith('pwd-fs-'));
+
       await files.write('example', 'text');
+
       assert(await system.isFile(files.resolve('example')));
     }
+
     assert.strictEqual(await system.exists(directory), false);
   });
 });
@@ -35,21 +39,28 @@ describe('FileSystem', () => {
       {
         await using first: TemporaryFileSystem = await parent.tempDir('build-');
         await using second = await parent.tempDir('build-');
+
         assert(Object.isFrozen(first));
         assert.strictEqual(path.dirname(first.pwd), parent.pwd);
         assert(path.basename(first.pwd).startsWith('build-'));
         assert.notStrictEqual(first.pwd, second.pwd);
+
         await first.at('nested').write('data', 'text', { parents: true });
+
         assert.strictEqual(first.sync.read('nested/data'), 'text');
+
         await first.symlink('../keep', 'link');
+
         await assert.rejects(
           first.remove('.', { recursive: true }),
           { code: 'ERR_FS_PROTECTED_PATH' }
         );
         await second.write('discard', '');
         await second.remove('discard');
+
         assert.deepStrictEqual(second.sync.readdir(), []);
       }
+
       assert.deepStrictEqual(await parent.readdir(), ['keep']);
       assert.strictEqual(await parent.read('keep'), 'original');
     });
@@ -58,11 +69,13 @@ describe('FileSystem', () => {
       const parent = createFs(createTmpDir());
       t.after(() => removeFixtureTree(parent.pwd));
       const failure = new Error('build failed');
+
       await assert.rejects(async () => {
         await using files = await parent.tempDir();
         await files.writeJson('dir/config.json', { port: 8080 }, { parents: true });
         throw failure;
       }, reason => reason === failure);
+
       assert.deepStrictEqual(parent.sync.readdir(), []);
     });
 
@@ -71,12 +84,15 @@ describe('FileSystem', () => {
       t.after(() => removeFixtureTree(parent.pwd));
       function build() {
         using files: TemporaryFileSystemSync = parent.tempDir('work-');
+
         assert(Object.isFrozen(files));
         assert.strictEqual(path.dirname(files.pwd), parent.pwd);
         assert(path.basename(files.pwd).startsWith('work-'));
+
         files.write('nested/log', 'done', { parents: true });
         return files.read('nested/log');
       }
+
       assert.strictEqual(build(), 'done');
       assert.deepStrictEqual(parent.readdir(), []);
       assert.throws(() => {
@@ -84,14 +100,17 @@ describe('FileSystem', () => {
         files.write('partial', 'unfinished');
         throw new Error('cancelled');
       }, /cancelled/);
+
       assert.deepStrictEqual(parent.readdir(), []);
     });
 
     it('requires an existing parent and a single name fragment', async (t) => {
       const parent = createFs(createTmpDir());
       t.after(() => removeFixtureTree(parent.pwd));
+
       await assert.rejects(parent.at('missing').tempDir(), { code: 'ENOENT' });
       assert.throws(() => parent.sync.at('missing').tempDir(), { code: 'ENOENT' });
+
       const prefixes = [
         '',
         '.',
@@ -107,6 +126,7 @@ describe('FileSystem', () => {
         await assert.rejects(parent.tempDir(prefix), TypeError);
         assert.throws(() => parent.sync.tempDir(prefix), TypeError);
       }
+
       assert.deepStrictEqual(parent.sync.readdir(), []);
     });
   });

@@ -17,12 +17,14 @@ function settings({ signal, symlinks = 'preserve', maxDepth }: WalkOptions) {
   if (maxDepth !== undefined && (!Number.isSafeInteger(maxDepth) || maxDepth < 0)) {
     throw new RangeError('maxDepth must be a non-negative integer');
   }
+
   return { symlinks, signal, maxDepth: maxDepth ?? Infinity };
 }
 
 /** Capture the observed type and both path forms without resolving link names. */
 function describe(pwd: string, { path: file, depth, stats }: Entry): WalkEntry {
   const type = entryType(stats);
+
   return {
     path: path.relative(pwd, file),
     absolutePath: file,
@@ -46,6 +48,7 @@ function ancestorsOfChildren(entry: Entry, parents: readonly Stats[]) {
       code: 'ENOTDIR', path: entry.path
     });
   }
+
   return undefined;
 }
 
@@ -62,15 +65,19 @@ export async function* walk(
   async function* visit(file: string, parents: readonly Stats[]): AsyncGenerator<WalkEntry> {
     signal?.throwIfAborted();
     if (parents.length && excluded(file)) return;
+
     const stats = symlinks === 'follow' ? await fsp.stat(file) : await fsp.lstat(file);
     signal?.throwIfAborted();
     if (symlinks === 'skip' && stats.isSymbolicLink()) return;
+
     const entry = { path: file, depth: parents.length, stats };
     const child = entry.depth > 0 ? describe(pwd, entry) : undefined;
     if (child && options.filter?.(child) === false) return;
     signal?.throwIfAborted();
+
     const ancestors = ancestorsOfChildren(entry, parents);
     if (child) yield child;
+
     signal?.throwIfAborted();
     if (ancestors && entry.depth < maxDepth) {
       for (const name of await fsp.readdir(file)) {
@@ -95,14 +102,18 @@ export function* walkSync(
   function* visit(file: string, parents: readonly Stats[]): Generator<WalkEntry> {
     signal?.throwIfAborted();
     if (parents.length && excluded(file)) return;
+
     const stats = symlinks === 'follow' ? fs.statSync(file) : fs.lstatSync(file);
     if (symlinks === 'skip' && stats.isSymbolicLink()) return;
+
     const entry = { path: file, depth: parents.length, stats };
     const child = entry.depth > 0 ? describe(pwd, entry) : undefined;
     if (child && options.filter?.(child) === false) return;
     signal?.throwIfAborted();
+
     const ancestors = ancestorsOfChildren(entry, parents);
     if (child) yield child;
+
     signal?.throwIfAborted();
     if (ancestors && entry.depth < maxDepth) {
       for (const name of fs.readdirSync(file)) {

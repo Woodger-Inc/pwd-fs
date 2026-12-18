@@ -60,15 +60,19 @@ function copyFilter(src: string, dest: string, options: CopyToOptions) {
   options.signal?.throwIfAborted();
   const excluded = exclusions(src, options.exclude);
   if (excluded(src)) return undefined;
+
   const decisions = needsPreflight(options) && options.filter
     ? new Map<string, boolean>()
     : undefined;
+
   /** Reuse preflight decisions so the filter runs at most once per included path. */
   return (file: string) => {
     if (excluded(file)) return false;
     if (!options.filter) return true;
+
     const known = decisions?.get(file);
     if (known !== undefined) return known;
+
     const result = include(file, path.join(dest, path.relative(src, file)), options);
     decisions?.set(file, result);
     return result;
@@ -84,9 +88,11 @@ function linkType(stats: fs.Stats | undefined): fs.symlink.Type {
 async function copyLink(src: string, dest: string) {
   const value = await fsp.readlink(src);
   let type: fs.symlink.Type | undefined;
+
   if (process.platform === 'win32') {
     type = linkType(await fsp.stat(src).catch(ignoreMissing));
   }
+
   await fsp.symlink(value, dest, type);
 }
 
@@ -95,6 +101,7 @@ function copyLinkSync(src: string, dest: string) {
   const type = process.platform === 'win32'
     ? linkType(fs.statSync(src, { throwIfNoEntry: false }))
     : undefined;
+
   fs.symlinkSync(fs.readlinkSync(src), dest, type);
 }
 
@@ -103,6 +110,7 @@ export async function copy(pwd: string, src: string, dest: string, options: Copy
   const { umask, parents, overwrite = false, symlinks = 'preserve', signal } = options;
   const directoryModes = new WeakMap<Entry, number>();
   let target = dest;
+
   const includeChild = copyFilter(src, dest, options);
   if (!includeChild) return;
 
@@ -111,12 +119,15 @@ export async function copy(pwd: string, src: string, dest: string, options: Copy
     /** Validate the root before mutation and create parents before their children. */
     async enter(entry) {
       const file = destination(src, dest, entry);
+
       if (entry.depth === 0) {
         if (!include(src, dest, options)) return false;
+
         checkOverlap(src, dest);
         const parent = path.dirname(dest);
         const resolved = parents ? await realpathWithMissing(parent) : await fsp.realpath(parent);
         target = checkParents(src, dest, await fsp.realpath(path.dirname(src)), resolved);
+
         if (needsPreflight(options)) {
           // A nested source link can point inside the target about to be removed.
           await traverse(src, options, {
@@ -135,22 +146,27 @@ export async function copy(pwd: string, src: string, dest: string, options: Copy
           refreshDirectory(entry, await stat(src));
         }
       }
+
       if (symlinks === 'follow') {
         checkOverlap(await fsp.realpath(entry.path), target);
       }
+
       signal?.throwIfAborted();
       if (entry.depth === 0 && overwrite) {
         if (entry.stats.isSymbolicLink()) {
           const referent = await fsp.realpath(src).catch(ignoreMissing);
           if (referent) checkOverlap(referent, target);
         }
+
         await remove(pwd, dest, { ...options, recursive: true, force: true });
         signal?.throwIfAborted();
       }
+
       if (entry.depth === 0 && parents) {
         await fsp.mkdir(path.dirname(dest), { recursive: true });
         signal?.throwIfAborted();
       }
+
       if (entry.stats.isDirectory()) {
         if (process.platform === 'win32') {
           await fsp.mkdir(file);
@@ -165,6 +181,7 @@ export async function copy(pwd: string, src: string, dest: string, options: Copy
       else {
         await copyFile(entry, file, umask);
       }
+
       return true;
     },
     /** Restore the final mode only after all writes in this directory have settled. */
@@ -182,6 +199,7 @@ export function copySync(pwd: string, src: string, dest: string, options: CopyTo
   const { umask, parents, overwrite = false, symlinks = 'preserve', signal } = options;
   const directoryModes = new WeakMap<Entry, number>();
   let target = dest;
+
   const includeChild = copyFilter(src, dest, options);
   if (!includeChild) return;
 
@@ -190,12 +208,15 @@ export function copySync(pwd: string, src: string, dest: string, options: CopyTo
     /** Check replacement safety at the root, then create each selected entry. */
     enter(entry) {
       const file = destination(src, dest, entry);
+
       if (entry.depth === 0) {
         if (!include(src, dest, options)) return false;
+
         checkOverlap(src, dest);
         const parent = path.dirname(dest);
         const resolved = parents ? realpathWithMissingSync(parent) : fs.realpathSync(parent);
         target = checkParents(src, dest, fs.realpathSync(path.dirname(src)), resolved);
+
         if (needsPreflight(options)) {
           traverseSync(src, options, {
             includeChild,
@@ -213,9 +234,11 @@ export function copySync(pwd: string, src: string, dest: string, options: CopyTo
           refreshDirectory(entry, stat(src));
         }
       }
+
       if (symlinks === 'follow') {
         checkOverlap(fs.realpathSync(entry.path), target);
       }
+
       signal?.throwIfAborted();
       if (entry.depth === 0 && overwrite) {
         try {
@@ -224,9 +247,12 @@ export function copySync(pwd: string, src: string, dest: string, options: CopyTo
         catch (reason) {
           ignoreMissing(reason);
         }
+
         removeSync(pwd, dest, { ...options, recursive: true, force: true });
       }
+
       if (entry.depth === 0 && parents) fs.mkdirSync(path.dirname(dest), { recursive: true });
+
       if (entry.stats.isDirectory()) {
         if (process.platform === 'win32') {
           fs.mkdirSync(file);
@@ -241,6 +267,7 @@ export function copySync(pwd: string, src: string, dest: string, options: CopyTo
       else {
         copyFileSync(entry, file, umask);
       }
+
       return true;
     },
     /** Apply a restrictive directory mode only after processing its children. */

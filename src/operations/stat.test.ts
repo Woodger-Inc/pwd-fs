@@ -32,6 +32,7 @@ describe('FileSystem', () => {
 
   it('follows links and treats only ENOENT as a missing target', async () => {
     const files = pfs.at(tmpDir);
+
     assert.strictEqual((await files.statIfExists('flexapp'))?.isFile(), true);
     assert.strictEqual(files.sync.statIfExists('flexapp')?.isFile(), true);
     assert.strictEqual(await files.isFile('flexapp'), true);
@@ -40,6 +41,7 @@ describe('FileSystem', () => {
     assert.strictEqual(files.sync.isDirectory('digest'), true);
 
     files.sync.remove('tings.txt');
+
     for (const name of ['tings.txt', 'flexapp']) {
       assert.strictEqual(await files.statIfExists(name), undefined);
       assert.strictEqual(files.sync.statIfExists(name), undefined);
@@ -53,6 +55,7 @@ describe('FileSystem', () => {
   it('follows native missing-path semantics when a path component is a file', async () => {
     const files = pfs.at(tmpDir);
     const child = 'tings.txt/child';
+
     for (const method of ['statIfExists', 'isFile', 'isDirectory'] as const) {
       await assertFileChild(
         () => fs.statSync(files.resolve(child)),
@@ -122,11 +125,14 @@ describe('FileSystem', () => {
       const files = pfs.at(tmpDir);
       files.sync.write('target', 'hello');
       await files.symlink('target', 'link');
+
       assert((await files.stat('link')).isFile());
       assert(files.sync.stat('link').isFile());
       assert((await files.lstat('link')).isSymbolicLink());
       assert(files.sync.lstat('link').isSymbolicLink());
+
       await files.remove('target');
+
       await assert.rejects(files.stat('link'), { code: 'ENOENT' });
       assert((await files.lstat('link')).isSymbolicLink());
     });
