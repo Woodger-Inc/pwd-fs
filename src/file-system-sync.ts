@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { targetIn } from './internal/copy-paths';
-import { accessMode, ignoreMissing, isMissing } from './operations/access';
+import { ignoreMissing, isMissing } from './internal/paths';
+import { accessMode } from './operations/access';
 import { copySync } from './operations/copy';
 import { jsonReaderSync, serialize } from './operations/json';
 import { mkdirSync } from './operations/mkdir';
@@ -81,7 +82,7 @@ export function createSync(pwd: string): FileSystemSync {
     mkdir: (dir = '.', options) => mkdirSync(resolve(dir), options),
     copyInto(source, directory, options) {
       const src = resolve(source);
-      copySync(src, targetIn(src, directory, resolve), options);
+      copySync(src, targetIn(src, directory, resolve), { ...options, parents: false });
     },
     copyTo: (source, dest, options) => copySync(resolve(source), resolve(dest), options),
     rename: (source, dest) => fs.renameSync(resolve(source), resolve(dest)),

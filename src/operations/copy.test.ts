@@ -475,3 +475,56 @@ describe('copy preflight checks', () => {
     assert.strictEqual(await files.read('dest'), 'keep');
   });
 });
+
+describe('copyTo parents', () => {
+  it('creates missing parents only when requested for an exact destination', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    files.sync.write('src/file', 'hello', { parents: true });
+    const code = 'ENOENT';
+    await assert.rejects(files.copyTo('src', 'out/nested/tree'), { code });
+    assert.throws(() => files.sync.copyTo('src/file', 'out/nested/file'), { code });
+    const options = { parents: true, overwrite: true };
+    await assert.rejects(files.copyInto('src', 'out', options), { code });
+    assert.throws(() => files.sync.copyInto('src', 'out', options), { code });
+    await files.copyTo('src', 'out/nested/tree', options);
+    files.sync.copyTo('src/file', 'other/nested/file', options);
+    assert.strictEqual(files.sync.read('out/nested/tree/file'), 'hello');
+    assert.strictEqual(files.sync.read('other/nested/file'), 'hello');
+  });
+
+  it('leaves no parents for excluded, missing or cancelled sources', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    files.sync.write('file', 'data');
+    const target = 'out/missing/file';
+    const options = { parents: true, filter: () => false };
+    await files.copyTo('file', target, options);
+    files.sync.copyTo('file', target, options);
+    await assert.rejects(files.copyTo('missing', target, { parents: true }), { code: 'ENOENT' });
+    assert.throws(() => files.sync.copyTo('missing', target, { parents: true }), { code: 'ENOENT' });
+    const signal = AbortSignal.abort();
+    await assert.rejects(files.copyTo('file', target, { parents: true, signal }), { name: 'AbortError' });
+    assert.throws(() => files.sync.copyTo('file', target, { parents: true, signal }), { name: 'AbortError' });
+    assert.strictEqual(files.sync.exists('out'), false);
+  });
+
+  it('checks aliases and followed links before creating missing parents', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    files.sync.mkdir('src');
+    files.sync.symlink('src', 'alias');
+    const code = 'ERR_FS_PATH_OVERLAP';
+    for (const dest of ['src/out/nested/tree', 'alias/out/nested/tree']) {
+      await assert.rejects(files.copyTo('src', dest, { parents: true }), { code });
+      assert.throws(() => files.sync.copyTo('src', dest, { parents: true }), { code });
+    }
+    files.sync.mkdir('target');
+    files.sync.symlink('target', 'src/link');
+    const options = { parents: true, symlinks: 'follow' } as const;
+    await assert.rejects(files.copyTo('src', 'target/out/tree', options), { code });
+    assert.throws(() => files.sync.copyTo('src', 'target/out/tree', options), { code });
+    assert.strictEqual(files.sync.exists('src/out'), false);
+    assert.strictEqual(files.sync.exists('target/out'), false);
+  });
+});

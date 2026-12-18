@@ -3,7 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSync } from './file-system-sync';
 import { targetIn } from './internal/copy-paths';
-import { accessMode, ignoreMissing, isMissing } from './operations/access';
+import { ignoreMissing, isMissing } from './internal/paths';
+import { accessMode } from './operations/access';
 import { copy } from './operations/copy';
 import { jsonReader, serialize } from './operations/json';
 import { mkdir } from './operations/mkdir';
@@ -102,7 +103,7 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     },
     async copyInto(source, directory, options) {
       const src = resolve(source);
-      await copy(src, targetIn(src, directory, resolve), options);
+      await copy(src, targetIn(src, directory, resolve), { ...options, parents: false });
     },
     async copyTo(source, destination, options) {
       await copy(resolve(source), resolve(destination), options);

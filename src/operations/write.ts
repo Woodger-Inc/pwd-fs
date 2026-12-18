@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { ignoreMissing } from '../internal/paths';
 import type { WriteOptions, WriteResult } from '../types';
-import { ignoreMissing } from './access';
 
 function settings({ atomic, parents, ifChanged, ...native }: WriteOptions) {
   native.signal?.throwIfAborted();

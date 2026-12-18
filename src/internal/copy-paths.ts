@@ -1,14 +1,10 @@
 import path from 'node:path';
 import type { Directory } from '../types';
+import { contains } from './paths';
 
 export function targetIn(source: string, directory: Directory, resolve: (file: string) => string) {
   const base = typeof directory === 'string' ? directory : directory.pwd;
   return path.join(resolve(base), path.basename(source));
-}
-
-function contains(parent: string, entry: string) {
-  const relative = path.relative(parent, entry);
-  return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
 }
 
 export function checkOverlap(source: string, target: string) {

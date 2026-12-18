@@ -48,6 +48,12 @@ export interface CopyOptions extends TraversalOptions {
   filter?: (source: string, destination: string) => boolean;
 }
 
+/** Options for copying to an exact destination. */
+export interface CopyToOptions extends CopyOptions {
+  /** Create missing destination parents using the process umask. Defaults to false. */
+  parents?: boolean;
+}
+
 /** Creation settings for all missing directories in a path. */
 export interface MkdirOptions {
   /** POSIX creation mask for new directories only. Defaults to 0o000. */
@@ -233,8 +239,8 @@ export interface FileSystem extends FileSystemPaths {
   /** Copy into an existing directory using the source basename. Pass a path or another context. */
   copyInto(source: string, directory: Directory, options?: CopyOptions): Promise<void>;
 
-  /** Copy to the exact destination path. Its parent must exist. Overlapping paths raise ERR_FS_PATH_OVERLAP. */
-  copyTo(source: string, destination: string, options?: CopyOptions): Promise<void>;
+  /** Copy to the exact destination. Set parents to create missing directories. Overlap raises ERR_FS_PATH_OVERLAP. */
+  copyTo(source: string, destination: string, options?: CopyToOptions): Promise<void>;
 
   /** Move an entry to an exact destination path using the filesystem rename operation. */
   rename(source: string, destination: string): Promise<void>;
@@ -329,8 +335,8 @@ export interface FileSystemSync extends FileSystemPaths {
   /** Copy into an existing directory using the source basename. Pass a path or another context. */
   copyInto(source: string, directory: Directory, options?: CopyOptions): void;
 
-  /** Copy to the exact destination path. Its parent must exist. Overlapping paths raise ERR_FS_PATH_OVERLAP. */
-  copyTo(source: string, destination: string, options?: CopyOptions): void;
+  /** Copy to the exact destination. Set parents to create missing directories. Overlap raises ERR_FS_PATH_OVERLAP. */
+  copyTo(source: string, destination: string, options?: CopyToOptions): void;
 
   /** Move an entry to an exact destination path using the filesystem rename operation. */
   rename(source: string, destination: string): void;
