@@ -11,7 +11,13 @@ import { checkOverlap, checkParents } from '../internal/copy-paths';
 import { exclusions } from '../internal/exclude';
 import { normalizeError } from '../internal/normalize-error';
 import { ignoreMissing, realpathWithMissing, realpathWithMissingSync } from '../internal/paths';
-import { traverse, traverseSync, type Entry } from '../internal/traversal';
+import {
+  statEntry,
+  statEntrySync,
+  traverse,
+  traverseSync,
+  type Entry
+} from '../internal/traversal';
 import type { CopyOptions, CopyToOptions } from '../types';
 import { copyFile, copyFileSync, createDirectory, createDirectorySync } from './copy-entry';
 import { remove, removeSync } from './remove';
@@ -35,7 +41,7 @@ function destination(root: string, target: string, entry: Entry) {
 
 // Only the root is filtered after stat. Use its current identity for cycle checks
 // and retain only permissions allowed both before and after the filter ran.
-function refreshDirectory(entry: Entry, current: fs.Stats) {
+function refreshDirectory(entry: Entry, current: fs.BigIntStats) {
   if (!current.isDirectory()) {
     throw Object.assign(new Error('Expected a directory: ' + entry.path), {
       code: 'ENOTDIR', path: entry.path
@@ -142,8 +148,7 @@ export async function copy(pwd: string, src: string, dest: string, options: Copy
         }
 
         if (options.filter && entry.stats.isDirectory()) {
-          const stat = symlinks === 'follow' ? fsp.stat : fsp.lstat;
-          refreshDirectory(entry, await stat(src));
+          refreshDirectory(entry, await statEntry(src, symlinks));
         }
       }
 
@@ -230,8 +235,7 @@ export function copySync(pwd: string, src: string, dest: string, options: CopyTo
         }
 
         if (options.filter && entry.stats.isDirectory()) {
-          const stat = symlinks === 'follow' ? fs.statSync : fs.lstatSync;
-          refreshDirectory(entry, stat(src));
+          refreshDirectory(entry, statEntrySync(src, symlinks));
         }
       }
 

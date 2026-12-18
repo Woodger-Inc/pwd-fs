@@ -4,11 +4,18 @@
  * entries and detect cycles without scheduling work ahead of the consumer.
  */
 
-import fs, { type Stats } from 'node:fs';
+import fs, { type BigIntStats } from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { exclusions } from '../internal/exclude';
-import { checkPolicy, descend, entryType, type Entry } from '../internal/traversal';
+import {
+  checkPolicy,
+  descend,
+  entryType,
+  statEntry,
+  statEntrySync,
+  type Entry
+} from '../internal/traversal';
 import type { WalkEntry, WalkOptions } from '../types';
 
 /** Validate the depth and link policy before the first filesystem lookup. */
@@ -41,7 +48,7 @@ function describe(pwd: string, { path: file, depth, stats }: Entry): WalkEntry {
 }
 
 /** Require a directory at the starting path and reject cycles on the active branch. */
-function ancestorsOfChildren(entry: Entry, parents: readonly Stats[]) {
+function ancestorsOfChildren(entry: Entry, parents: readonly BigIntStats[]) {
   if (entry.stats.isDirectory()) return descend(entry, parents);
   if (entry.depth === 0) {
     throw Object.assign(new Error('Expected a directory: ' + entry.path), {
@@ -62,11 +69,11 @@ export async function* walk(
   const excluded = exclusions(root, options.exclude);
 
   /** Skip excluded paths before resolving links and apply the filter to the observed entry. */
-  async function* visit(file: string, parents: readonly Stats[]): AsyncGenerator<WalkEntry> {
+  async function* visit(file: string, parents: readonly BigIntStats[]): AsyncGenerator<WalkEntry> {
     signal?.throwIfAborted();
     if (parents.length && excluded(file)) return;
 
-    const stats = symlinks === 'follow' ? await fsp.stat(file) : await fsp.lstat(file);
+    const stats = await statEntry(file, symlinks);
     signal?.throwIfAborted();
     if (symlinks === 'skip' && stats.isSymbolicLink()) return;
 
@@ -99,11 +106,11 @@ export function* walkSync(
   const excluded = exclusions(root, options.exclude);
 
   /** Preserve the lexical path while tracking ancestor identities for cycle detection. */
-  function* visit(file: string, parents: readonly Stats[]): Generator<WalkEntry> {
+  function* visit(file: string, parents: readonly BigIntStats[]): Generator<WalkEntry> {
     signal?.throwIfAborted();
     if (parents.length && excluded(file)) return;
 
-    const stats = symlinks === 'follow' ? fs.statSync(file) : fs.lstatSync(file);
+    const stats = statEntrySync(file, symlinks);
     if (symlinks === 'skip' && stats.isSymbolicLink()) return;
 
     const entry = { path: file, depth: parents.length, stats };

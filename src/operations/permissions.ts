@@ -46,8 +46,8 @@ export async function chown(file: string, options: ChownOptions = {}) {
     /** Read defaults from this entry because sibling ownership can differ. */
     leave: entry => fsp.chown(
       entry.path,
-      options.uid ?? entry.stats.uid,
-      options.gid ?? entry.stats.gid
+      options.uid ?? Number(entry.stats.uid),
+      options.gid ?? Number(entry.stats.gid)
     )
   });
 }
@@ -63,8 +63,8 @@ export function chownSync(file: string, options: ChownOptions = {}) {
     /** Keep the current entry’s owner or group when the corresponding ID is omitted. */
     leave: entry => fs.chownSync(
       entry.path,
-      options.uid ?? entry.stats.uid,
-      options.gid ?? entry.stats.gid
+      options.uid ?? Number(entry.stats.uid),
+      options.gid ?? Number(entry.stats.gid)
     )
   });
 }

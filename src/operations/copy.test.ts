@@ -557,6 +557,35 @@ describe('FileSystem', () => {
       assert(files.sync.lstat('dangling').isSymbolicLink());
     });
 
+    it('distinguishes directories whose file IDs round to the same number', async (t) => {
+      const files = createFs(createTmpDir());
+      t.after(() => removeFixtureTree(files.pwd));
+      files.sync.mkdir('src/lib');
+      const statSync = fs.statSync;
+      const ids = new Map([
+        [files.resolve('src'), 2n ** 53n],
+        [files.resolve('src/lib'), 2n ** 53n + 1n]
+      ]);
+
+      // Simulate adjacent 64-bit file IDs even on filesystems with small inode numbers.
+      function stat(file: string, options?: fs.StatOptions) {
+        const stats = statSync(file, options);
+        const id = ids.get(file);
+        if (stats && id !== undefined) stats.ino = options?.bigint ? id : Number(id);
+        return stats;
+      }
+
+      t.mock.method(fs, 'statSync', stat);
+      t.mock.method(fs.promises, 'stat', async (...args: Parameters<typeof stat>) => stat(...args));
+
+      const options = { overwrite: true, symlinks: 'follow' } as const;
+      await files.copyTo('src', 'async', options);
+      files.sync.copyTo('src', 'sync', options);
+
+      assert.deepStrictEqual(files.sync.readdir('async'), ['lib']);
+      assert.deepStrictEqual(files.sync.readdir('sync'), ['lib']);
+    });
+
     it('rejects cycles in follow mode', async (t) => {
       const files = createFs(createTmpDir());
       t.after(() => removeFixtureTree(files.pwd));

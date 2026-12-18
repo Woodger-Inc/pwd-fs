@@ -10,7 +10,7 @@ import type { Entry } from '../internal/traversal';
 
 /** Restrict the requested mode to source rwx bits allowed by the optional mask. */
 function copyMode(entry: Entry, umask = 0) {
-  return entry.stats.mode & 0o777 & ~umask;
+  return Number(entry.stats.mode) & 0o777 & ~umask;
 }
 
 // Let the OS apply its creation mask. Reading process.umask() would temporarily

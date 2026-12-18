@@ -56,6 +56,8 @@ dates correspond to the commits referenced by those tags.
 
 ### Fixed
 
+- Prevented false `ELOOP` errors when distinct directory IDs round to the
+  same JavaScript number during traversal.
 - Rechecked source directory permissions after copy filters run to avoid
   granting extra access when a filter replaces the source.
 - Prevented recursive copies into the source tree and overwrites that would

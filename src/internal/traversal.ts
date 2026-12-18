@@ -4,7 +4,7 @@
  * share classification and cycle checks but control their own lazy descent.
  */
 
-import fs, { type Dirent, type Stats } from 'node:fs';
+import fs, { type BigIntStats, type Dirent } from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import type { EntryType, SymlinkPolicy, TraversalOptions } from '../types';
@@ -18,7 +18,7 @@ export interface TreeOptions extends TraversalOptions {
 
 export interface Entry {
   path: string;
-  stats: Stats;
+  stats: BigIntStats;
   depth: number;
 }
 
@@ -30,8 +30,20 @@ interface Visitor<T> {
   leave?: (entry: Entry) => T;
 }
 
+/** Keep device and inode numbers exact so distinct 64-bit file IDs cannot look like a cycle. */
+export function statEntry(file: string, symlinks: SymlinkPolicy) {
+  const stat = symlinks === 'follow' ? fsp.stat : fsp.lstat;
+  return stat(file, { bigint: true });
+}
+
+/** Apply the same link policy and preserve the full file ID during synchronous traversal. */
+export function statEntrySync(file: string, symlinks: SymlinkPolicy) {
+  const stat = symlinks === 'follow' ? fs.statSync : fs.lstatSync;
+  return stat(file, { bigint: true });
+}
+
 /** Use the same classification for stat results and native glob directory entries. */
-export function entryType(entry: Stats | Dirent): EntryType {
+export function entryType(entry: BigIntStats | Dirent): EntryType {
   if (entry.isFile()) return 'file';
   if (entry.isDirectory()) return 'directory';
   if (entry.isSymbolicLink()) return 'symlink';
@@ -46,7 +58,7 @@ export function checkPolicy(policy: SymlinkPolicy) {
 }
 
 // Only ancestors count as cycles. Independent links to the same tree are valid.
-export function descend(entry: Entry, ancestors: readonly Stats[]): readonly Stats[] {
+export function descend(entry: Entry, ancestors: readonly BigIntStats[]): readonly BigIntStats[] {
   const { dev, ino } = entry.stats;
 
   if (ancestors.some(parent => parent.dev === dev && parent.ino === ino)) {
@@ -82,13 +94,13 @@ export async function traverse(
   /** Apply child selection before stat, then bracket descent with the visitor hooks. */
   async function visitEntry(
     file: string,
-    parents: readonly Stats[],
+    parents: readonly BigIntStats[],
     budget: number
   ): Promise<void> {
     check();
     if (parents.length && visitor.includeChild?.(file) === false) return;
 
-    const stats = symlinks === 'follow' ? await fsp.stat(file) : await fsp.lstat(file);
+    const stats = await statEntry(file, symlinks);
     if (symlinks === 'skip' && stats.isSymbolicLink()) return;
 
     const entry = { path: file, stats, depth: parents.length };
@@ -143,11 +155,11 @@ export function traverseSync(root: string, options: TreeOptions, visitor: Visito
   checkPolicy(symlinks);
 
   /** Visit a selected branch in order, skipping descendants when the entry hook returns false. */
-  function visitEntry(file: string, parents: readonly Stats[]) {
+  function visitEntry(file: string, parents: readonly BigIntStats[]) {
     signal?.throwIfAborted();
     if (parents.length && visitor.includeChild?.(file) === false) return;
 
-    const stats = symlinks === 'follow' ? fs.statSync(file) : fs.lstatSync(file);
+    const stats = statEntrySync(file, symlinks);
     if (symlinks === 'skip' && stats.isSymbolicLink()) return;
 
     const entry = { path: file, stats, depth: parents.length };
