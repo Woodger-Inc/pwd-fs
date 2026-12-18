@@ -1,23 +1,30 @@
 {
   "compilerOptions": {
+    "target": "ES2023",
     "lib": [
-      "ES2022"
+      "ES2023"
     ],
-    "target": "ES2022",
-    "module": "Node16",
+    "module": "Node20",
+
     "rootDir": "./src",
     "outDir": "./dist",
     "types": [
       "node"
     ],
+
     "declaration": true,
     "noEmitOnError": true,
+    "isolatedModules": true,
+
     "strict": true,
     "exactOptionalPropertyTypes": true,
     "noUncheckedIndexedAccess": true,
     "noPropertyAccessFromIndexSignature": true,
     "noImplicitOverride": true,
-    "noImplicitReturns": true
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
   },
   "include": [
     "src/**/*.ts"

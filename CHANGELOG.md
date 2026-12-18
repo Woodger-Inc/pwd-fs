@@ -13,6 +13,8 @@ dates correspond to the commits referenced by those tags.
 
 ### Changed
 
+- Targeted Node.js 20 and ES2023 in the TypeScript build and enabled checks
+  for isolated compilation, switch fallthrough, and unused locals and parameters.
 - Updated repository links after the move to `Woodger-Inc/pwd-fs` and removed
   the explicit `bugs` and `homepage` fields from the npm manifest.
 
