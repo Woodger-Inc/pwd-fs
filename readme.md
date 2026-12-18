@@ -16,11 +16,10 @@ To use `Powered File System` in your project, run:
 npm install pwd-fs
 ```
 
-### Consumer Guides
+### Examples
 
-See the [consumer guides](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/guides/index.md)
-for task-oriented examples covering scoped paths, common file workflows, and
-synchronous execution.
+See the [examples](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/examples/index.md)
+for scoped paths, common file workflows, and synchronous execution.
 
 #### Table of Contents
 

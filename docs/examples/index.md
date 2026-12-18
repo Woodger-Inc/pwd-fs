@@ -1,9 +1,6 @@
-# Guides
+# Examples
 
-> Type: Guide index. These consumer guides contain code examples, but they are
-> documentation rather than runnable example projects.
-
-Use these guides for task-oriented examples:
+These pages contain TypeScript snippets for use in your own project.
 
 - [Getting Started](./getting-started.md) explains the shared `pfs` instance,
   custom working directories, and path resolution.

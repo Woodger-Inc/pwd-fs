@@ -36,8 +36,8 @@ dates correspond to the commits referenced by those tags.
 ### Removed
 
 - Removed contributor policies from the repository.
-- Excluded `docs/` from the npm package. Consumer guides remain available on
-  GitHub.
+- Excluded `docs/` from the npm package. The examples are available on GitHub
+  under `docs/examples/`.
 
 ## [3.5.10] - 2026-08-13
 
