@@ -42,16 +42,17 @@ Run the examples in an empty working directory as they create and replace files.
 
 ## API Reference
 
-The package has two runtime exports,
-[`createFs`](#createfs) and [`bitmask`](#bitmask). Import the interfaces
-and option types with `import type`.
+The package exports [`createFs`](#createfs), [`createTempFs`](#createtempfs)
+and [`bitmask`](#bitmask) at runtime. Import interfaces and option types
+with `import type`.
 
 | Task | API |
 | --- | --- |
 | Set the working directory | [`createFs`](#createfs), [`pwd`](#pwd), [`at`](#at), [`resolve`](#resolve), [`sync`](#sync) |
+| Create temporary directories | [`createTempFs`](#createtempfs), [`tempDir`](#tempdir) |
 | Read and write files | [`read`](#read), [`readIfExists`](#readifexists), [`readBuffer`](#readbuffer), [`write`](#write) |
 | Parse and serialize JSON | [`readJson`](#readjson), [`readJsonIfExists`](#readjsonifexists), [`writeJson`](#writejson) |
-| Work with directories | [`mkdir`](#mkdir), [`readdir`](#readdir), [`walk`](#walk) |
+| Work with directories | [`mkdir`](#mkdir), [`readdir`](#readdir), [`walk`](#walk), [`glob`](#glob) |
 | Copy or move entries | [`copyInto`](#copyinto), [`copyTo`](#copyto), [`rename`](#rename) |
 | Delete entries | [`remove`](#remove), [`emptyDir`](#emptydir) |
 | Check access and metadata | [`exists`](#exists), [`access`](#access), [`stat`](#stat), [`statIfExists`](#statifexists), [`lstat`](#lstat) |
@@ -69,8 +70,9 @@ See also [copy options](#copy-options), [link policies](#symbolic-link-policies)
   promises. Use `await` to obtain the result or catch a rejection.
 - `fs.sync` is a `FileSystemSync`. It accepts the same arguments, returns
   values directly and throws on failure. Synchronous I/O blocks the event loop.
-- `at` and `resolve` return immediately on either interface. `walk` returns
-  a lazy iterator. Errors during traversal surface as you consume it.
+- `at` and `resolve` return immediately on either interface. `walk` and
+  asynchronous `glob` return lazy iterators. Errors during traversal surface
+  as you consume them. `sync.glob` returns an array.
 - Context methods take string paths. Each relative path, including both arguments of
   a two-path operation, resolves against the calling context's `pwd`.
   `copyInto` also accepts another context as its destination directory.
@@ -100,6 +102,55 @@ const output: FileSystemSync = project.sync.at('dist');
 console.log(src.pwd === project.resolve('src'));       // true
 console.log(output.pwd === project.at('dist').pwd);   // true
 ```
+
+#### `createTempFs`
+
+`createTempFs(prefix?: string)` → `Promise<TemporaryFileSystem>`
+
+Creates a unique working directory inside the system temporary directory
+returned by `os.tmpdir()`. Use `await using` to delete it and its contents
+automatically when the block exits, including when an error is thrown.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function render() {
+  await using files = await createTempFs('preview-');
+  await files.write('index.html', '<h1>Preview</h1>');
+  return await files.read('index.html');
+}
+
+render().then(console.log).catch(console.error);
+```
+
+#### `tempDir`
+
+`tempDir(prefix?: string)` → `Promise<TemporaryFileSystem>`
+or `TemporaryFileSystemSync` with `sync`
+
+Creates a unique child of the context's existing `pwd`. A missing parent
+raises `ENOENT`. Both `tempDir` and `createTempFs` default to the prefix
+`'pwd-fs-'`. Pass a non-empty name fragment such as `'build-'`. Path
+components, `'.'` and `'..'` raise `TypeError`.
+
+```ts
+import { createFs } from 'pwd-fs';
+
+const project = createFs();
+{
+  using scratch = project.sync.tempDir('build-');
+  scratch.write('output.txt', 'Ready');
+  console.log(scratch.read('output.txt')); // Ready
+}
+// The build directory and output.txt have been removed.
+```
+
+`TemporaryFileSystem` extends `FileSystem` and `AsyncDisposable`.
+`TemporaryFileSystemSync` extends `FileSystemSync` and `Disposable`.
+Use `await using` and `using` respectively. A plain `const` binding requires
+explicit disposal through `[Symbol.asyncDispose]()` or `[Symbol.dispose]()`.
+Cleanup errors propagate. Keep the original directory at its path until
+disposal. The usual [`remove('.')` protection](#remove) still applies.
 
 #### `pwd`
 
@@ -399,6 +450,7 @@ Both methods recurse into directories. They share `CopyOptions`.
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `overwrite?: boolean` | `false` | An existing destination normally raises `EEXIST`. Set to `true` to replace the entire target entry. |
+| `exclude?: readonly string[]` | Include all | Skip matching source paths and their subtrees before calling `filter` or following links. |
 | `filter?: (source: string, destination: string) => boolean` | Include all | Receives absolute paths including the final name. Return `false` to skip an entry and its descendants. |
 | `symlinks?: SymlinkPolicy` | `'preserve'` | Copy links as links, follow their targets or skip them. See [link policies](#symbolic-link-policies). |
 | `umask?: number` | `0o000` | Sets the final POSIX permissions of copied files and directories. |
@@ -410,6 +462,12 @@ a directory, existing entries absent from the source disappear. A target
 link is removed as an entry, leaving its referent in place. A missing
 source or required destination parent raises `ENOENT`. Replacement respects
 the protected directories described under [`remove`](#remove).
+
+Exclusions match descendants relative to the source directory. The source
+itself is matched by basename. Excluding the source skips the operation
+before parent creation or replacement. For example, `exclude: ['**/cache',
+'**/*.tmp']` skips directories named `cache` and files ending in `.tmp`.
+See [exclusion patterns](#exclusion-patterns).
 
 The filter must return a boolean synchronously, even for an asynchronous
 copy. Returning `false` for the root skips the entire operation. With
@@ -508,25 +566,17 @@ Both deletion methods accept [`TraversalOptions`](#concurrency-and-cancellation)
 They remove links encountered inside a directory without following them.
 
 ```ts
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { createFs } from 'pwd-fs';
+import { createTempFs } from 'pwd-fs';
 
 async function cleanScratchDirectory() {
-  const fs = createFs(await mkdtemp(join(tmpdir(), 'pwd-fs-example-')));
-  try {
-    await fs.mkdir('cache');
-    await fs.write('cache/draft', 'data');
-    await fs.rename('cache/draft', 'cache/result');
-    await fs.emptyDir('cache');
-    console.log(await fs.readdir('cache')); // []
-    await fs.remove('cache');
-    console.log(await fs.exists('cache'));  // false
-  }
-  finally {
-    await rm(fs.pwd, { recursive: true, force: true });
-  }
+  await using fs = await createTempFs();
+  await fs.mkdir('cache');
+  await fs.write('cache/draft', 'data');
+  await fs.rename('cache/draft', 'cache/result');
+  await fs.emptyDir('cache');
+  console.log(await fs.readdir('cache')); // []
+  await fs.remove('cache');
+  console.log(await fs.exists('cache'));  // false
 }
 
 cleanScratchDirectory().catch(console.error);
@@ -724,6 +774,7 @@ at a time as iteration advances. Stop early with `break`.
 | `WalkOptions` | Default | Meaning |
 | --- | --- | --- |
 | `maxDepth?: number` | Unlimited | A non-negative safe integer. `0` yields nothing, `1` visits immediate children. Invalid values raise `RangeError`. |
+| `exclude?: readonly string[]` | Include all | Match paths relative to the starting directory. Skip matches and descendants before following links or calling `filter`. |
 | `filter?: (entry: WalkEntry) => boolean` | Include all | Return `false` synchronously to omit the entry and skip its entire subtree. |
 | `symlinks?: SymlinkPolicy` | `'preserve'` | Controls which links appear and whether to descend through them. |
 | `signal?: AbortSignal` | Omitted | Stop traversal when aborted. |
@@ -768,6 +819,64 @@ async function listSources() {
 listSources().catch(console.error);
 ```
 
+#### `glob`
+
+`glob(pattern: string | readonly string[], options?: GlobOptions)`
+→ `AsyncIterableIterator<string>` or `string[]` with `sync`
+
+Searches from `pwd` using [Node.js glob patterns](https://nodejs.org/docs/latest-v24.x/api/fs.html#fspromisesglobpattern-options).
+Pass one pattern or an array of alternatives. The results are paths relative
+to `pwd` with native separators, ready to pass to `read` or another context
+method. An unmatched pattern produces no results. Order is unspecified.
+
+| `GlobOptions` | Default | Meaning |
+| --- | --- | --- |
+| `type?: EntryType` | All types | Select `'file'`, `'directory'`, `'symlink'` or `'other'`. A directory named `lib.ts` can also match `'**/*.ts'`. |
+| `exclude?: readonly string[]` | Include all | Exclude patterns relative to `pwd` using the native glob engine. |
+| `signal?: AbortSignal` | Omitted | Check cancellation before starting and between asynchronous matches. |
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function listModules() {
+  await using project = await createTempFs();
+  const src = project.at('src');
+  await src.write('lib/main.ts', 'export const value = 42;', { parents: true });
+  await src.write('lib/main.test.ts', 'test');
+
+  const modules = src.glob(['**/*.ts', '**/*.tsx'], {
+    type: 'file',
+    exclude: ['**/*.test.ts']
+  });
+  console.log(await Array.fromAsync(modules)); // ['lib/main.ts'] on POSIX
+  console.log(src.sync.glob('*', { type: 'directory' })); // ['lib']
+}
+
+listModules().catch(console.error);
+```
+
+`glob` uses the installed Node.js version's handling of dotfiles and
+directory links. Use [`walk`](#walk) for explicit link policies, depth
+limits or entry metadata. Cancellation cannot interrupt a native glob
+operation already in progress.
+
+#### Exclusion Patterns
+
+Use forward slashes in patterns on all platforms. `walk`, `copyTo` and
+`copyInto` test each path with `path.matchesGlob`. Matching a directory
+skips its entire subtree. For example, `'**/node_modules'` excludes the
+directory itself, while `'**/node_modules/**'` matches paths inside it.
+
+| Operation | Base for `exclude` | Example that skips `src/lib/cache` |
+| --- | --- | --- |
+| `fs.glob('src/**/*.ts', options)` | `fs.pwd` | `'src/lib/cache'` |
+| `fs.walk('src', options)` | Starting directory | `'lib/cache'` |
+| `fs.copyTo('src', 'dist', options)` | Source directory | `'lib/cache'` |
+| `fs.copyInto('src', 'out', options)` | Source directory | `'lib/cache'` |
+
+These bases affect matching only. `walk('src')` still yields `entry.path`
+relative to `pwd`. Copy filters still receive absolute paths.
+
 #### Symbolic Link Policies
 
 `SymlinkPolicy` controls links encountered by `copyInto`, `copyTo` and `walk`.
@@ -800,8 +909,8 @@ can each be visited. Following a dangling link normally raises `ENOENT`.
   branches and waits for active branches to settle before rejecting. Changes
   already made can remain on disk.
 
-`walk` is driven by the consumer and accepts `signal` without a concurrency
-setting. `read`, `readIfExists`, `readBuffer`, `write` and `writeJson` also accept a signal.
+`walk` and `glob` accept `signal` without a concurrency setting.
+`read`, `readIfExists`, `readBuffer`, `write` and `writeJson` also accept a signal.
 A synchronous call can check a signal that has already been aborted, but
 cannot process a timer while it blocks the event loop.
 

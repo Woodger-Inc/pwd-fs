@@ -18,6 +18,10 @@ dates correspond to the commits referenced by those tags.
 - Added `exists`, `access`, `lstat`, `readBuffer`, `copyInto` and `copyTo`.
 - Added file URL support in `createFs` and lazy `walk` with a subtree filter,
   context-relative `path`, `absolutePath` and `type` on each `WalkEntry`.
+- Added `glob` and `sync.glob` with entry type filtering, exclusions and cancellation.
+- Added `exclude` patterns to `walk`, `copyInto` and `copyTo`.
+- Added `createTempFs`, `tempDir` and `sync.tempDir` for automatic cleanup with
+  `await using` and `using`.
 - Added `readIfExists`, `readJsonIfExists`, `statIfExists`, `isFile` and `isDirectory`.
 - Added JSON readers with optional typed decoders and a UTF-8 JSON writer.
 - Added optional atomic writes, `ifChanged` and `WriteResult` for `write` and
@@ -39,8 +43,9 @@ dates correspond to the commits referenced by those tags.
   `mode` subject to the process umask.
 - Updated TypeScript to 7.1.2, Oxlint to 1.98.0, `oxlint-tsgolint` to 7.1.2000,
   and `fwa` to 2.2.1.
-- Targeted ES2025 with NodeNext modules and `@types/node` 24.19.5 in the TypeScript build and enabled checks
-  for isolated compilation, switch fallthrough, and unused locals and parameters.
+- Targeted ES2025 with NodeNext modules and `@types/node` 24.19.5 in the
+  TypeScript build and enabled checks for isolated compilation, switch
+  fallthrough, and unused locals and parameters.
 - Updated repository links after the move to `Woodger-Inc/pwd-fs` and removed
   the explicit `bugs` and `homepage` fields from the npm manifest.
 
