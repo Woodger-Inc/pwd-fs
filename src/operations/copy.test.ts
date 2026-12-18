@@ -331,6 +331,54 @@ describe('copy permissions', { skip: process.platform === 'win32' }, () => {
   for (const sync of [false, true]) {
     const api = sync ? 'sync' : 'async';
 
+    for (const method of ['copyTo', 'copyInto'] as const) {
+      for (const explicit of [false, true]) {
+        const mask = explicit ? 'zero mask' : 'default mask';
+
+        it(`limits modes after root replacement (${method}, ${api}, ${mask})`, async (t) => {
+          const files = createFs(createTmpDir());
+          t.after(() => removeFixtureTree(files.pwd));
+          const context = sync ? files.sync : files;
+          files.sync.mkdir('src', { umask: 0o022 });
+          files.sync.mkdir('private', { umask: 0o077 });
+          files.sync.write('private/data', 'private');
+          files.sync.mkdir('out');
+
+          const target = method === 'copyTo' ? 'out/src' : 'out';
+          await context[method]('src', target, {
+            ...(explicit ? { umask: 0 } : {}),
+            filter(source) {
+              // Root metadata is collected before the filter gets control.
+              if (source === files.resolve('src')) files.sync.rename('private', 'src');
+              return true;
+            }
+          });
+
+          assert.strictEqual(files.sync.read('out/src/data'), 'private');
+          assert.strictEqual(files.sync.stat('out/src').mode & 0o777, 0o700);
+        });
+      }
+    }
+
+    it(`retains the original mode limit for a followed directory (${api})`, async (t) => {
+      const files = createFs(createTmpDir());
+      t.after(() => removeFixtureTree(files.pwd));
+      const context = sync ? files.sync : files;
+      files.sync.mkdir('src', { umask: 0o077 });
+      files.sync.symlink('src', 'link');
+
+      await context.copyTo('link', 'out', {
+        symlinks: 'follow',
+        umask: 0,
+        filter() {
+          files.sync.chmod('src', 0o755);
+          return true;
+        }
+      });
+
+      assert.strictEqual(files.sync.stat('out').mode & 0o777, 0o700);
+    });
+
     it(`uses the source rwx bits and native creation mask for each entry (${api})`, async (t) => {
       const files = createFs(createTmpDir());
       t.after(() => removeFixtureTree(files.pwd));
@@ -493,6 +541,30 @@ describe('copy replacement through links', () => {
 });
 
 describe('copy preflight checks', () => {
+  for (const sync of [false, true]) {
+    const api = sync ? 'sync' : 'async';
+
+    it(`keeps the target when the source becomes a file (${api})`, async (t) => {
+      const files = createFs(createTmpDir());
+      t.after(() => removeFixtureTree(files.pwd));
+      const context = sync ? files.sync : files;
+      files.sync.mkdir('src');
+      files.sync.write('dest', 'keep');
+
+      const attempt = async () => context.copyTo('src', 'dest', {
+        overwrite: true,
+        filter() {
+          files.sync.remove('src');
+          files.sync.write('src', 'file');
+          return true;
+        }
+      });
+
+      await assert.rejects(attempt, { code: 'ENOTDIR', path: files.resolve('src') });
+      assert.strictEqual(files.sync.read('dest'), 'keep');
+    });
+  }
+
   it('reports overlap even when a destination parent has yet to be created', async (t) => {
     const files = createFs(createTmpDir());
     t.after(() => removeFixtureTree(files.pwd));

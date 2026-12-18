@@ -54,6 +54,8 @@ dates correspond to the commits referenced by those tags.
 
 ### Fixed
 
+- Rechecked source directory permissions after copy filters run to avoid
+  granting extra access when a filter replaces the source.
 - Prevented recursive copies into the source tree and overwrites that would
   remove the source, including through directory links.
 - Fixed synchronous replacement of dangling symbolic links.

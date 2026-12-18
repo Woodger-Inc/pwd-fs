@@ -25,6 +25,19 @@ function destination(root: string, target: string, entry: Entry) {
   return path.join(target, path.relative(root, entry.path));
 }
 
+// Only the root is filtered after stat. Use its current identity for cycle checks
+// and retain only permissions allowed both before and after the filter ran.
+function refreshDirectory(entry: Entry, current: fs.Stats) {
+  if (!current.isDirectory()) {
+    throw Object.assign(new Error('Expected a directory: ' + entry.path), {
+      code: 'ENOTDIR', path: entry.path
+    });
+  }
+
+  current.mode &= entry.stats.mode;
+  entry.stats = current;
+}
+
 function needsPreflight({ overwrite, parents, symlinks, filter, exclude }: CopyToOptions) {
   return Boolean((overwrite && (filter || exclude?.length)) || ((overwrite || parents) && symlinks === 'follow'));
 }
@@ -91,6 +104,11 @@ export async function copy(pwd: string, src: string, dest: string, options: Copy
             }
           });
         }
+
+        if (options.filter && entry.stats.isDirectory()) {
+          const stat = symlinks === 'follow' ? fsp.stat : fsp.lstat;
+          refreshDirectory(entry, await stat(src));
+        }
       }
       if (symlinks === 'follow') checkOverlap(await fsp.realpath(entry.path), target);
       signal?.throwIfAborted();
@@ -149,6 +167,11 @@ export function copySync(pwd: string, src: string, dest: string, options: CopyTo
               if (symlinks === 'follow') checkOverlap(fs.realpathSync(child.path), target);
             }
           });
+        }
+
+        if (options.filter && entry.stats.isDirectory()) {
+          const stat = symlinks === 'follow' ? fs.statSync : fs.lstatSync;
+          refreshDirectory(entry, stat(src));
         }
       }
       if (symlinks === 'follow') checkOverlap(fs.realpathSync(entry.path), target);
