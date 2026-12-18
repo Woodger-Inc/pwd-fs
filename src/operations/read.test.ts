@@ -3,7 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createFs } from '../index';
-import { assertFileChild, createTmpDir, createFixtureTree, removeFixtureTree } from '../test-utils';
+import {
+  assertFileChild,
+  createFixtureTree,
+  createTmpDir,
+  fileSystemCases,
+  removeFixtureTree
+} from '../test-utils';
 
 const pfs = createFs();
 
@@ -53,54 +59,39 @@ describe('FileSystem', () => {
   });
 
   describe('#read', () => {
-    it('reads file content as a string by default', async () => {
-      const content = await pfs.read(path.join(tmpDir, 'tings.txt'));
+    for (const { api, files, assertError } of fileSystemCases(pfs)) {
+      it(`reads file content as a string by default (${api})`, async () => {
+        const content = await files.read(path.join(tmpDir, 'tings.txt'));
 
-      assert.strictEqual(content, tingsContent);
-    });
-
-    it('rejects when resource is not a file', async () => {
-      await assert.rejects(async () => {
-        await pfs.read(tmpDir);
+        assert.strictEqual(content, tingsContent);
       });
-    });
 
-    it('rejects for a missing resource', async () => {
-      const resourceName = 'fixture-path';
+      it(`reports ENOENT for a missing file (${api})`, async () => {
+        const missing = path.join(tmpDir, 'missing');
 
-      await assert.rejects(async () => {
-        await pfs.read(path.join(tmpDir, resourceName));
+        await assertError(() => files.read(missing), { code: 'ENOENT' });
       });
-    });
+    }
 
-    it('reads file content as a string by default synchronously', () => {
-      const content = pfs.sync.read(path.join(tmpDir, 'tings.txt'));
-
-      assert.strictEqual(content, tingsContent);
-    });
-
-    it('throws for a missing resource synchronously', () => {
-      const resourceName = 'fixture-path';
-
-      assert.throws(() => {
-        pfs.sync.read(path.join(tmpDir, resourceName));
-      });
+    it('reports EISDIR for a directory', async () => {
+      await assert.rejects(pfs.read(tmpDir), { code: 'EISDIR' });
     });
   });
 
   describe('#readBuffer', () => {
-    it('reads file content as a buffer', async () => {
-      const buffer = await pfs.readBuffer(path.join(tmpDir, 'tings.txt'));
+    for (const { api, files } of fileSystemCases(pfs)) {
+      it(`returns the original bytes of text and binary files (${api})`, async () => {
+        const local = files.at(tmpDir);
+        const payload = Buffer.from([0, 255, 1]);
+        pfs.sync.write(local.resolve('binary'), payload);
 
-      assert(buffer instanceof Buffer);
-      assert.strictEqual(buffer.toString('utf8'), tingsContent);
-    });
+        const text = await files.readBuffer(path.join(tmpDir, 'tings.txt'));
 
-    it('reads file content as a buffer synchronously', () => {
-      const buf = pfs.sync.readBuffer(path.join(tmpDir, 'tings.txt'));
-
-      assert(buf instanceof Buffer);
-      assert.strictEqual(buf.toString('utf8'), tingsContent);
-    });
+        assert.deepStrictEqual(text, Buffer.from(tingsContent));
+        assert.strictEqual(await local.read('binary', 'hex'), '00ff01');
+        assert.strictEqual(await local.read('binary', { encoding: 'hex' }), '00ff01');
+        assert.deepStrictEqual(await local.readBuffer('binary'), payload);
+      });
+    }
   });
 });

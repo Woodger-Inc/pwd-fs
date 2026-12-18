@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createFs, type PermissionOptions } from '../index';
-import { createTmpDir, createFixtureTree, removeFixtureTree } from '../test-utils';
+import { createFixtureTree, createTmpDir, fileSystemCases, removeFixtureTree } from '../test-utils';
 
 const pfs = createFs();
 
@@ -36,15 +36,20 @@ describe('FileSystem', () => {
       assert.throws(() => pfs.sync.chmod(file, 0o600, options), TypeError);
     });
 
-    itUnix('updates directory and nested file modes recursively', async () => {
-      await pfs.chmod(tmpDir, 0o555, { recursive: true });
+    for (const { api, files, assertError } of fileSystemCases(pfs)) {
+      itUnix(`updates directory and nested file modes recursively (${api})`, async () => {
+        await files.chmod(tmpDir, 0o555, { recursive: true });
 
-      const dirMode = fs.statSync(tmpDir).mode & 0o777;
-      const fileMode = fs.statSync(path.join(tmpDir, 'tings.txt')).mode & 0o777;
+        assert.strictEqual(fs.statSync(tmpDir).mode & 0o777, 0o555);
+        assert.strictEqual(fs.statSync(path.join(tmpDir, 'tings.txt')).mode & 0o777, 0o555);
+      });
 
-      assert.strictEqual(dirMode, 0o555);
-      assert.strictEqual(fileMode, 0o555);
-    });
+      it(`reports ENOENT for a missing entry (${api})`, async () => {
+        const missing = path.join(tmpDir, 'missing');
+
+        await assertError(() => files.chmod(missing, 0o744), { code: 'ENOENT' });
+      });
+    }
 
     it('rejects an invalid mode during recursive traversal', async () => {
       await assert.rejects(
@@ -53,38 +58,12 @@ describe('FileSystem', () => {
       );
     });
 
-    it('rejects for a missing resource', async () => {
-      const missingPath = path.join(tmpDir, 'missing');
-
-      await assert.rejects(async () => {
-        await pfs.chmod(missingPath, 0o744);
-      });
-    });
-
-    itUnix('updates directory and nested file modes recursively synchronously', () => {
-      pfs.sync.chmod(tmpDir, 0o555, { recursive: true });
-
-      const dirMode = fs.statSync(tmpDir).mode & 0o777;
-      const fileMode = fs.statSync(path.join(tmpDir, 'tings.txt')).mode & 0o777;
-
-      assert.strictEqual(dirMode, 0o555);
-      assert.strictEqual(fileMode, 0o555);
-    });
-
     itUnix('updates file mode synchronously', () => {
       pfs.sync.chmod(path.join(tmpDir, 'tings.txt'), 0o444);
 
       const fileMode = fs.statSync(path.join(tmpDir, 'tings.txt')).mode & 0o777;
 
       assert.strictEqual(fileMode, 0o444);
-    });
-
-    it('throws for a missing resource synchronously', () => {
-      const missingPath = path.join(tmpDir, 'missing');
-
-      assert.throws(() => {
-        pfs.sync.chmod(missingPath, 0o744);
-      });
     });
 
     itUnix('changes only the named entry unless recursion is requested', async () => {

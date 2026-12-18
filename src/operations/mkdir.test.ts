@@ -3,18 +3,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createFs } from '../index';
-import { createTmpDir, createFixtureTree, removeFixtureTree } from '../test-utils';
+import { createFixtureTree, createTmpDir, fileSystemCases, removeFixtureTree } from '../test-utils';
 
+const pfs = createFs();
 const itUnix = process.platform === 'win32' ? it.skip : it;
 
 describe('FileSystem', () => {
   describe('#mkdir', () => {
     let tmpDir = '';
-    let pfs = createFs();
 
     beforeEach(() => {
       tmpDir = createTmpDir();
-      pfs = createFs();
 
       createFixtureTree({
         [path.join(tmpDir, 'tings.txt')]: {
@@ -28,39 +27,35 @@ describe('FileSystem', () => {
       removeFixtureTree(tmpDir);
     });
 
-    it('creates directories in the working directory', async () => {
-      const resourceName = 'fixture-path';
-      const target = path.join(tmpDir, resourceName);
+    for (const { api, files, assertError } of fileSystemCases(pfs)) {
+      it(`creates a directory and preserves its contents on a second call (${api})`, async () => {
+        const target = path.join(tmpDir, 'fixture-path');
+        const file = path.join(target, 'keep');
 
-      await pfs.mkdir(target);
-      const exist = fs.existsSync(target);
+        await files.mkdir(target);
 
-      assert(exist);
-    });
+        assert(fs.statSync(target).isDirectory());
+        fs.writeFileSync(file, 'original');
 
-    it('creates the current directory', async () => {
-      const resourceName = 'fixture-path';
-      const target = path.join(tmpDir, resourceName);
-      const nextPfs = createFs(target);
+        await files.mkdir(target);
 
-      await nextPfs.mkdir('.');
-      const exist = fs.existsSync(target);
+        assert.strictEqual(fs.readFileSync(file, 'utf8'), 'original');
+      });
 
-      assert(exist);
-    });
+      it(`creates the current directory (${api})`, async () => {
+        const target = path.join(tmpDir, 'fixture-path');
 
-    it('succeeds when the directory already exists', async () => {
-      const resourceName = 'fixture-path';
-      const target = path.join(tmpDir, resourceName);
+        await files.at(target).mkdir('.');
 
-      for (let i = 2; i; i--) {
-        await pfs.mkdir(target);
-      }
+        assert(fs.statSync(target).isDirectory());
+      });
 
-      const exist = fs.existsSync(target);
+      it(`reports ENOTDIR when a parent is a file (${api})`, async () => {
+        const target = path.join(tmpDir, 'tings.txt', 'child');
 
-      assert(exist);
-    });
+        await assertError(() => files.mkdir(target), { code: 'ENOTDIR' });
+      });
+    }
 
     it('rejects when the requested directory is an existing file', async () => {
       await assert.rejects(pfs.mkdir(path.join(tmpDir, 'tings.txt')), { code: 'EEXIST' });
@@ -94,50 +89,6 @@ describe('FileSystem', () => {
       assert.strictEqual(fs.statSync(tmpDir).mode, previousMode);
     });
 
-    it('rejects when creating a directory below a file', async () => {
-      const resourceName = 'fixture-path';
-
-      await assert.rejects(async () => {
-        await pfs.mkdir(path.join(tmpDir, 'tings.txt', resourceName));
-      });
-    });
-
-    it('creates directories in the working directory synchronously', () => {
-      const resourceName = 'fixture-path';
-      const target = path.join(tmpDir, resourceName);
-
-      pfs.sync.mkdir(target);
-
-      const exist = fs.existsSync(target);
-
-      assert(exist);
-    });
-
-    it('creates the current directory synchronously', () => {
-      const resourceName = 'fixture-path';
-      const target = path.join(tmpDir, resourceName);
-      const nextPfs = createFs(target);
-
-      nextPfs.sync.mkdir('.');
-
-      const exist = fs.existsSync(target);
-
-      assert(exist);
-    });
-
-    it('succeeds when the directory already exists synchronously', () => {
-      const resourceName = 'fixture-path';
-      const target = path.join(tmpDir, resourceName);
-
-      for (let i = 2; i; i--) {
-        pfs.sync.mkdir(target);
-      }
-
-      const exist = fs.existsSync(target);
-
-      assert(exist);
-    });
-
     itUnix('keeps existing directory modes synchronously', () => {
       const parent = path.join(tmpDir, 'parent');
       const child = path.join(parent, 'child');
@@ -147,14 +98,6 @@ describe('FileSystem', () => {
 
       assert.strictEqual(fs.statSync(parent).mode & 0o777, 0o777);
       assert.strictEqual(fs.statSync(child).mode & 0o777, 0o777);
-    });
-
-    it('throws when creating a directory below a file synchronously', () => {
-      const resourceName = 'fixture-path';
-
-      assert.throws(() => {
-        pfs.sync.mkdir(path.join(tmpDir, 'tings.txt', resourceName));
-      });
     });
   });
 });

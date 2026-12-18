@@ -3,7 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createFs } from '../index';
-import { FixtureTree, createTmpDir, createFixtureTree, removeFixtureTree } from '../test-utils';
+import {
+  FixtureTree,
+  createFixtureTree,
+  createTmpDir,
+  fileSystemCases,
+  removeFixtureTree
+} from '../test-utils';
 
 const pfs = createFs();
 
@@ -33,30 +39,18 @@ describe('FileSystem', () => {
       removeFixtureTree(tmpDir);
     });
 
-    it('removes all directory contents but preserves the directory', async () => {
-      await pfs.emptyDir(tmpDir);
+    for (const { api, files, assertError } of fileSystemCases(pfs)) {
+      it(`removes all contents and keeps the directory (${api})`, async () => {
+        await files.emptyDir(tmpDir);
 
-      assert(fs.existsSync(tmpDir));
-      assert.deepStrictEqual(fs.readdirSync(tmpDir), []);
-    });
-
-    it('rejects when resource is not a directory', async () => {
-      await assert.rejects(async () => {
-        await pfs.emptyDir(path.join(tmpDir, 'tings.txt'));
+        assert.deepStrictEqual(fs.readdirSync(tmpDir), []);
       });
-    });
 
-    it('removes all directory contents but preserves the directory synchronously', () => {
-      pfs.sync.emptyDir(tmpDir);
+      it(`reports ENOTDIR for a file (${api})`, async () => {
+        const file = path.join(tmpDir, 'tings.txt');
 
-      assert(fs.existsSync(tmpDir));
-      assert.deepStrictEqual(fs.readdirSync(tmpDir), []);
-    });
-
-    it('throws when resource is not a directory synchronously', () => {
-      assert.throws(() => {
-        pfs.sync.emptyDir(path.join(tmpDir, 'tings.txt'));
+        await assertError(() => files.emptyDir(file), { code: 'ENOTDIR' });
       });
-    });
+    }
   });
 });

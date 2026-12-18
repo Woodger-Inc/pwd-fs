@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createFs } from '../index';
-import { createTmpDir, removeFixtureTree } from '../test-utils';
+import { createTmpDir, fileSystemCases, removeFixtureTree } from '../test-utils';
 
 const pfs = createFs();
 
@@ -21,16 +21,28 @@ describe('FileSystem', () => {
       removeFixtureTree(tmpDir);
     });
 
-    it('writes content to a new file', async () => {
-      const payload = 'fixture payload';
-      const resourceName = 'fixture-path';
-      const filePath = path.join(tmpDir, `${resourceName}.txt`);
+    for (const { api, files, assertError } of fileSystemCases(pfs)) {
+      it(`writes content to a new file (${api})`, async () => {
+        const payload = 'fixture payload';
+        const file = path.join(tmpDir, 'fixture-path.txt');
 
-      await pfs.write(filePath, payload);
-      const content = fs.readFileSync(filePath, 'utf8');
+        await files.write(file, payload);
 
-      assert.strictEqual(content, payload);
-    });
+        assert.strictEqual(fs.readFileSync(file, 'utf8'), payload);
+      });
+
+      it(`reports EISDIR when the target is a directory (${api})`, async () => {
+        await assertError(() => files.write(tmpDir, 'fixture payload'), { code: 'EISDIR' });
+      });
+
+      it(`reports EBADF for a read-only file descriptor (${api})`, async () => {
+        const file = path.join(tmpDir, 'tings.txt');
+        fs.writeFileSync(file, 'fixture content');
+
+        await assertError(() => files.write(file, 'new', { flag: 'r' }), { code: 'EBADF' });
+        assert.strictEqual(fs.readFileSync(file, 'utf8'), 'fixture content');
+      });
+    }
 
     it('replaces content when the file already exists', async () => {
       const payload = 'fixture payload';
@@ -40,54 +52,6 @@ describe('FileSystem', () => {
       const content = fs.readFileSync(path.join(tmpDir, 'tings.txt'), 'utf8');
 
       assert.strictEqual(content, payload);
-    });
-
-    it('rejects when the target is a directory', async () => {
-      const payload = 'fixture payload';
-
-      await assert.rejects(async () => {
-        await pfs.write(tmpDir, payload);
-      });
-    });
-
-    it(`rejects an unsupported 'flag' option`, async () => {
-      const payload = 'fixture payload';
-      fs.writeFileSync(path.join(tmpDir, 'tings.txt'), 'fixture content');
-
-      await assert.rejects(async () => {
-        await pfs.write(path.join(tmpDir, 'tings.txt'), payload, {
-          flag: 'r'
-        });
-      });
-    });
-
-    it('writes content to a new file synchronously', () => {
-      const payload = 'fixture payload';
-      const resourceName = 'fixture-path';
-      const filePath = path.join(tmpDir, `${resourceName}.txt`);
-
-      pfs.sync.write(filePath, payload);
-
-      const content = fs.readFileSync(filePath, 'utf8');
-
-      assert.strictEqual(content, payload);
-    });
-
-    it('throws when the target is a directory synchronously', () => {
-      const payload = 'fixture payload';
-
-      assert.throws(() => {
-        pfs.sync.write(tmpDir, payload);
-      });
-    });
-
-    it(`throws for an unsupported 'flag' option synchronously`, () => {
-      const payload = 'fixture payload';
-      fs.writeFileSync(path.join(tmpDir, 'tings.txt'), 'fixture content');
-
-      assert.throws(() => {
-        pfs.sync.write(path.join(tmpDir, 'tings.txt'), payload, { flag: 'r' });
-      });
     });
 
     itUnix('applies mode to the created file synchronously', () => {

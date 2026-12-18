@@ -3,7 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createFs } from '../index';
-import { assertFileChild, createTmpDir, createFixtureTree, removeFixtureTree } from '../test-utils';
+import {
+  assertFileChild,
+  createFixtureTree,
+  createTmpDir,
+  fileSystemCases,
+  removeFixtureTree
+} from '../test-utils';
 import { checkRemoval } from './remove';
 
 const pfs = createFs();
@@ -20,26 +26,30 @@ describe('FileSystem', () => {
       removeFixtureTree(tmpDir);
     });
 
-    it('removes a directory with nested contents', async () => {
-      createFixtureTree({
-        [path.join(tmpDir, 'nested', 'entry.txt')]: {
-          type: 'file',
-          data: 'fixture content'
-        }
+    for (const { api, files, assertError } of fileSystemCases(pfs)) {
+      it(`removes a directory with nested contents (${api})`, async () => {
+        createFixtureTree({
+          [path.join(tmpDir, 'nested', 'entry.txt')]: { type: 'file', data: 'fixture content' }
+        });
+
+        await files.remove(tmpDir, { recursive: true });
+
+        assert.strictEqual(fs.existsSync(tmpDir), false);
       });
 
-      await pfs.remove(tmpDir, { recursive: true });
-      const exist = fs.existsSync(tmpDir);
+      it(`reports ENOENT for a missing entry without force (${api})`, async () => {
+        const missing = path.join(tmpDir, 'missing');
 
-      assert(exist === false);
-    });
+        await assertError(() => files.remove(missing), { code: 'ENOENT' });
+      });
+    }
 
     it('requires explicit recursion to delete a non-empty directory even with force', async () => {
       const files = pfs.at(tmpDir);
       files.sync.write('data/nested/file', 'keep', { parents: true });
 
-      await assert.rejects(files.remove('data'));
-      assert.throws(() => files.sync.remove('data', { force: true }));
+      await assert.rejects(files.remove('data'), { code: 'ENOTEMPTY' });
+      assert.throws(() => files.sync.remove('data', { force: true }), { code: 'ENOTEMPTY' });
       assert.strictEqual(files.sync.read('data/nested/file'), 'keep');
 
       await files.remove('data/nested', { recursive: true });
@@ -131,37 +141,6 @@ describe('FileSystem', () => {
       files.sync.emptyDir('.');
 
       assert.deepStrictEqual(files.sync.readdir(), []);
-    });
-
-    it('rejects for a missing resource', async () => {
-      const resourceName = 'fixture-path';
-
-      await assert.rejects(async () => {
-        await pfs.remove(path.join(tmpDir, resourceName));
-      });
-    });
-
-    it('removes a directory with nested contents synchronously', () => {
-      createFixtureTree({
-        [path.join(tmpDir, 'nested', 'entry.txt')]: {
-          type: 'file',
-          data: 'fixture content'
-        }
-      });
-
-      pfs.sync.remove(tmpDir, { recursive: true });
-
-      const exist = fs.existsSync(tmpDir);
-
-      assert(exist === false);
-    });
-
-    it('throws for a missing resource synchronously', () => {
-      const resourceName = 'fixture-path';
-
-      assert.throws(() => {
-        pfs.sync.remove(path.join(tmpDir, resourceName));
-      });
     });
 
     it('removes only the link for a symlink to a directory synchronously', () => {

@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createFs, type AccessMode } from '../index';
-import { createTmpDir, createFixtureTree, removeFixtureTree } from '../test-utils';
+import { createFixtureTree, createTmpDir, fileSystemCases, removeFixtureTree } from '../test-utils';
 
 const pfs = createFs();
 
@@ -32,45 +32,20 @@ describe('FileSystem', () => {
       assert(exist);
     });
 
-    it('returns true for an existing file', async () => {
-      const exist = await pfs.exists(path.join(tmpDir, 'tings.txt'));
+    for (const { api, files } of fileSystemCases(pfs)) {
+      it(`returns true for an existing file (${api})`, async () => {
+        assert.strictEqual(await files.exists(path.join(tmpDir, 'tings.txt')), true);
+      });
 
-      assert(exist);
-    });
+      it(`returns true for an existing directory (${api})`, async () => {
+        assert.strictEqual(await files.exists(path.join(tmpDir, 'digest')), true);
+      });
 
-    it('returns true for an existing directory', async () => {
-      const exist = await pfs.exists(path.join(tmpDir, 'digest'));
-
-      assert(exist);
-    });
-
-    it('returns false for a missing file', async () => {
-      const resourceName = 'fixture-path';
-      const exist = await pfs.exists(path.join(tmpDir, resourceName));
-
-      assert(exist === false);
-      assert.strictEqual(await pfs.at(tmpDir).exists('missing'), false);
-    });
-
-    it('returns true for an existing file synchronously', () => {
-      const exist = pfs.sync.exists(path.join(tmpDir, 'tings.txt'));
-
-      assert(exist);
-    });
-
-    it('returns true for an existing directory synchronously', () => {
-      const exist = pfs.sync.exists(path.join(tmpDir, 'digest'));
-
-      assert(exist);
-    });
-
-    it('returns false for a missing file synchronously', () => {
-      const resourceName = 'fixture-path';
-
-      const exist = pfs.sync.exists(path.join(tmpDir, resourceName));
-
-      assert(exist === false);
-    });
+      it(`returns false for missing absolute and relative paths (${api})`, async () => {
+        assert.strictEqual(await files.exists(path.join(tmpDir, 'missing')), false);
+        assert.strictEqual(await files.at(tmpDir).exists('missing'), false);
+      });
+    }
 
     it('propagates invalid path errors', async () => {
       const files = pfs.at(tmpDir);

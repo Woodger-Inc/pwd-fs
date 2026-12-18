@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createFs } from '../index';
-import { createTmpDir, createFixtureTree, removeFixtureTree } from '../test-utils';
+import { createFixtureTree, createTmpDir, fileSystemCases, removeFixtureTree } from '../test-utils';
 
 const pfs = createFs();
 
@@ -29,16 +29,12 @@ describe('FileSystem', () => {
       removeFixtureTree(tmpDir);
     });
 
-    it('reads the stored symlink target', async () => {
-      const target = await pfs.readlink(path.join(tmpDir, 'flexapp'));
+    for (const { api, files } of fileSystemCases(pfs)) {
+      it(`reads the stored symlink target (${api})`, async () => {
+        const target = await files.readlink(path.join(tmpDir, 'flexapp'));
 
-      assert(target === path.join(tmpDir, 'tings.txt'));
-    });
-
-    it('reads the stored symlink target synchronously', () => {
-      const target = pfs.sync.readlink(path.join(tmpDir, 'flexapp'));
-
-      assert(target === path.join(tmpDir, 'tings.txt'));
-    });
+        assert.strictEqual(target, path.join(tmpDir, 'tings.txt'));
+      });
+    }
   });
 });

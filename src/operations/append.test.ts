@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createFs } from '../index';
-import { createTmpDir, createFixtureTree, removeFixtureTree } from '../test-utils';
+import { createFixtureTree, createTmpDir, fileSystemCases, removeFixtureTree } from '../test-utils';
 
 const pfs = createFs();
 
@@ -26,25 +26,15 @@ describe('FileSystem', () => {
       removeFixtureTree(tmpDir);
     });
 
-    it('appends content to a file', async () => {
-      const payload = 'fixture payload';
+    for (const { api, files } of fileSystemCases(pfs)) {
+      it(`appends content to a file (${api})`, async () => {
+        const payload = 'fixture payload';
+        const filePath = path.join(tmpDir, 'tings.txt');
 
-      const filePath = path.join(tmpDir, 'tings.txt');
-      await pfs.write(filePath, payload, { flag: 'a' });
-      const content = fs.readFileSync(filePath, 'utf8');
+        await files.write(filePath, payload, { flag: 'a' });
 
-      assert.strictEqual(content, `hoodie${payload}`);
-    });
-
-    it('appends content to a file synchronously', () => {
-      const payload = 'fixture payload';
-
-      const filePath = path.join(tmpDir, 'tings.txt');
-      pfs.sync.write(filePath, payload, { flag: 'a' });
-
-      const content = fs.readFileSync(filePath, 'utf8');
-
-      assert.strictEqual(content, `hoodie${payload}`);
-    });
+        assert.strictEqual(fs.readFileSync(filePath, 'utf8'), `hoodie${payload}`);
+      });
+    }
   });
 });

@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createFs } from '../index';
-import { createTmpDir, createFixtureTree, removeFixtureTree } from '../test-utils';
+import { createFixtureTree, createTmpDir, fileSystemCases, removeFixtureTree } from '../test-utils';
 
 const pfs = createFs();
 
@@ -18,114 +18,41 @@ describe('FileSystem', () => {
       removeFixtureTree(tmpDir);
     });
 
-    it('returns directory entry names', async () => {
-      createFixtureTree({
-        [path.join(tmpDir, 'entry.txt')]: {
-          type: 'file',
-          data: 'fixture content'
-        }
+    for (const { api, files, assertError } of fileSystemCases(pfs)) {
+      it(`returns directory entry names (${api})`, async () => {
+        createFixtureTree({
+          [path.join(tmpDir, 'entry.txt')]: { type: 'file', data: 'fixture content' }
+        });
+
+        assert.deepStrictEqual(await files.readdir(tmpDir), ['entry.txt']);
       });
 
-      const entries = await pfs.readdir(tmpDir);
+      it(`returns buffer entry names when encoding is null (${api})`, async () => {
+        createFixtureTree({
+          [path.join(tmpDir, 'entry.txt')]: { type: 'file', data: 'fixture content' }
+        });
 
-      assert.deepStrictEqual(entries, ['entry.txt']);
-    });
+        const entries = await files.readdir(tmpDir, { encoding: null });
 
-    it('returns buffer entry names when encoding is null', async () => {
-      createFixtureTree({
-        [path.join(tmpDir, 'entry.txt')]: {
-          type: 'file',
-          data: 'fixture content'
-        }
+        assert.deepStrictEqual(entries, [Buffer.from('entry.txt')]);
       });
 
-      const entries = await pfs.readdir(tmpDir, {
-        encoding: null
+      it(`returns an empty listing for an empty directory (${api})`, async () => {
+        assert.deepStrictEqual(await files.readdir(tmpDir), []);
       });
 
-      assert.deepStrictEqual(entries, [Buffer.from('entry.txt')]);
-    });
+      it(`reports ENOTDIR for a regular file (${api})`, async () => {
+        const file = path.join(tmpDir, 'entry.txt');
+        createFixtureTree({ [file]: { type: 'file', data: 'fixture content' } });
 
-    it('returns an empty listing for an empty directory', async () => {
-      const entries = await pfs.readdir(tmpDir);
-
-      assert.deepStrictEqual(entries, []);
-    });
-
-    it('rejects when resource is not a directory', async () => {
-      const filePath = path.join(tmpDir, 'entry.txt');
-      createFixtureTree({
-        [filePath]: {
-          type: 'file',
-          data: 'fixture content'
-        }
+        await assertError(() => files.readdir(file), { code: 'ENOTDIR' });
       });
 
-      await assert.rejects(async () => {
-        await pfs.readdir(filePath);
+      it(`reports ENOENT for a missing directory (${api})`, async () => {
+        const missing = path.join(tmpDir, 'missing');
+
+        await assertError(() => files.readdir(missing), { code: 'ENOENT' });
       });
-    });
-
-    it('rejects for a missing resource', async () => {
-      const resourceName = 'fixture-path';
-
-      await assert.rejects(async () => {
-        await pfs.readdir(path.join(tmpDir, resourceName));
-      });
-    });
-
-    it('returns directory entry names synchronously', () => {
-      createFixtureTree({
-        [path.join(tmpDir, 'entry.txt')]: {
-          type: 'file',
-          data: 'fixture content'
-        }
-      });
-
-      const entries = pfs.sync.readdir(tmpDir);
-
-      assert.deepStrictEqual(entries, ['entry.txt']);
-    });
-
-    it('returns buffer entry names when encoding is null synchronously', () => {
-      createFixtureTree({
-        [path.join(tmpDir, 'entry.txt')]: {
-          type: 'file',
-          data: 'fixture content'
-        }
-      });
-
-      const entries = pfs.sync.readdir(tmpDir, { encoding: null });
-
-      assert.deepStrictEqual(entries, [Buffer.from('entry.txt')]);
-    });
-
-    it('returns an empty listing for an empty directory synchronously', () => {
-      const entries = pfs.sync.readdir(tmpDir);
-
-      assert.deepStrictEqual(entries, []);
-    });
-
-    it('throws when resource is not a directory synchronously', () => {
-      const filePath = path.join(tmpDir, 'entry.txt');
-      createFixtureTree({
-        [filePath]: {
-          type: 'file',
-          data: 'fixture content'
-        }
-      });
-
-      assert.throws(() => {
-        pfs.sync.readdir(filePath);
-      });
-    });
-
-    it('throws for a missing resource synchronously', () => {
-      const resourceName = 'fixture-path';
-
-      assert.throws(() => {
-        pfs.sync.readdir(path.join(tmpDir, resourceName));
-      });
-    });
+    }
   });
 });

@@ -3,7 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createFs } from '../index';
-import { assertFileChild, createTmpDir, createFixtureTree, removeFixtureTree } from '../test-utils';
+import {
+  assertFileChild,
+  createFixtureTree,
+  createTmpDir,
+  fileSystemCases,
+  removeFixtureTree
+} from '../test-utils';
 
 const pfs = createFs();
 
@@ -67,74 +73,41 @@ describe('FileSystem', () => {
   });
 
   describe('#stat', () => {
-    it('returns information for a file', async () => {
-      const stats = await pfs.stat(path.join(tmpDir, 'tings.txt'));
+    for (const { api, files, assertError } of fileSystemCases(pfs)) {
+      it(`returns information for a file (${api})`, async () => {
+        const stats = await files.stat(path.join(tmpDir, 'tings.txt'));
 
-      assert(stats.isFile());
-    });
-
-    it('returns information for a directory', async () => {
-      const stats = await pfs.stat(path.join(tmpDir, 'digest'));
-
-      assert(stats.isDirectory());
-    });
-
-    it('rejects for a missing resource', async () => {
-      const resourceName = 'fixture-path';
-
-      await assert.rejects(async () => {
-        await pfs.stat(path.join(tmpDir, resourceName));
+        assert(stats.isFile());
       });
-    });
 
-    it('returns information for a file synchronously', () => {
-      const stats = pfs.sync.stat(path.join(tmpDir, 'tings.txt'));
+      it(`returns information for a directory (${api})`, async () => {
+        const stats = await files.stat(path.join(tmpDir, 'digest'));
 
-      assert(stats.isFile());
-    });
-
-    it('returns information for a directory synchronously', () => {
-      const stats = pfs.sync.stat(path.join(tmpDir, 'digest'));
-
-      assert(stats.isDirectory());
-    });
-
-    it('throws for a missing resource synchronously', () => {
-      const resourceName = 'fixture-path';
-
-      assert.throws(() => {
-        pfs.sync.stat(path.join(tmpDir, resourceName));
+        assert(stats.isDirectory());
       });
-    });
+
+      it(`reports ENOENT for a missing entry (${api})`, async () => {
+        const missing = path.join(tmpDir, 'missing');
+
+        await assertError(() => files.stat(missing), { code: 'ENOENT' });
+      });
+    }
   });
 
   describe('#lstat', () => {
-    it('returns information for a symlink', async () => {
-      const stats = await pfs.lstat(path.join(tmpDir, 'flexapp'));
+    for (const { api, files, assertError } of fileSystemCases(pfs)) {
+      it(`identifies the link before and after its target is removed (${api})`, async () => {
+        const local = files.at(tmpDir);
+        const link = path.join(tmpDir, 'flexapp');
 
-      assert(stats.isSymbolicLink());
-    });
+        assert((await local.stat('flexapp')).isFile());
+        assert((await files.lstat(link)).isSymbolicLink());
 
-    it('returns information for a symlink synchronously', () => {
-      const stats = pfs.sync.lstat(path.join(tmpDir, 'flexapp'));
+        fs.unlinkSync(path.join(tmpDir, 'tings.txt'));
 
-      assert(stats.isSymbolicLink());
-    });
-
-    it('reports the target with stat and the link itself with lstat', async () => {
-      const files = pfs.at(tmpDir);
-      files.sync.write('target', 'hello');
-      await files.symlink('target', 'link');
-
-      assert((await files.stat('link')).isFile());
-      assert(files.sync.stat('link').isFile());
-      assert((await files.lstat('link')).isSymbolicLink());
-      assert(files.sync.lstat('link').isSymbolicLink());
-
-      await files.remove('target');
-
-      await assert.rejects(files.stat('link'), { code: 'ENOENT' });
-      assert((await files.lstat('link')).isSymbolicLink());
-    });
+        await assertError(() => local.stat('flexapp'), { code: 'ENOENT' });
+        assert((await local.lstat('flexapp')).isSymbolicLink());
+      });
+    }
   });
 });

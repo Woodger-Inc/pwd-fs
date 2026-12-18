@@ -7,6 +7,7 @@ import { strict as assert } from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { FileSystem } from './types';
 
 type FixtureNode =
   | { type: 'directory' }
@@ -23,6 +24,21 @@ export type FixtureTree = Record<string, FixtureNode>;
  */
 export function createTmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'pwd-fs-'));
+}
+
+/** Require the async call to return a promise even when an argument is invalid. */
+async function assertRejection(call: () => unknown, expected: { code: string }) {
+  const result = call();
+  assert(result instanceof Promise);
+  await assert.rejects(result, expected);
+}
+
+/** Pair each interface with its error assertion so a throw cannot pass as a rejection. */
+export function fileSystemCases(files: FileSystem) {
+  return [
+    { api: 'async', files, assertError: assertRejection },
+    { api: 'sync', files: files.sync, assertError: assert.throws }
+  ] as const;
 }
 
 /** Windows can report a missing path for a child of a regular file. */

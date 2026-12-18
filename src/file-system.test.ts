@@ -124,16 +124,4 @@ describe('FileSystem', () => {
       assert.deepStrictEqual(await src.readdir(), ['file']);
     });
   });
-
-  it('keeps text and binary reads distinct in both interfaces', async (t) => {
-    const files = createFs(createTmpDir());
-    t.after(() => removeFixtureTree(files.pwd));
-    const payload = Buffer.from([0, 255, 1]);
-    files.sync.write('binary', payload);
-
-    assert.strictEqual(await files.read('binary', 'hex'), '00ff01');
-    assert.strictEqual(files.sync.read('binary', { encoding: 'hex' }), '00ff01');
-    assert.deepStrictEqual(await files.readBuffer('binary'), payload);
-    assert.deepStrictEqual(files.sync.readBuffer('binary'), payload);
-  });
 });
