@@ -3,6 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/pwd-fs.svg?logo=npm&logoColor=white&color=CB3837)](https://www.npmjs.com/package/pwd-fs)
 [![Node.js version](https://img.shields.io/node/v/pwd-fs.svg?logo=nodedotjs&logoColor=white&color=339933)](https://www.npmjs.com/package/pwd-fs)
 [![TypeScript types](https://img.shields.io/npm/types/pwd-fs.svg?logo=typescript&logoColor=white&color=3178C6)](https://www.npmjs.com/package/pwd-fs)
+[![CI on develop](https://img.shields.io/github/actions/workflow/status/Woodger-Inc/pwd-fs/ci.yml.svg?branch=develop&label=CI&logo=githubactions&logoColor=white)](https://github.com/Woodger-Inc/pwd-fs/actions/workflows/ci.yml?query=branch%3Adevelop)
 
 `pwd-fs` gives each part of a Node.js application its own working directory.
 Pass a directory to a function, derive a child directory, and work with
