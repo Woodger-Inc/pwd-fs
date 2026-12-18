@@ -43,7 +43,7 @@ export function chownSync(src: string, uid: number | undefined, gid: number | un
     const list = fs.readdirSync(src);
 
     for (const loc of list) {
-      chownSync(path.join(src, loc), nextUid, nextGid);
+      chownSync(path.join(src, loc), uid, gid);
     }
   }
 

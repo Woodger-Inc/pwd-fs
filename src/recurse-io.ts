@@ -120,7 +120,7 @@ export function chown(src: string, uid: number | undefined, gid: number | undefi
         reduce = list.length;
 
         for (const loc of list) {
-          chown(path.join(src, loc), nextUid, nextGid, (err) => {
+          chown(path.join(src, loc), uid, gid, (err) => {
             if (err) {
               return callback(err);
             }

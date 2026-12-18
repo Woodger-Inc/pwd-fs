@@ -55,6 +55,28 @@ describe('chown', () => {
     });
   });
 
+  for (const sync of [false, true]) {
+    it(`preserves a child's own group when only uid is provided (sync ${String(sync)})`, async (t) => {
+      const { uid, gid } = fs.statSync(tmpDir);
+      const childGid = process.getgroups?.().find((group) => group !== gid);
+      if (childGid === undefined) {
+        return t.skip('Requires membership in a second group');
+      }
+
+      const file = path.join(tmpDir, 'tings.txt');
+      fs.chownSync(file, uid, childGid);
+
+      if (sync) {
+        pfs.chown(tmpDir, { sync: true, uid });
+      }
+      else {
+        await pfs.chown(tmpDir, { uid });
+      }
+
+      assert.strictEqual(fs.statSync(file).gid, childGid);
+    });
+  }
+
   it('rejects for a missing resource', async () => {
     const resourceName = 'fixture-path';
 
