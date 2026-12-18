@@ -19,7 +19,7 @@ npm install pwd-fs
 
 ## Quick Start
 
-Save this example as `src/cli.ts` in a TypeScript project that compiles to `dist/`.
+Save this example as `src/main.ts` in a TypeScript project that compiles to `dist/`.
 
 ```ts
 import { createFs } from 'pwd-fs';
@@ -43,7 +43,7 @@ build().catch(console.error);
 Build the project and run the example from the project root.
 
 ```console
-$ node dist/cli.js
+$ node dist/main.js
 Hello world
 ```
 
