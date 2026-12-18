@@ -122,3 +122,57 @@ describe('write permissions', () => {
     assert.strictEqual((await files.stat('private')).mode & 0o777, 0o600);
   });
 });
+
+describe('atomic writes', () => {
+  it('replaces the named entry without modifying another hard link', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+
+    await files.write('file', 'old', { atomic: true, mode: 0o600 });
+    fs.linkSync(files.resolve('file'), files.resolve('original'));
+    await files.write('file', 'new', { atomic: true });
+    assert.strictEqual(await files.read('file'), 'new');
+    assert.strictEqual(files.sync.read('original'), 'old');
+    files.sync.write('file', Buffer.from('sync'), { atomic: true });
+    assert.strictEqual(files.sync.read('file'), 'sync');
+    assert.strictEqual(files.sync.readdir().length, 2);
+  });
+
+  itUnix('keeps the original permission bits on replacement', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    files.sync.write('private', 'one', { mode: 0o600 });
+    await files.write('private', 'two', { mode: 0o666, atomic: true });
+    assert.strictEqual(files.sync.stat('private').mode & 0o777, 0o600);
+    files.sync.write('private', 'three', { atomic: true });
+    assert.strictEqual(files.sync.stat('private').mode & 0o777, 0o600);
+  });
+
+  it('cleans up its temporary file after write failure', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    files.sync.write('file', 'original');
+    const invalid = 123 as unknown as string;
+    await assert.rejects(files.write('file', invalid, { atomic: true }), TypeError);
+    assert.throws(() => files.sync.write('file', invalid, { atomic: true }), TypeError);
+    assert.deepStrictEqual(files.sync.readdir(), ['file']);
+    assert.strictEqual(files.sync.read('file'), 'original');
+  });
+
+  it('rejects append flags, symlinks and cancelled writes without changing the file', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    files.sync.write('original', 'hello');
+    files.sync.symlink('original', 'alias');
+    const code = 'ERR_FS_ATOMIC_TARGET';
+    await assert.rejects(files.write('alias', 'oops', { atomic: true }), { code });
+    assert.throws(() => files.sync.write('alias', 'oops', { atomic: true }), { code });
+    await assert.rejects(files.write('original', 'oops', { atomic: true, flag: 'a' }), TypeError);
+    assert.throws(() => files.sync.write('original', 'oops', { atomic: true, flag: 'wx' }), TypeError);
+    const signal = AbortSignal.abort();
+    await assert.rejects(files.write('original', 'oops', { atomic: true, signal }), { name: 'AbortError' });
+    assert(files.sync.lstat('alias').isSymbolicLink());
+    assert.strictEqual(await files.read('original'), 'hello');
+    assert.strictEqual(files.sync.readdir().length, 2);
+  });
+});

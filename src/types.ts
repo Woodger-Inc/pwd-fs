@@ -37,7 +37,15 @@ export interface ReadOptions {
   signal?: AbortSignal;
 }
 
+export interface JsonWriteOptions {
+  spaces?: number;
+  atomic?: boolean;
+  mode?: number;
+  signal?: AbortSignal;
+}
+
 export interface WriteOptions {
+  atomic?: boolean;
   mode?: number;
   encoding?: BufferEncoding;
   flag?: string;
@@ -77,6 +85,8 @@ export interface FileSystem extends FileSystemPaths {
   read(path: string, options?: BufferEncoding | ReadOptions): Promise<string>;
   readBuffer(path: string, options?: Omit<ReadOptions, 'encoding'>): Promise<Buffer>;
   write(path: string, data: string | Uint8Array, options?: WriteOptions): Promise<void>;
+  readJson(path: string): Promise<unknown>;
+  writeJson(path: string, value: unknown, options?: JsonWriteOptions): Promise<void>;
   readdir(path?: string, options?: { encoding?: BufferEncoding }): Promise<string[]>;
   readdir(path: string, options: { encoding: null }): Promise<Buffer[]>;
   mkdir(path?: string, options?: MkdirOptions): Promise<void>;
@@ -102,6 +112,8 @@ export interface FileSystemSync extends FileSystemPaths {
   read(path: string, options?: BufferEncoding | ReadOptions): string;
   readBuffer(path: string, options?: Omit<ReadOptions, 'encoding'>): Buffer;
   write(path: string, data: string | Uint8Array, options?: WriteOptions): void;
+  readJson(path: string): unknown;
+  writeJson(path: string, value: unknown, options?: JsonWriteOptions): void;
   readdir(path?: string, options?: { encoding?: BufferEncoding }): string[];
   readdir(path: string, options: { encoding: null }): Buffer[];
   mkdir(path?: string, options?: MkdirOptions): void;

@@ -4,12 +4,14 @@ import { createSync } from './file-system-sync';
 import { targetIn } from './internal/copy-paths';
 import { accessMode, isMissing } from './operations/access';
 import { copy } from './operations/copy';
+import { serialize } from './operations/json';
 import { mkdir } from './operations/mkdir';
 import { chmod, chown } from './operations/permissions';
 import { textOptions } from './operations/read';
 import { remove } from './operations/remove';
 import { symlink } from './operations/symlink';
 import { walk } from './operations/walk';
+import { write } from './operations/write';
 import type { FileSystem } from './types';
 
 /** Capture the working directory once. Creating a context never touches disk. */
@@ -54,7 +56,13 @@ export function createFs(directory = process.cwd()): FileSystem {
       return fs.readFile(resolve(file), { ...options, encoding: null });
     },
     async write(file, data, options) {
-      await fs.writeFile(resolve(file), data, options);
+      await write(resolve(file), data, options);
+    },
+    async readJson(file) {
+      return JSON.parse(await fs.readFile(resolve(file), 'utf8')) as unknown;
+    },
+    async writeJson(file, value, { spaces, ...options } = {}) {
+      await write(resolve(file), serialize(value, spaces), options);
     },
     readdir,
     async *walk(dir = '.', options) {

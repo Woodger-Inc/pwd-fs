@@ -3,12 +3,14 @@ import path from 'node:path';
 import { targetIn } from './internal/copy-paths';
 import { accessMode, isMissing } from './operations/access';
 import { copySync } from './operations/copy';
+import { serialize } from './operations/json';
 import { mkdirSync } from './operations/mkdir';
 import { chmodSync, chownSync } from './operations/permissions';
 import { textOptions } from './operations/read';
 import { removeSync } from './operations/remove';
 import { symlinkSync } from './operations/symlink';
 import { walkSync } from './operations/walk';
+import { writeSync } from './operations/write';
 import type { FileSystemSync } from './types';
 
 export function createSync(pwd: string): FileSystemSync {
@@ -46,9 +48,10 @@ export function createSync(pwd: string): FileSystemSync {
       options?.signal?.throwIfAborted();
       return fs.readFileSync(resolve(file), { ...options, encoding: null });
     },
-    write(file, data, options) {
-      options?.signal?.throwIfAborted();
-      fs.writeFileSync(resolve(file), data, options);
+    write: (file, data, options) => writeSync(resolve(file), data, options),
+    readJson: file => JSON.parse(fs.readFileSync(resolve(file), 'utf8')) as unknown,
+    writeJson(file, value, { spaces, ...options } = {}) {
+      writeSync(resolve(file), serialize(value, spaces), options);
     },
     readdir,
     walk: (dir = '.', options) => walkSync(resolve(dir), options),
