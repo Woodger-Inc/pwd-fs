@@ -6,40 +6,39 @@ import { createTmpDir, createFixtureTree, removeFixtureTree } from '../test-util
 
 const pfs = createFs();
 
-/**
- * Verifies symbolic link target resolution without dereferencing it.
- */
-describe('readlink', () => {
-  let tmpDir = '';
+describe('FileSystem', () => {
+  describe('#readlink', () => {
+    let tmpDir = '';
 
-  beforeEach(() => {
-    tmpDir = createTmpDir();
+    beforeEach(() => {
+      tmpDir = createTmpDir();
 
-    createFixtureTree({
-      [path.join(tmpDir, 'tings.txt')]: {
-        type: 'file',
-        data: 'fixture content'
-      },
-      [path.join(tmpDir, 'flexapp')]: {
-        type: 'symlink',
-        target: path.join(tmpDir, 'tings.txt')
-      }
+      createFixtureTree({
+        [path.join(tmpDir, 'tings.txt')]: {
+          type: 'file',
+          data: 'fixture content'
+        },
+        [path.join(tmpDir, 'flexapp')]: {
+          type: 'symlink',
+          target: path.join(tmpDir, 'tings.txt')
+        }
+      });
     });
-  });
 
-  afterEach(() => {
-    removeFixtureTree(tmpDir);
-  });
+    afterEach(() => {
+      removeFixtureTree(tmpDir);
+    });
 
-  it('reads the stored symlink target', async () => {
-    const target = await pfs.readlink(path.join(tmpDir, 'flexapp'));
+    it('reads the stored symlink target', async () => {
+      const target = await pfs.readlink(path.join(tmpDir, 'flexapp'));
 
-    assert(target === path.join(tmpDir, 'tings.txt'));
-  });
+      assert(target === path.join(tmpDir, 'tings.txt'));
+    });
 
-  it('reads the stored symlink target synchronously', () => {
-    const target = pfs.sync.readlink(path.join(tmpDir, 'flexapp'));
+    it('reads the stored symlink target synchronously', () => {
+      const target = pfs.sync.readlink(path.join(tmpDir, 'flexapp'));
 
-    assert(target === path.join(tmpDir, 'tings.txt'));
+      assert(target === path.join(tmpDir, 'tings.txt'));
+    });
   });
 });

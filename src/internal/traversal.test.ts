@@ -7,7 +7,7 @@ import { setImmediate } from 'node:timers/promises';
 import { createTmpDir, removeFixtureTree } from '../test-utils';
 import { traverse, traverseSync } from './traversal';
 
-describe('tree traversal', () => {
+describe('traverse', () => {
   it('continues past entries that disappear during forced removal', async (t) => {
     const root = createTmpDir();
     t.after(() => removeFixtureTree(root));

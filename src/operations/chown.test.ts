@@ -7,113 +7,112 @@ import { createTmpDir, createFixtureTree, removeFixtureTree } from '../test-util
 
 const pfs = createFs();
 
-/**
- * Validates ownership preservation while keeping path validation semantics.
- */
-describe('chown', () => {
-  let tmpDir = '';
+describe('FileSystem', () => {
+  describe('#chown', () => {
+    let tmpDir = '';
 
-  beforeEach(() => {
-    tmpDir = createTmpDir();
+    beforeEach(() => {
+      tmpDir = createTmpDir();
 
-    createFixtureTree({
-      [path.join(tmpDir, 'tings.txt')]: {
-        type: 'file',
-        data: 'fixture content'
-      },
-      [path.join(tmpDir, 'digest')]: { type: 'directory' }
+      createFixtureTree({
+        [path.join(tmpDir, 'tings.txt')]: {
+          type: 'file',
+          data: 'fixture content'
+        },
+        [path.join(tmpDir, 'digest')]: { type: 'directory' }
+      });
     });
-  });
 
-  afterEach(() => {
-    removeFixtureTree(tmpDir);
-  });
-
-  it('preserves file owner and group when options are omitted', async () => {
-    const filePath = path.join(tmpDir, 'tings.txt');
-    const before = fs.statSync(filePath);
-
-    await pfs.chown(filePath);
-
-    const after = fs.statSync(filePath);
-    assert.strictEqual(after.uid, before.uid);
-    assert.strictEqual(after.gid, before.gid);
-  });
-
-  it('preserves directory owner and group when options are omitted', async () => {
-    const dirPath = path.join(tmpDir, 'digest');
-    const before = fs.statSync(dirPath);
-
-    await pfs.chown(dirPath);
-
-    const after = fs.statSync(dirPath);
-    assert.strictEqual(after.uid, before.uid);
-    assert.strictEqual(after.gid, before.gid);
-  });
-
-  it('rejects an invalid uid on Unix', { skip: process.platform === 'win32' }, async () => {
-    await assert.rejects(pfs.chown(path.join(tmpDir, 'tings.txt'), { uid: 1.5 }), {
-      code: 'ERR_OUT_OF_RANGE'
+    afterEach(() => {
+      removeFixtureTree(tmpDir);
     });
-  });
 
-  for (const sync of [false, true]) {
-    it(`preserves a child's own group when only uid is provided (sync ${String(sync)})`, async (t) => {
-      const { uid, gid } = fs.statSync(tmpDir);
-      const childGid = process.getgroups?.().find((group) => group !== gid);
-      if (childGid === undefined) {
-        return t.skip('Requires membership in a second group');
-      }
+    it('preserves file owner and group when options are omitted', async () => {
+      const filePath = path.join(tmpDir, 'tings.txt');
+      const before = fs.statSync(filePath);
 
-      const file = path.join(tmpDir, 'tings.txt');
-      fs.chownSync(file, uid, childGid);
+      await pfs.chown(filePath);
 
-      if (sync) {
-        pfs.sync.chown(tmpDir, { uid, recursive: true });
-      }
-      else {
-        await pfs.chown(tmpDir, { uid, recursive: true });
-      }
-
-      assert.strictEqual(fs.statSync(file).gid, childGid);
+      const after = fs.statSync(filePath);
+      assert.strictEqual(after.uid, before.uid);
+      assert.strictEqual(after.gid, before.gid);
     });
-  }
 
-  it('rejects for a missing resource', async () => {
-    const resourceName = 'fixture-path';
+    it('preserves directory owner and group when options are omitted', async () => {
+      const dirPath = path.join(tmpDir, 'digest');
+      const before = fs.statSync(dirPath);
 
-    await assert.rejects(async () => {
-      await pfs.chown(path.join(tmpDir, resourceName));
+      await pfs.chown(dirPath);
+
+      const after = fs.statSync(dirPath);
+      assert.strictEqual(after.uid, before.uid);
+      assert.strictEqual(after.gid, before.gid);
     });
-  });
 
-  it('preserves file owner and group when uid and gid are omitted synchronously', () => {
-    const filePath = path.join(tmpDir, 'tings.txt');
-    const before = fs.statSync(filePath);
+    it('rejects an invalid uid on Unix', { skip: process.platform === 'win32' }, async () => {
+      await assert.rejects(pfs.chown(path.join(tmpDir, 'tings.txt'), { uid: 1.5 }), {
+        code: 'ERR_OUT_OF_RANGE'
+      });
+    });
 
-    pfs.sync.chown(filePath);
+    for (const sync of [false, true]) {
+      it(`preserves a child's own group when only uid is provided (sync ${String(sync)})`, async (t) => {
+        const { uid, gid } = fs.statSync(tmpDir);
+        const childGid = process.getgroups?.().find((group) => group !== gid);
+        if (childGid === undefined) {
+          return t.skip('Requires membership in a second group');
+        }
 
-    const after = fs.statSync(filePath);
-    assert.strictEqual(after.uid, before.uid);
-    assert.strictEqual(after.gid, before.gid);
-  });
+        const file = path.join(tmpDir, 'tings.txt');
+        fs.chownSync(file, uid, childGid);
 
-  it('preserves directory owner and group when uid and gid are omitted synchronously', () => {
-    const dirPath = path.join(tmpDir, 'digest');
-    const before = fs.statSync(dirPath);
+        if (sync) {
+          pfs.sync.chown(tmpDir, { uid, recursive: true });
+        }
+        else {
+          await pfs.chown(tmpDir, { uid, recursive: true });
+        }
 
-    pfs.sync.chown(dirPath);
+        assert.strictEqual(fs.statSync(file).gid, childGid);
+      });
+    }
 
-    const after = fs.statSync(dirPath);
-    assert.strictEqual(after.uid, before.uid);
-    assert.strictEqual(after.gid, before.gid);
-  });
+    it('rejects for a missing resource', async () => {
+      const resourceName = 'fixture-path';
 
-  it('throws for a missing resource synchronously', () => {
-    const resourceName = 'fixture-path';
+      await assert.rejects(async () => {
+        await pfs.chown(path.join(tmpDir, resourceName));
+      });
+    });
 
-    assert.throws(() => {
-      pfs.sync.chown(path.join(tmpDir, resourceName));
+    it('preserves file owner and group when uid and gid are omitted synchronously', () => {
+      const filePath = path.join(tmpDir, 'tings.txt');
+      const before = fs.statSync(filePath);
+
+      pfs.sync.chown(filePath);
+
+      const after = fs.statSync(filePath);
+      assert.strictEqual(after.uid, before.uid);
+      assert.strictEqual(after.gid, before.gid);
+    });
+
+    it('preserves directory owner and group when uid and gid are omitted synchronously', () => {
+      const dirPath = path.join(tmpDir, 'digest');
+      const before = fs.statSync(dirPath);
+
+      pfs.sync.chown(dirPath);
+
+      const after = fs.statSync(dirPath);
+      assert.strictEqual(after.uid, before.uid);
+      assert.strictEqual(after.gid, before.gid);
+    });
+
+    it('throws for a missing resource synchronously', () => {
+      const resourceName = 'fixture-path';
+
+      assert.throws(() => {
+        pfs.sync.chown(path.join(tmpDir, resourceName));
+      });
     });
   });
 });

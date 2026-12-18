@@ -7,45 +7,44 @@ import { createTmpDir, createFixtureTree, removeFixtureTree } from '../test-util
 
 const pfs = createFs();
 
-/**
- * Covers appending with write() in both async and sync modes.
- */
-describe('write with append flag', () => {
-  let tmpDir = '';
+describe('FileSystem', () => {
+  describe('#write', () => {
+    let tmpDir = '';
 
-  beforeEach(() => {
-    tmpDir = createTmpDir();
+    beforeEach(() => {
+      tmpDir = createTmpDir();
 
-    createFixtureTree({
-      [path.join(tmpDir, 'tings.txt')]: {
-        type: 'file',
-        data: 'hoodie'
-      }
+      createFixtureTree({
+        [path.join(tmpDir, 'tings.txt')]: {
+          type: 'file',
+          data: 'hoodie'
+        }
+      });
     });
-  });
 
-  afterEach(() => {
-    removeFixtureTree(tmpDir);
-  });
+    afterEach(() => {
+      removeFixtureTree(tmpDir);
+    });
 
-  it('appends content to a file', async () => {
-    const payload = 'fixture payload';
+    it('appends content to a file', async () => {
+      const payload = 'fixture payload';
 
-    const filePath = path.join(tmpDir, 'tings.txt');
-    await pfs.write(filePath, payload, { flag: 'a' });
-    const content = fs.readFileSync(filePath, 'utf8');
+      const filePath = path.join(tmpDir, 'tings.txt');
+      await pfs.write(filePath, payload, { flag: 'a' });
+      const content = fs.readFileSync(filePath, 'utf8');
 
-    assert.strictEqual(content, `hoodie${payload}`);
-  });
+      assert.strictEqual(content, `hoodie${payload}`);
+    });
 
-  it('appends content to a file synchronously', () => {
-    const payload = 'fixture payload';
+    it('appends content to a file synchronously', () => {
+      const payload = 'fixture payload';
 
-    const filePath = path.join(tmpDir, 'tings.txt');
-    pfs.sync.write(filePath, payload, { flag: 'a' });
+      const filePath = path.join(tmpDir, 'tings.txt');
+      pfs.sync.write(filePath, payload, { flag: 'a' });
 
-    const content = fs.readFileSync(filePath, 'utf8');
+      const content = fs.readFileSync(filePath, 'utf8');
 
-    assert.strictEqual(content, `hoodie${payload}`);
+      assert.strictEqual(content, `hoodie${payload}`);
+    });
   });
 });

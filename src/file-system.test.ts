@@ -6,9 +6,6 @@ import { describe, it } from 'node:test';
 import { createFs } from './index';
 import { createTmpDir, removeFixtureTree } from './test-utils';
 
-/**
- * Verifies path resolution semantics for the main API surface.
- */
 describe('createFs', () => {
   it('uses process.cwd() as the default pwd', () => {
     const { pwd } = createFs();
@@ -20,81 +17,96 @@ describe('createFs', () => {
     assert(pwd === __dirname);
   });
 
-  it('resolves relative paths against pwd', () => {
-    const tmpDir = createTmpDir();
-
-    try {
-      const pfs = createFs(tmpDir);
-      const resolved = pfs.resolve('./nested/file.txt');
-
-      assert(resolved === path.join(tmpDir, 'nested', 'file.txt'));
-    }
-    finally {
-      removeFixtureTree(tmpDir);
-    }
+  it('decodes the file URL once and normalizes the directory', () => {
+    const pwd = path.resolve('space # %20');
+    const files = createFs(pathToFileURL(pwd + path.sep));
+    assert.strictEqual(files.pwd, pwd);
+    assert.strictEqual(files.sync.at('src').pwd, path.join(pwd, 'src'));
   });
 
-  it('preserves absolute paths outside pwd', () => {
-    const tmpDir = createTmpDir();
-    const outsidePath = path.resolve(path.dirname(tmpDir), 'outside.txt');
-
-    try {
-      const pfs = createFs(tmpDir);
-      const resolved = pfs.resolve(outsidePath);
-
-      assert(resolved === outsidePath);
-    }
-    finally {
-      removeFixtureTree(tmpDir);
-    }
+  it('rejects a non-file URL', () => {
+    assert.throws(() => createFs(new URL('https://example.com/')), { code: 'ERR_INVALID_URL_SCHEME' });
   });
 });
 
-describe('directory contexts', () => {
-  it('preserves spelling and uses the filesystem case rules for lookups', async (t) => {
-    const files = createFs(createTmpDir());
-    t.after(() => removeFixtureTree(files.pwd));
-    files.sync.write('Src/ReadMe.txt', 'fixture', { parents: true });
-    const name = path.join('Src', 'ReadMe.txt');
-    const alias = path.join('Src', 'readme.txt');
-    const matches = fs.existsSync(path.join(files.pwd, alias));
-    assert.strictEqual(await files.exists(alias), matches);
-    assert.strictEqual(files.sync.exists(alias), matches);
-    assert.strictEqual(await files.readIfExists(alias), matches ? 'fixture' : undefined);
-    assert.deepStrictEqual(files.sync.glob('Src/*.txt'), [name]);
-    assert.deepStrictEqual(await Array.fromAsync(files.walk('Src'), entry => entry.path), [name]);
+describe('FileSystem', () => {
+  describe('#resolve', () => {
+    it('resolves relative paths against pwd', () => {
+      const tmpDir = createTmpDir();
+
+      try {
+        const pfs = createFs(tmpDir);
+        const resolved = pfs.resolve('./nested/file.txt');
+
+        assert(resolved === path.join(tmpDir, 'nested', 'file.txt'));
+      }
+      finally {
+        removeFixtureTree(tmpDir);
+      }
+    });
+
+    it('preserves absolute paths outside pwd', () => {
+      const tmpDir = createTmpDir();
+      const outsidePath = path.resolve(path.dirname(tmpDir), 'outside.txt');
+
+      try {
+        const pfs = createFs(tmpDir);
+        const resolved = pfs.resolve(outsidePath);
+
+        assert(resolved === outsidePath);
+      }
+      finally {
+        removeFixtureTree(tmpDir);
+      }
+    });
   });
 
-  it('derives independent paths without creating directories', async (t) => {
-    const root = createFs(createTmpDir());
-    t.after(() => removeFixtureTree(root.pwd));
+  describe('#at', () => {
+    it('preserves spelling and uses the filesystem case rules for lookups', async (t) => {
+      const files = createFs(createTmpDir());
+      t.after(() => removeFixtureTree(files.pwd));
+      files.sync.write('Src/ReadMe.txt', 'fixture', { parents: true });
+      const name = path.join('Src', 'ReadMe.txt');
+      const alias = path.join('Src', 'readme.txt');
+      const matches = fs.existsSync(path.join(files.pwd, alias));
+      assert.strictEqual(await files.exists(alias), matches);
+      assert.strictEqual(files.sync.exists(alias), matches);
+      assert.strictEqual(await files.readIfExists(alias), matches ? 'fixture' : undefined);
+      assert.deepStrictEqual(files.sync.glob('Src/*.txt'), [name]);
+      assert.deepStrictEqual(await Array.fromAsync(files.walk('Src'), entry => entry.path), [name]);
+    });
 
-    const output = root.at('build').at('dist');
-    assert.strictEqual(output.pwd, root.resolve('build/dist'));
-    assert.strictEqual(root.sync.at('build/dist').pwd, output.sync.pwd);
-    assert.strictEqual(await root.exists('build'), false);
-    assert(Object.isFrozen(output));
-    assert(Object.isFrozen(output.sync));
+    it('derives independent paths without creating directories', async (t) => {
+      const root = createFs(createTmpDir());
+      t.after(() => removeFixtureTree(root.pwd));
 
-    await output.mkdir();
-    assert.deepStrictEqual(output.sync.readdir(), []);
-    assert.deepStrictEqual(await root.readdir(), ['build']);
-  });
+      const output = root.at('build').at('dist');
+      assert.strictEqual(output.pwd, root.resolve('build/dist'));
+      assert.strictEqual(root.sync.at('build/dist').pwd, output.sync.pwd);
+      assert.strictEqual(await root.exists('build'), false);
+      assert(Object.isFrozen(output));
+      assert(Object.isFrozen(output.sync));
 
-  it('keeps relative source and destination paths bound to their own directories', async (t) => {
-    const root = createFs(createTmpDir());
-    t.after(() => removeFixtureTree(root.pwd));
-    const src = root.at('src');
-    const dest = root.at('dist');
-    src.sync.mkdir();
-    dest.sync.mkdir();
-    await src.write('file', 'hello');
-    await src.copyInto('file', dest);
-    assert.strictEqual(dest.sync.read('file'), 'hello');
-    dest.sync.rename('file', 'renamed');
-    src.sync.copyInto('file', dest.sync);
-    assert.deepStrictEqual((await dest.readdir()).sort((a, b) => a.localeCompare(b)), ['file', 'renamed']);
-    assert.deepStrictEqual(await src.readdir(), ['file']);
+      await output.mkdir();
+      assert.deepStrictEqual(output.sync.readdir(), []);
+      assert.deepStrictEqual(await root.readdir(), ['build']);
+    });
+
+    it('keeps relative source and destination paths bound to their own directories', async (t) => {
+      const root = createFs(createTmpDir());
+      t.after(() => removeFixtureTree(root.pwd));
+      const src = root.at('src');
+      const dest = root.at('dist');
+      src.sync.mkdir();
+      dest.sync.mkdir();
+      await src.write('file', 'hello');
+      await src.copyInto('file', dest);
+      assert.strictEqual(dest.sync.read('file'), 'hello');
+      dest.sync.rename('file', 'renamed');
+      src.sync.copyInto('file', dest.sync);
+      assert.deepStrictEqual((await dest.readdir()).sort((a, b) => a.localeCompare(b)), ['file', 'renamed']);
+      assert.deepStrictEqual(await src.readdir(), ['file']);
+    });
   });
 
   it('keeps text and binary reads distinct in both interfaces', async (t) => {
@@ -106,18 +118,5 @@ describe('directory contexts', () => {
     assert.strictEqual(files.sync.read('binary', { encoding: 'hex' }), '00ff01');
     assert.deepStrictEqual(await files.readBuffer('binary'), payload);
     assert.deepStrictEqual(files.sync.readBuffer('binary'), payload);
-  });
-});
-
-describe('file URL contexts', () => {
-  it('decodes the file URL once and normalizes the directory', () => {
-    const pwd = path.resolve('space # %20');
-    const files = createFs(pathToFileURL(pwd + path.sep));
-    assert.strictEqual(files.pwd, pwd);
-    assert.strictEqual(files.sync.at('src').pwd, path.join(pwd, 'src'));
-  });
-
-  it('rejects a non-file URL', () => {
-    assert.throws(() => createFs(new URL('https://example.com/')), { code: 'ERR_INVALID_URL_SCHEME' });
   });
 });

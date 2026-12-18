@@ -6,10 +6,7 @@ import { createTmpDir, createFixtureTree, removeFixtureTree } from '../test-util
 
 const pfs = createFs();
 
-/**
- * Verifies existence and access checks exposed by exists() and access().
- */
-describe('exists and access', () => {
+describe('FileSystem', () => {
   let tmpDir = '';
 
   beforeEach(() => {
@@ -28,72 +25,80 @@ describe('exists and access', () => {
     removeFixtureTree(tmpDir);
   });
 
-  it(`returns true for the current working directory`, async () => {
-    const exist = await pfs.exists('.');
+  describe('#exists', () => {
+    it('returns true for the current working directory', async () => {
+      const exist = await pfs.exists('.');
 
-    assert(exist);
+      assert(exist);
+    });
+
+    it('returns true for an existing file', async () => {
+      const exist = await pfs.exists(path.join(tmpDir, 'tings.txt'));
+
+      assert(exist);
+    });
+
+    it('returns true for an existing directory', async () => {
+      const exist = await pfs.exists(path.join(tmpDir, 'digest'));
+
+      assert(exist);
+    });
+
+    it('returns false for a missing file', async () => {
+      const resourceName = 'fixture-path';
+      const exist = await pfs.exists(path.join(tmpDir, resourceName));
+
+      assert(exist === false);
+      assert.strictEqual(await pfs.at(tmpDir).exists('missing'), false);
+    });
+
+    it('returns true for an existing file synchronously', () => {
+      const exist = pfs.sync.exists(path.join(tmpDir, 'tings.txt'));
+
+      assert(exist);
+    });
+
+    it('returns true for an existing directory synchronously', () => {
+      const exist = pfs.sync.exists(path.join(tmpDir, 'digest'));
+
+      assert(exist);
+    });
+
+    it('returns false for a missing file synchronously', () => {
+      const resourceName = 'fixture-path';
+
+      const exist = pfs.sync.exists(path.join(tmpDir, resourceName));
+
+      assert(exist === false);
+    });
+
+    it('propagates invalid path errors', async () => {
+      const files = pfs.at(tmpDir);
+      const code = 'ERR_INVALID_ARG_VALUE';
+
+      await assert.rejects(files.exists('bad\0path'), { code });
+      assert.throws(() => files.sync.exists('bad\0path'), { code });
+    });
   });
 
-  it(`returns true for an existing file`, async () => {
-    const exist = await pfs.exists(path.join(tmpDir, 'tings.txt'));
+  describe('#access', () => {
+    it('uses the requested access flag synchronously', () => {
+      assert.doesNotThrow(() => pfs.sync.access(path.join(tmpDir, 'tings.txt'), 'r'));
+    });
 
-    assert(exist);
-  });
+    it('rejects an unsupported access mode before checking the path', async () => {
+      const mode = 'invalid' as AccessMode;
 
-  it(`returns true for an existing directory`, async () => {
-    const exist = await pfs.exists(path.join(tmpDir, 'digest'));
+      await assert.rejects(pfs.access('.', mode), TypeError);
+      assert.throws(() => pfs.sync.access('.', mode), TypeError);
+    });
 
-    assert(exist);
-  });
+    it('reports the missing entry', async () => {
+      const files = pfs.at(tmpDir);
+      const code = 'ENOENT';
 
-  it(`returns false for a missing file`, async () => {
-    const resourceName = 'fixture-path';
-    const exist = await pfs.exists(path.join(tmpDir, resourceName));
-
-    assert(exist === false);
-  });
-
-  it('returns true for an existing file synchronously', () => {
-    const exist = pfs.sync.exists(path.join(tmpDir, 'tings.txt'));
-
-    assert(exist);
-  });
-
-  it('returns true for an existing directory synchronously', () => {
-    const exist = pfs.sync.exists(path.join(tmpDir, 'digest'));
-
-    assert(exist);
-  });
-
-  it('returns false for a missing file synchronously', () => {
-    const resourceName = 'fixture-path';
-
-    const exist = pfs.sync.exists(path.join(tmpDir, resourceName));
-
-    assert(exist === false);
-  });
-
-  it('uses the requested access flag synchronously', () => {
-    assert.doesNotThrow(() => pfs.sync.access(path.join(tmpDir, 'tings.txt'), 'r'));
-  });
-});
-
-describe('access failures', () => {
-  it('rejects an unsupported access mode before checking the path', async () => {
-    const mode = 'invalid' as AccessMode;
-
-    await assert.rejects(pfs.access('.', mode), TypeError);
-    assert.throws(() => pfs.sync.access('.', mode), TypeError);
-  });
-
-  it('only returns false for missing entries', async (t) => {
-    const files = createFs(createTmpDir());
-    t.after(() => removeFixtureTree(files.pwd));
-
-    assert.strictEqual(await files.exists('missing'), false);
-    await assert.rejects(files.access('missing', 'w'), { code: 'ENOENT', path: files.resolve('missing') });
-    assert.throws(() => files.sync.access('missing'), { code: 'ENOENT' });
-    await assert.rejects(files.exists('bad\0path'), { code: 'ERR_INVALID_ARG_VALUE' });
-    assert.throws(() => files.sync.exists('bad\0path'), { code: 'ERR_INVALID_ARG_VALUE' });
+      await assert.rejects(files.access('missing', 'w'), { code, path: files.resolve('missing') });
+      assert.throws(() => files.sync.access('missing'), { code });
+    });
   });
 });

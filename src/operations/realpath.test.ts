@@ -7,40 +7,39 @@ import { createTmpDir, createFixtureTree, removeFixtureTree } from '../test-util
 
 const pfs = createFs();
 
-/**
- * Verifies canonical path resolution through symbolic links.
- */
-describe('realpath', () => {
-  let tmpDir = '';
+describe('FileSystem', () => {
+  describe('#realpath', () => {
+    let tmpDir = '';
 
-  beforeEach(() => {
-    tmpDir = createTmpDir();
+    beforeEach(() => {
+      tmpDir = createTmpDir();
 
-    createFixtureTree({
-      [path.join(tmpDir, 'tings.txt')]: {
-        type: 'file',
-        data: 'fixture content'
-      },
-      [path.join(tmpDir, 'flexapp')]: {
-        type: 'symlink',
-        target: path.join(tmpDir, 'tings.txt')
-      }
+      createFixtureTree({
+        [path.join(tmpDir, 'tings.txt')]: {
+          type: 'file',
+          data: 'fixture content'
+        },
+        [path.join(tmpDir, 'flexapp')]: {
+          type: 'symlink',
+          target: path.join(tmpDir, 'tings.txt')
+        }
+      });
     });
-  });
 
-  afterEach(() => {
-    removeFixtureTree(tmpDir);
-  });
+    afterEach(() => {
+      removeFixtureTree(tmpDir);
+    });
 
-  it('resolves the canonical target path', async () => {
-    const target = await pfs.realpath(path.join(tmpDir, 'flexapp'));
+    it('resolves the canonical target path', async () => {
+      const target = await pfs.realpath(path.join(tmpDir, 'flexapp'));
 
-    assert.strictEqual(target, fs.realpathSync(path.join(tmpDir, 'tings.txt')));
-  });
+      assert.strictEqual(target, fs.realpathSync(path.join(tmpDir, 'tings.txt')));
+    });
 
-  it('resolves the canonical target path synchronously', () => {
-    const target = pfs.sync.realpath(path.join(tmpDir, 'flexapp'));
+    it('resolves the canonical target path synchronously', () => {
+      const target = pfs.sync.realpath(path.join(tmpDir, 'flexapp'));
 
-    assert.strictEqual(target, fs.realpathSync(path.join(tmpDir, 'tings.txt')));
+      assert.strictEqual(target, fs.realpathSync(path.join(tmpDir, 'tings.txt')));
+    });
   });
 });
