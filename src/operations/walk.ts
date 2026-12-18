@@ -1,8 +1,8 @@
 import fs, { type Stats } from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { checkPolicy, descend, type Entry } from '../internal/traversal';
-import type { EntryType, WalkEntry, WalkOptions } from '../types';
+import { checkPolicy, descend, entryType, type Entry } from '../internal/traversal';
+import type { WalkEntry, WalkOptions } from '../types';
 
 function settings({ signal, symlinks = 'preserve', maxDepth }: WalkOptions) {
   checkPolicy(symlinks);
@@ -10,13 +10,6 @@ function settings({ signal, symlinks = 'preserve', maxDepth }: WalkOptions) {
     throw new RangeError('maxDepth must be a non-negative integer');
   }
   return { symlinks, signal, maxDepth: maxDepth ?? Infinity };
-}
-
-function entryType(stats: Stats): EntryType {
-  if (stats.isFile()) return 'file';
-  if (stats.isDirectory()) return 'directory';
-  if (stats.isSymbolicLink()) return 'symlink';
-  return 'other';
 }
 
 function describe(pwd: string, { path: file, depth, stats }: Entry): WalkEntry {

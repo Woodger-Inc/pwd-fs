@@ -120,6 +120,18 @@ export interface WriteOptions {
   signal?: AbortSignal;
 }
 
+/** Select paths from glob matches in the current context. */
+export interface GlobOptions {
+  /** Return only entries of this type. Omit to include all matching entries. */
+  type?: EntryType;
+
+  /** Glob patterns relative to pwd. Use forward slashes for pattern separators. */
+  exclude?: readonly string[];
+
+  /** Request cancellation between matches. Synchronous searches check before starting. */
+  signal?: AbortSignal;
+}
+
 /** Controls the depth and link handling of a lazy directory walk. */
 export interface WalkOptions {
   /** Return false to skip an entry and its descendants. Runs synchronously. */
@@ -187,6 +199,9 @@ export interface FileSystem extends FileSystemPaths {
 
   /** Visit descendants depth first, excluding the starting directory. Defaults to `pwd`. */
   walk(path?: string, options?: WalkOptions): AsyncIterableIterator<WalkEntry>;
+
+  /** Yield matching paths relative to pwd using Node.js glob patterns. */
+  glob(pattern: string | readonly string[], options?: GlobOptions): AsyncIterableIterator<string>;
 
   /** Follow links and return false only for ENOENT. Other errors propagate. */
   exists(path: string): Promise<boolean>;
@@ -283,6 +298,9 @@ export interface FileSystemSync extends FileSystemPaths {
 
   /** Visit descendants depth first, excluding the starting directory. Defaults to `pwd`. */
   walk(path?: string, options?: WalkOptions): IterableIterator<WalkEntry>;
+
+  /** Collect matching paths relative to pwd using Node.js glob patterns. */
+  glob(pattern: string | readonly string[], options?: GlobOptions): string[];
 
   /** Follow links and return false only for ENOENT. Other errors propagate. */
   exists(path: string): boolean;

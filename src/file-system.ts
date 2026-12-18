@@ -6,6 +6,7 @@ import { targetIn } from './internal/copy-paths';
 import { ignoreMissing, isMissing } from './internal/paths';
 import { accessMode } from './operations/access';
 import { copy } from './operations/copy';
+import { glob } from './operations/glob';
 import { jsonReader, serialize } from './operations/json';
 import { mkdir } from './operations/mkdir';
 import { chmod, chown } from './operations/permissions';
@@ -98,6 +99,7 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     async *walk(dir = '.', options) {
       yield* walk(pwd, resolve(dir), options);
     },
+    glob: (pattern, options) => glob(pwd, pattern, options),
     async mkdir(dir = '.', options) {
       await mkdir(resolve(dir), options);
     },

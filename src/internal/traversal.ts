@@ -1,7 +1,7 @@
-import fs, { type Stats } from 'node:fs';
+import fs, { type Dirent, type Stats } from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import type { SymlinkPolicy, TraversalOptions } from '../types';
+import type { EntryType, SymlinkPolicy, TraversalOptions } from '../types';
 import { normalizeError } from './normalize-error';
 import { ignoreMissing } from './paths';
 
@@ -22,6 +22,13 @@ interface Visitor<T> {
   includeChild?: (file: string) => boolean;
   enter?: (entry: Entry) => T;
   leave?: (entry: Entry) => T;
+}
+
+export function entryType(entry: Stats | Dirent): EntryType {
+  if (entry.isFile()) return 'file';
+  if (entry.isDirectory()) return 'directory';
+  if (entry.isSymbolicLink()) return 'symlink';
+  return 'other';
 }
 
 export function checkPolicy(policy: SymlinkPolicy) {

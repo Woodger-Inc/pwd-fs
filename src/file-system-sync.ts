@@ -4,6 +4,7 @@ import { targetIn } from './internal/copy-paths';
 import { ifPresentSync, isMissing } from './internal/paths';
 import { accessMode } from './operations/access';
 import { copySync } from './operations/copy';
+import { globSync } from './operations/glob';
 import { jsonReaderSync, serialize } from './operations/json';
 import { mkdirSync } from './operations/mkdir';
 import { chmodSync, chownSync } from './operations/permissions';
@@ -75,6 +76,7 @@ export function createSync(pwd: string): FileSystemSync {
     },
     readdir,
     walk: (dir = '.', options) => walkSync(pwd, resolve(dir), options),
+    glob: (pattern, options) => globSync(pwd, pattern, options),
     mkdir: (dir = '.', options) => mkdirSync(resolve(dir), options),
     copyInto(source, directory, options) {
       const src = resolve(source);
