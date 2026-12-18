@@ -27,7 +27,7 @@ dates correspond to the commits referenced by those tags.
 
 ### Changed
 
-- Raised the minimum Node.js version to 20.
+- Raised the minimum Node.js version to 24.8.0.
 - Changed `stat` to follow symbolic links. Copy preserves links by default.
   Overlapping copy paths now raise `ERR_FS_PATH_OVERLAP`.
 - Made recursive ownership and permission changes opt-in. They skip links
@@ -39,7 +39,7 @@ dates correspond to the commits referenced by those tags.
   `mode` subject to the process umask.
 - Updated TypeScript to 7.1.2, Oxlint to 1.98.0, `oxlint-tsgolint` to 7.1.2000,
   and `fwa` to 2.2.1.
-- Targeted Node.js 20 and ES2023 in the TypeScript build and enabled checks
+- Targeted ES2025 with NodeNext modules and `@types/node` 24.19.5 in the TypeScript build and enabled checks
   for isolated compilation, switch fallthrough, and unused locals and parameters.
 - Updated repository links after the move to `Woodger-Inc/pwd-fs` and removed
   the explicit `bugs` and `homepage` fields from the npm manifest.

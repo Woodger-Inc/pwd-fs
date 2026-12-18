@@ -1,6 +1,6 @@
 # Migrating from 3.x to 4.0
 
-Version 4.0 requires Node.js 20 or later. Import `createFs` from `pwd-fs`
+Version 4.0 requires Node.js 24.8.0 or later. Import `createFs` from `pwd-fs`
 and use `const fs = createFs()` for the current working directory or
 `const fs = createFs(path)` for a specific directory.
 

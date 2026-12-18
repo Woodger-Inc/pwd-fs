@@ -10,7 +10,7 @@ relative paths without changing the working directory of the process.
 
 ## Getting Started
 
-The 4.x API requires Node.js 20 or later. For upgrades, see the
+The 4.x API requires Node.js 24.8.0 or later. For upgrades, see the
 [3.x to 4.0 migration guide](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/migration-3-to-4.md).
 
 ```bash
@@ -156,7 +156,7 @@ containing the Base64 representation of the file.
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `encoding` | `BufferEncoding` | `'utf8'` | How to turn the bytes into a string. See [Node.js encodings](https://nodejs.org/api/buffer.html#buffers-and-character-encodings). |
-| `flag` | `string` | `'r'` | How to open the file. See [Node.js file flags](https://nodejs.org/docs/latest-v20.x/api/fs.html#file-system-flags). |
+| `flag` | `string` | `'r'` | How to open the file. See [Node.js file flags](https://nodejs.org/docs/latest-v24.x/api/fs.html#file-system-flags). |
 | `signal` | `AbortSignal` | Omitted | Requests cancellation of the read. |
 
 #### `readIfExists`
@@ -559,7 +559,7 @@ value. A failed check raises a filesystem error such as `EACCES` or
 | `'w'` | The process can write to the target. |
 | `'x'` | The process can execute a file or search a directory. On Windows this checks existence. |
 
-See the [Node.js access constants](https://nodejs.org/docs/latest-v20.x/api/fs.html#file-access-constants).
+See the [Node.js access constants](https://nodejs.org/docs/latest-v24.x/api/fs.html#file-access-constants).
 For example, `await fs.access('report.txt', 'r')` checks readability.
 Permissions can change after a successful check. If your next step is to
 read or write a file, handle failures of the operation itself.

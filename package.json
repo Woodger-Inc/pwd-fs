@@ -28,7 +28,7 @@
   },
   "type": "commonjs",
   "engines": {
-    "node": ">=20"
+    "node": ">=24.8.0"
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -42,7 +42,7 @@
     "lint": "oxlint src"
   },
   "devDependencies": {
-    "@types/node": "20.19.43",
+    "@types/node": "24.19.5",
     "fwa": "^2.2.1",
     "oxlint": "1.98.0",
     "oxlint-tsgolint": "^7.1.2000",

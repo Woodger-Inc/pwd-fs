@@ -1,8 +1,6 @@
-import { types } from 'node:util';
-
 export function normalizeError(reason: unknown): Error {
   try {
-    return reason instanceof Error || types.isNativeError(reason) ? reason : new Error(String(reason));
+    return reason instanceof Error || Error.isError(reason) ? reason : new Error(String(reason));
   }
   catch {
     // A user-supplied filter can throw a value that cannot be stringified.
