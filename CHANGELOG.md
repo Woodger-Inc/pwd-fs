@@ -53,7 +53,7 @@ dates correspond to the commits referenced by those tags.
 
 - Removed the default export, `PoweredFileSystem`, the `pfs` singleton,
   `{ sync: true }`, `test`, `copy` and the deprecated `append` method.
-  See [Migrating from 3.x](./readme.md#migrating-from-3x).
+  See [Migrating from 3.x to 4.0](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/migration-3-to-4.md).
 - Removed contributor policies from the repository.
 - Excluded `docs/` from the npm package. The examples are available on GitHub
   under `docs/examples/`.

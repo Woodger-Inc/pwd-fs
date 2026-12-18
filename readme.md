@@ -10,8 +10,8 @@ relative paths without changing the working directory of the process.
 
 ## Getting Started
 
-The 4.x API requires Node.js 20 or later. If you use 3.x, start with
-[Migrating from 3.x](#migrating-from-3x).
+The 4.x API requires Node.js 20 or later. For upgrades, see the
+[3.x to 4.0 migration guide](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/migration-3-to-4.md).
 
 ```bash
 npm install pwd-fs
@@ -738,23 +738,6 @@ async function readOptionalConfig(): Promise<unknown> {
 
 readOptionalConfig().then(console.log).catch(console.error);
 ```
-
-## Migrating from 3.x
-
-| 3.x | 4.x |
-| --- | --- |
-| `new PoweredFileSystem(path)` or the default class export | `createFs(path)` |
-| Imported `pfs` singleton | Create a context with `createFs()` |
-| `pfs.read(path, { sync: true })` | `fs.sync.read(path)` |
-| `pfs.read(path, { encoding: null })` | `fs.readBuffer(path)` |
-| `pfs.test(path)` | `fs.exists(path)`, with errors other than `ENOENT` preserved |
-| `pfs.test(path, { flag: 'r' })` | `fs.access(path, 'r')`, which rejects on failure |
-| `pfs.stat(path)` | `fs.lstat(path)` for the original link behavior |
-| `pfs.copy(src, dir)` | `fs.copyInto(src, dir, { symlinks: 'follow' })` for the original link behavior |
-| `pfs.append(path, data)` | `fs.write(path, data, { flag: 'a' })` |
-| `write` with `umask` | Use `mode` on creation or `chmod` to explicitly change permissions |
-| Recursive `chmod` or `chown` | Set `recursive: true` and choose the link policy explicitly |
-| `PoweredFileSystem.bitmask(mode)` | Named export `bitmask(mode)` |
 
 ## License
 
