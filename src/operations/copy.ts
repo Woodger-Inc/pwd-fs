@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { checkOverlap, checkParents } from '../internal/copy-paths';
+import { exclusions } from '../internal/exclude';
 import { normalizeError } from '../internal/normalize-error';
 import { ignoreMissing, realpathWithMissing, realpathWithMissingSync } from '../internal/paths';
 import { traverse, traverseSync, type Entry } from '../internal/traversal';
@@ -23,15 +24,19 @@ function destination(root: string, target: string, entry: Entry) {
   return path.join(target, path.relative(root, entry.path));
 }
 
-function needsPreflight({ overwrite, parents, symlinks, filter }: CopyToOptions) {
-  return Boolean((overwrite && filter) || ((overwrite || parents) && symlinks === 'follow'));
+function needsPreflight({ overwrite, parents, symlinks, filter, exclude }: CopyToOptions) {
+  return Boolean((overwrite && (filter || exclude?.length)) || ((overwrite || parents) && symlinks === 'follow'));
 }
 
 // Preflight must skip the same branches as the actual copy, including
 // dangling links. A user filter can have side effects, so call it only once.
-function childFilter(src: string, dest: string, options: CopyToOptions) {
+function copyFilter(src: string, dest: string, options: CopyToOptions) {
+  options.signal?.throwIfAborted();
+  const excluded = exclusions(src, options.exclude);
+  if (excluded(src)) return undefined;
   const decisions = needsPreflight(options) && options.filter ? new Map<string, boolean>() : undefined;
   return (file: string) => {
+    if (excluded(file)) return false;
     if (!options.filter) return true;
     const known = decisions?.get(file);
     if (known !== undefined) return known;
@@ -63,7 +68,8 @@ export async function copy(pwd: string, src: string, dest: string, options: Copy
   const { umask = 0o000, parents, overwrite = false, symlinks = 'preserve', signal } = options;
   const mode = 0o777 & ~umask;
   let target = dest;
-  const includeChild = childFilter(src, dest, options);
+  const includeChild = copyFilter(src, dest, options);
+  if (!includeChild) return;
 
   await traverse(src, { ...options, recursive: true }, {
     includeChild,
@@ -123,7 +129,8 @@ export function copySync(pwd: string, src: string, dest: string, options: CopyTo
   const { umask = 0o000, parents, overwrite = false, symlinks = 'preserve', signal } = options;
   const mode = 0o777 & ~umask;
   let target = dest;
-  const includeChild = childFilter(src, dest, options);
+  const includeChild = copyFilter(src, dest, options);
+  if (!includeChild) return;
 
   traverseSync(src, { ...options, recursive: true }, {
     includeChild,

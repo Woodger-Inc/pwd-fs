@@ -545,3 +545,72 @@ describe('copy replacement', () => {
     assert.strictEqual(files.sync.read('old'), 'new');
   });
 });
+
+describe('copy exclusions', () => {
+  it('skips subtrees and links before preflight and calls the filter once for included paths', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    files.sync.write('src/lib/main.ts', 'keep', { parents: true });
+    files.sync.write('src/lib/main.test.ts', 'skip');
+    files.sync.write('src/lib/temp.txt', 'filter');
+    files.sync.write('src/drafts/a.md', 'skip', { parents: true });
+    files.sync.write('src/lib/node_modules/package/file', 'skip', { parents: true });
+    files.sync.symlink('src', 'src/loop');
+    files.sync.mkdir('out');
+    const exclude = ['drafts', '**/*.test.ts', '**/node_modules', 'loop'] as const;
+
+    for (const context of [files, files.sync]) {
+      for (const method of ['copyTo', 'copyInto'] as const) {
+        const visited: string[] = [];
+        const output = method === 'copyTo' ? 'out/named' : 'out/src';
+        files.sync.write(output + '/previous', 'old', { parents: true });
+        await context[method]('src', method === 'copyTo' ? output : 'out', {
+          exclude,
+          overwrite: true,
+          symlinks: 'follow',
+          filter(source) {
+            visited.push(path.basename(source));
+            return !source.endsWith('.txt');
+          }
+        });
+        assert.deepStrictEqual(visited.sort((a, b) => a.localeCompare(b)), ['lib', 'main.ts', 'src', 'temp.txt']);
+        assert.deepStrictEqual(files.sync.readdir(output), ['lib']);
+        assert.deepStrictEqual(files.sync.readdir(output + '/lib'), ['main.ts']);
+        assert.strictEqual(files.sync.read(output + '/lib/main.ts'), 'keep');
+      }
+    }
+  });
+
+  it('matches the source basename before replacing the destination or creating parents', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    files.sync.write('src/a.test.ts', 'ignored', { parents: true });
+    files.sync.write('out/a.test.ts', 'keep', { parents: true });
+    const options = {
+      exclude: ['**/*.test.ts', 'src'],
+      overwrite: true,
+      parents: true,
+      filter: () => assert.fail('An excluded source reached the filter')
+    };
+    for (const context of [files, files.sync]) {
+      await context.copyInto('src/a.test.ts', 'out', options);
+      await context.copyTo('src', 'out', options);
+      await context.copyTo('src/a.test.ts', 'new/file', options);
+      assert.strictEqual(files.sync.read('out/a.test.ts'), 'keep');
+      assert.strictEqual(files.sync.exists('new'), false);
+    }
+  });
+
+  it('rejects invalid exclusions before overwriting anything', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    files.sync.write('source', 'new');
+    files.sync.write('dest', 'keep');
+    for (const value of ['*.ts', [42]]) {
+      const options = { overwrite: true, exclude: value as unknown as string[] };
+      await assert.rejects(files.copyTo('source', 'dest', options), TypeError);
+      assert.throws(() => files.sync.copyTo('source', 'dest', options), TypeError);
+      assert.strictEqual(files.sync.read('dest'), 'keep');
+    }
+  });
+});

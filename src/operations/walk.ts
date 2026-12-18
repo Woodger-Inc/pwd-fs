@@ -1,6 +1,7 @@
 import fs, { type Stats } from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { exclusions } from '../internal/exclude';
 import { checkPolicy, descend, entryType, type Entry } from '../internal/traversal';
 import type { WalkEntry, WalkOptions } from '../types';
 
@@ -38,9 +39,11 @@ function ancestorsOfChildren(entry: Entry, parents: readonly Stats[]) {
 
 export async function* walk(pwd: string, root: string, options: WalkOptions = {}): AsyncGenerator<WalkEntry> {
   const { signal, maxDepth, symlinks } = settings(options);
+  const excluded = exclusions(root, options.exclude);
 
   async function* visit(file: string, parents: readonly Stats[]): AsyncGenerator<WalkEntry> {
     signal?.throwIfAborted();
+    if (parents.length && excluded(file)) return;
     const stats = symlinks === 'follow' ? await fsp.stat(file) : await fsp.lstat(file);
     signal?.throwIfAborted();
     if (symlinks === 'skip' && stats.isSymbolicLink()) return;
@@ -63,9 +66,11 @@ export async function* walk(pwd: string, root: string, options: WalkOptions = {}
 
 export function* walkSync(pwd: string, root: string, options: WalkOptions = {}): Generator<WalkEntry> {
   const { signal, maxDepth, symlinks } = settings(options);
+  const excluded = exclusions(root, options.exclude);
 
   function* visit(file: string, parents: readonly Stats[]): Generator<WalkEntry> {
     signal?.throwIfAborted();
+    if (parents.length && excluded(file)) return;
     const stats = symlinks === 'follow' ? fs.statSync(file) : fs.lstatSync(file);
     if (symlinks === 'skip' && stats.isSymbolicLink()) return;
     const entry = { path: file, depth: parents.length, stats };

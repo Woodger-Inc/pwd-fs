@@ -1,6 +1,7 @@
 import fs, { type Dirent, type GlobOptionsWithFileTypes } from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { exclusionPatterns } from '../internal/exclude';
 import { entryType } from '../internal/traversal';
 import type { GlobOptions } from '../types';
 
@@ -9,7 +10,7 @@ function settings(pwd: string, { type, exclude, signal }: GlobOptions): GlobOpti
   if (type !== undefined && !['file', 'directory', 'symlink', 'other'].includes(type)) {
     throw new TypeError('Unknown glob entry type');
   }
-  return { cwd: pwd, withFileTypes: true, exclude };
+  return { cwd: pwd, withFileTypes: true, exclude: exclusionPatterns(exclude) };
 }
 
 function relativePath(pwd: string, entry: Dirent) {

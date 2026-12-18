@@ -44,6 +44,9 @@ export interface ChownOptions extends PermissionOptions {
 
 /** Options shared by copyInto and copyTo for files, links and directory trees. */
 export interface CopyOptions extends TraversalOptions {
+  /** Skip matches before filtering or following links. Match descendants relative to the source and the source by basename. */
+  exclude?: readonly string[];
+
   /** Remove an existing destination before copying. Defaults to false. Directories are never merged. */
   overwrite?: boolean;
 
@@ -134,6 +137,9 @@ export interface GlobOptions {
 
 /** Controls the depth and link handling of a lazy directory walk. */
 export interface WalkOptions {
+  /** Glob patterns relative to the starting directory. Exclude matches and their descendants before filtering. */
+  exclude?: readonly string[];
+
   /** Return false to skip an entry and its descendants. Runs synchronously. */
   filter?: (entry: WalkEntry) => boolean;
 

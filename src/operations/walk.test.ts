@@ -110,3 +110,31 @@ describe('walk filter', () => {
     assert.throws(() => [...files.sync.walk('.', { filter })], reason => reason === error);
   });
 });
+
+describe('walk exclusions', () => {
+  it('prunes matches relative to the starting directory before following links and filtering', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    files.sync.write('src/lib/main.ts', 'keep', { parents: true });
+    files.sync.write('src/lib/main.test.ts', 'skip');
+    files.sync.write('src/drafts/page.md', 'skip', { parents: true });
+    files.sync.write('src/lib/.git/HEAD', 'skip', { parents: true });
+    files.sync.symlink('src', 'src/loop');
+    const exclude = ['drafts', '**/.git', '**/*.test.ts', 'loop'] as const;
+
+    for (const context of [files, files.sync]) {
+      const inspected: string[] = [];
+      const entries = context.walk('src', {
+        exclude,
+        symlinks: 'follow',
+        filter(entry) {
+          inspected.push(entry.name);
+          return entry.type !== 'file';
+        }
+      });
+      const result = await Array.fromAsync(entries);
+      assert.deepStrictEqual(inspected, ['lib', 'main.ts']);
+      assert.deepStrictEqual(result.map(entry => entry.path), [path.join('src', 'lib')]);
+    }
+  });
+});
