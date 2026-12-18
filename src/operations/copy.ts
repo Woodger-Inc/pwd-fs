@@ -7,6 +7,7 @@ import { normalizeError } from '../internal/normalize-error';
 import { ignoreMissing, realpathWithMissing, realpathWithMissingSync } from '../internal/paths';
 import { traverse, traverseSync, type Entry } from '../internal/traversal';
 import type { CopyOptions, CopyToOptions } from '../types';
+import { copyFile, copyFileSync, createDirectory, createDirectorySync } from './copy-entry';
 import { remove, removeSync } from './remove';
 
 function include(source: string, target: string, options: CopyOptions) {
@@ -65,8 +66,8 @@ function copyLinkSync(src: string, dest: string) {
 }
 
 export async function copy(pwd: string, src: string, dest: string, options: CopyToOptions = {}) {
-  const { umask = 0o000, parents, overwrite = false, symlinks = 'preserve', signal } = options;
-  const mode = 0o777 & ~umask;
+  const { umask, parents, overwrite = false, symlinks = 'preserve', signal } = options;
+  const directoryModes = new WeakMap<Entry, number>();
   let target = dest;
   const includeChild = copyFilter(src, dest, options);
   if (!includeChild) return;
@@ -106,28 +107,27 @@ export async function copy(pwd: string, src: string, dest: string, options: Copy
         signal?.throwIfAborted();
       }
       if (entry.stats.isDirectory()) {
-        await fsp.mkdir(file, { mode: process.platform === 'win32' ? mode : 0o700 });
+        if (process.platform === 'win32') await fsp.mkdir(file);
+        else directoryModes.set(entry, await createDirectory(entry, file, umask));
       }
       else if (entry.stats.isSymbolicLink()) {
         await copyLink(entry.path, file);
       }
       else {
-        await fsp.copyFile(entry.path, file, fs.constants.COPYFILE_EXCL);
-        await fsp.chmod(file, 0o666 & ~umask);
+        await copyFile(entry, file, umask);
       }
       return true;
     },
     async leave(entry) {
-      if (entry.stats.isDirectory() && process.platform !== 'win32') {
-        await fsp.chmod(destination(src, dest, entry), mode);
-      }
+      const mode = directoryModes.get(entry);
+      if (mode !== undefined && mode !== 0o700) await fsp.chmod(destination(src, dest, entry), mode);
     }
   });
 }
 
 export function copySync(pwd: string, src: string, dest: string, options: CopyToOptions = {}) {
-  const { umask = 0o000, parents, overwrite = false, symlinks = 'preserve', signal } = options;
-  const mode = 0o777 & ~umask;
+  const { umask, parents, overwrite = false, symlinks = 'preserve', signal } = options;
+  const directoryModes = new WeakMap<Entry, number>();
   let target = dest;
   const includeChild = copyFilter(src, dest, options);
   if (!includeChild) return;
@@ -164,21 +164,20 @@ export function copySync(pwd: string, src: string, dest: string, options: CopyTo
       }
       if (entry.depth === 0 && parents) fs.mkdirSync(path.dirname(dest), { recursive: true });
       if (entry.stats.isDirectory()) {
-        fs.mkdirSync(file, { mode: process.platform === 'win32' ? mode : 0o700 });
+        if (process.platform === 'win32') fs.mkdirSync(file);
+        else directoryModes.set(entry, createDirectorySync(entry, file, umask));
       }
       else if (entry.stats.isSymbolicLink()) {
         copyLinkSync(entry.path, file);
       }
       else {
-        fs.copyFileSync(entry.path, file, fs.constants.COPYFILE_EXCL);
-        fs.chmodSync(file, 0o666 & ~umask);
+        copyFileSync(entry, file, umask);
       }
       return true;
     },
     leave(entry) {
-      if (entry.stats.isDirectory() && process.platform !== 'win32') {
-        fs.chmodSync(destination(src, dest, entry), mode);
-      }
+      const mode = directoryModes.get(entry);
+      if (mode !== undefined && mode !== 0o700) fs.chmodSync(destination(src, dest, entry), mode);
     }
   });
 }

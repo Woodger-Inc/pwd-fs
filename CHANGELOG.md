@@ -41,6 +41,9 @@ dates correspond to the commits referenced by those tags.
   filesystem roots during removal and copy replacement.
 - Changed `write` to preserve existing permissions and accept a creation
   `mode` subject to the process umask.
+- Made `mkdir`, `copyInto` and `copyTo` respect native creation permissions by
+  default. On POSIX, copies use each source entry's rwx bits as an upper
+  bound, including when the caller supplies an explicit `umask`.
 - Updated TypeScript to 7.1.2, Oxlint to 1.98.0, `oxlint-tsgolint` to 7.1.2000,
   and `fwa` to 2.2.1.
 - Targeted ES2025 with NodeNext modules and `@types/node` 24.19.5 in the

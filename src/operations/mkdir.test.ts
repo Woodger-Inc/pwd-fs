@@ -66,6 +66,20 @@ describe('mkdir', () => {
     await assert.rejects(pfs.mkdir(path.join(tmpDir, 'tings.txt')), { code: 'EEXIST' });
   });
 
+  it('uses the native creation permissions by default and leaves existing parents intact', async () => {
+    const files = createFs(tmpDir);
+    const initial = files.sync.stat('.').mode;
+    fs.mkdirSync(files.resolve('reference'));
+    const expected = files.sync.stat('reference').mode & 0o777;
+
+    await files.mkdir('async/child');
+    files.sync.mkdir('sync/child');
+    for (const dir of ['async', 'async/child', 'sync', 'sync/child']) {
+      assert.strictEqual(files.sync.stat(dir).mode & 0o777, expected);
+    }
+    assert.strictEqual(files.sync.stat('.').mode, initial);
+  });
+
   it('applies the requested mode to all new directories on Unix', { skip: process.platform === 'win32' }, async () => {
     const parent = path.join(tmpDir, 'parent');
     const child = path.join(parent, 'child');

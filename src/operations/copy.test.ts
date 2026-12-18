@@ -110,15 +110,17 @@ describe('copy', () => {
     assert.deepStrictEqual(fs.readdirSync(dest), []);
   });
 
-  it('applies the requested mode to copied directories on Unix', { skip: process.platform === 'win32' }, async () => {
+  it('preserves each source directory mode with an explicit zero mask on Unix', { skip: process.platform === 'win32' }, async () => {
     const src = path.join(tmpDir, 'source');
     const dest = path.join(tmpDir, 'digest');
     fs.mkdirSync(path.join(src, 'empty'), { recursive: true });
+    fs.chmodSync(src, 0o777);
+    fs.chmodSync(path.join(src, 'empty'), 0o750);
 
     await pfs.copyInto(src, dest, { umask: 0o000 });
 
     assert.strictEqual(fs.statSync(path.join(dest, 'source')).mode & 0o777, 0o777);
-    assert.strictEqual(fs.statSync(path.join(dest, 'source', 'empty')).mode & 0o777, 0o777);
+    assert.strictEqual(fs.statSync(path.join(dest, 'source', 'empty')).mode & 0o777, 0o750);
   });
 
   it('replaces an existing target file when overwrite is enabled', async () => {
@@ -325,7 +327,77 @@ describe('copy', () => {
   });
 });
 
+describe('copy permissions', { skip: process.platform === 'win32' }, () => {
+  for (const sync of [false, true]) {
+    const api = sync ? 'sync' : 'async';
+
+    it(`uses the source rwx bits and native creation mask for each entry (${api})`, async (t) => {
+      const files = createFs(createTmpDir());
+      t.after(() => removeFixtureTree(files.pwd));
+      const context = sync ? files.sync : files;
+      const mode = (file: string) => files.sync.stat(file).mode & 0o777;
+      fs.mkdirSync(files.resolve('reference'));
+      fs.writeFileSync(files.resolve('reference/file'), '', { mode: 0o777 });
+      files.sync.write('src/bin/run', 'program', { parents: true });
+      files.sync.write('src/secret', 'private');
+      files.sync.chmod('src', 0o777);
+      files.sync.chmod('src/bin', 0o550);
+      files.sync.chmod('src/bin/run', 0o755);
+      files.sync.chmod('src/secret', 0o600);
+
+      await context.copyTo('src', 'out');
+      assert.strictEqual(mode('out'), mode('reference'));
+      assert.strictEqual(mode('out/bin'), 0o550 & mode('reference'));
+      assert.strictEqual(mode('out/bin/run'), 0o755 & mode('reference/file'));
+      assert.strictEqual(mode('out/secret'), 0o600 & mode('reference/file'));
+      assert.strictEqual(files.sync.read('out/bin/run'), 'program');
+      assert.strictEqual(mode('src/bin'), 0o550);
+      assert.strictEqual(mode('src/secret'), 0o600);
+    });
+
+    it(`never grants extra permissions when a copy overrides the mask (${api})`, async (t) => {
+      const files = createFs(createTmpDir());
+      t.after(() => removeFixtureTree(files.pwd));
+      const context = sync ? files.sync : files;
+      files.sync.mkdir('out');
+      files.sync.write('secret', 'private', { mode: 0o600 });
+      files.sync.symlink('secret', 'link');
+      files.sync.write('out/link', 'old');
+      await context.copyInto('link', 'out', { umask: 0, symlinks: 'follow', overwrite: true });
+      assert.strictEqual(files.sync.stat('out/link').mode & 0o777, 0o600);
+      assert.strictEqual(files.sync.read('out/link'), 'private');
+      files.sync.chmod('secret', 0o755);
+      await context.copyTo('secret', 'out/run', { umask: 0o027 });
+      assert.strictEqual(files.sync.stat('out/run').mode & 0o777, 0o750);
+      await context.copyTo('secret', 'out/restricted', {
+        filter(source) {
+          fs.chmodSync(source, 0o600);
+          return true;
+        }
+      });
+      assert.strictEqual(files.sync.stat('out/restricted').mode & 0o777, 0o600);
+    });
+  }
+});
+
 describe('copyTo', () => {
+  it('copies empty files and binary data across buffer boundaries without clobbering collisions', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    const data = Buffer.alloc(2 * 64 * 1024 + 19, 'abcdefghijk');
+    files.sync.write('source', data);
+    files.sync.write('empty', '');
+    for (const context of [files, files.sync]) {
+      await context.copyTo('source', 'out');
+      assert.deepStrictEqual(files.sync.readBuffer('out'), data);
+      await assert.rejects(async () => context.copyTo('empty', 'out'), { code: 'EEXIST' });
+      assert.deepStrictEqual(files.sync.readBuffer('out'), data);
+      await context.copyTo('empty', 'out', { overwrite: true });
+      assert.strictEqual(files.sync.stat('out').size, 0);
+      files.sync.remove('out');
+    }
+  });
+
   it('uses the exact destination for directories and files', async (t) => {
     const files = createFs(createTmpDir());
     t.after(() => removeFixtureTree(files.pwd));

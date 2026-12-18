@@ -17,12 +17,19 @@ and use `const fs = createFs()` for the current working directory or
 | `pfs.append(path, data)` | `fs.write(path, data, { flag: 'a' })` |
 | `pfs.remove(path)` on a non-empty directory | `fs.remove(path, { recursive: true })` |
 | `write` with `umask` | Use `mode` on creation or `chmod` to explicitly change permissions |
+| `mkdir` or copy with an implicit zero mask | The OS now applies its creation mask by default. Pass `umask: 0o000` to explicitly request an unmasked mode on POSIX. |
 | Recursive `chmod` or `chown` | Set `recursive: true` and choose the link policy explicitly |
 | `PoweredFileSystem.bitmask(mode)` | Named export `bitmask(mode)` |
 
 `write` now returns a `WriteResult`. If a wrapper promises `void`, await the
 write without returning its value. With `ifChanged: true`, an identical
 file returns `'unchanged'`. Any successful write returns `'written'`.
+
+On POSIX, `copyInto` and `copyTo` use each source file or directory's rwx
+bits as the upper bound. A `0o600` file remains private and scripts can
+keep their execute bits. An explicit `umask` only clears source bits.
+Use `chmod` for deliberate permission changes after copying. See
+[creation permissions](../readme.md#creation-permissions).
 
 `remove` protects the context directory, its ancestors and filesystem roots.
 Use `fs.emptyDir('.')` to clear the context's contents. To delete the entire

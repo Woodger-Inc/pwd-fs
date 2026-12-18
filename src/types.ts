@@ -50,7 +50,7 @@ export interface CopyOptions extends TraversalOptions {
   /** Remove an existing destination before copying. Defaults to false. Directories are never merged. */
   overwrite?: boolean;
 
-  /** POSIX creation mask for copied files and directories. Defaults to 0o000. */
+  /** On POSIX, mask the source rwx bits. Omit to let the OS apply the process umask. */
   umask?: number;
 
   /** Defaults to 'preserve'. Following a cycle raises ELOOP. */
@@ -68,7 +68,7 @@ export interface CopyToOptions extends CopyOptions {
 
 /** Creation settings for all missing directories in a path. */
 export interface MkdirOptions {
-  /** POSIX creation mask for new directories only. Defaults to 0o000. */
+  /** On POSIX, override the process umask for new directories only. Omit for native creation permissions. */
   umask?: number;
 }
 

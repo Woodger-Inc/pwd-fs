@@ -386,8 +386,9 @@ so `fs.at('build/output').mkdir()` creates the context directory itself.
 An existing directory succeeds without changing its permissions. An existing
 regular file at the requested path raises `EEXIST`.
 
-`MkdirOptions.umask` is an optional number, defaulting to `0o000`. On POSIX
-it applies to **every newly created directory**. See [creation permissions](#creation-permissions).
+The OS applies its normal creation permissions by default. On POSIX,
+`MkdirOptions.umask` overrides the process mask for **every newly created directory**.
+See [creation permissions](#creation-permissions).
 
 #### `readdir`
 
@@ -453,7 +454,7 @@ Both methods recurse into directories. They share `CopyOptions`.
 | `exclude?: readonly string[]` | Include all | Skip matching source paths and their subtrees before calling `filter` or following links. |
 | `filter?: (source: string, destination: string) => boolean` | Include all | Receives absolute paths including the final name. Return `false` to skip an entry and its descendants. |
 | `symlinks?: SymlinkPolicy` | `'preserve'` | Copy links as links, follow their targets or skip them. See [link policies](#symbolic-link-policies). |
-| `umask?: number` | `0o000` | Sets the final POSIX permissions of copied files and directories. |
+| `umask?: number` | Process mask | On POSIX, apply this mask to each source entry's rwx bits. |
 | `concurrency?: number` | `8` | Limit active branches across an asynchronous traversal. |
 | `signal?: AbortSignal` | Omitted | Request cancellation of traversal. |
 
@@ -506,16 +507,25 @@ copyAssets().catch(console.error);
 
 #### Creation Permissions
 
-On POSIX, `mkdir` and both copy methods apply their own `umask` option.
-The final mode is `0o777 & ~umask` for newly created directories and
-`0o666 & ~umask` for copied files. These rules also apply to executable
-files, so a copied executable loses its execute bits. Use [`chmod`](#chmod) to set them explicitly.
+On POSIX, `mkdir` requests `0o777`. Both copy methods request the source
+entry's nine rwx bits for each regular file and directory. By default the
+OS applies the process umask and any filesystem creation rules, including
+inherited ACLs. A private file stays private and executable bits survive
+when the mask permits them. The library leaves the process umask unchanged.
 
-| `umask` | Created directory | Copied file |
-| --- | --- | --- |
-| `0o000` (default) | `0o777` | `0o666` |
-| `0o022` | `0o755` | `0o644` |
-| `0o077` | `0o700` | `0o600` |
+An explicit `umask` overrides the process mask for these entries. The
+result is `0o777 & ~umask` for `mkdir` and `source.mode & 0o777 & ~umask`
+for copies. Even an explicit `0o000` cannot grant rwx bits missing from
+the source. Directory permissions are finalized after copying children.
+
+| Mask | New directory | Copy of `0o600` | Copy of `0o755` |
+| --- | --- | --- | --- |
+| `0o000` | `0o777` | `0o600` | `0o755` |
+| `0o022` | `0o755` | `0o600` | `0o755` |
+| `0o077` | `0o700` | `0o600` | `0o700` |
+
+Copies do not promise to preserve ownership, ACLs or special mode bits.
+Windows uses native file permissions and has no equivalent POSIX rwx guarantee.
 
 For [`write`](#write) and [`writeJson`](#writejson), specify the creation
 `mode` directly. The process umask applies to those operations and to parent

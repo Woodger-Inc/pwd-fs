@@ -15,7 +15,11 @@ function* createdDirectories(dir: string, first: string | undefined) {
   yield first;
 }
 
-export async function mkdir(dir: string, { umask = 0o000 }: MkdirOptions = {}) {
+export async function mkdir(dir: string, { umask }: MkdirOptions = {}) {
+  if (umask === undefined) {
+    await fsp.mkdir(dir, { recursive: true });
+    return;
+  }
   const mode = 0o777 & ~umask;
   const first = await fsp.mkdir(dir, { recursive: true, mode: process.platform === 'win32' ? mode : 0o700 });
   for (const created of createdDirectories(dir, first)) {
@@ -23,7 +27,11 @@ export async function mkdir(dir: string, { umask = 0o000 }: MkdirOptions = {}) {
   }
 }
 
-export function mkdirSync(dir: string, { umask = 0o000 }: MkdirOptions = {}) {
+export function mkdirSync(dir: string, { umask }: MkdirOptions = {}) {
+  if (umask === undefined) {
+    fs.mkdirSync(dir, { recursive: true });
+    return;
+  }
   const mode = 0o777 & ~umask;
   const first = fs.mkdirSync(dir, { recursive: true, mode: process.platform === 'win32' ? mode : 0o700 });
   for (const created of createdDirectories(dir, first)) {
