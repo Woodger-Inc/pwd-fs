@@ -351,7 +351,7 @@ console.log(realpath); // "/absolute/path/to/releases/current"
   - `sync` <[Boolean](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Boolean)> Synchronous execution. **Default:** `false`.
 - returns: <[Promise](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise)> Resolves with `undefined`.
 
-Recursively creates directories. Resolves successfully if the directory already exists.
+Recursively creates directories. Succeeds without changing permissions if the directory already exists. Creation fails if a file occupies the requested path.
 
 ```ts
 await pfs.mkdir('./static/images');
@@ -385,6 +385,8 @@ mask:   0o644 (rw-rw-r--)
 ```
 
 #### Mode creation mask
+
+On POSIX, `mkdir()` and `copy()` explicitly set the final permissions of new directories using the supplied `umask`. The default `0o000` gives directories mode `0o777` even when the process mask is more restrictive. Use `0o077` for owner-only access.
 
 The following table shows some examples of how to set the extension `mode` or `umask` for files and directories.
 

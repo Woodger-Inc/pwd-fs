@@ -108,6 +108,17 @@ describe('copy', () => {
     assert.deepStrictEqual(fs.readdirSync(dest), []);
   });
 
+  it('applies the requested mode to copied directories on Unix', { skip: process.platform === 'win32' }, async () => {
+    const src = path.join(tmpDir, 'source');
+    const dest = path.join(tmpDir, 'digest');
+    fs.mkdirSync(path.join(src, 'empty'), { recursive: true });
+
+    await pfs.copy(src, dest, { umask: 0o000 });
+
+    assert.strictEqual(fs.statSync(path.join(dest, 'source')).mode & 0o777, 0o777);
+    assert.strictEqual(fs.statSync(path.join(dest, 'source', 'empty')).mode & 0o777, 0o777);
+  });
+
   it('replaces an existing target file when overwrite is enabled', async () => {
     fs.writeFileSync(path.join(tmpDir, 'digest', 'tings.txt'), 'old');
 
@@ -261,6 +272,19 @@ describe('copy', () => {
     assert(fs.lstatSync(link).isFile());
     assert.strictEqual(fs.readFileSync(link, 'utf8'), 'fixture content');
     assert.strictEqual(fs.existsSync(missing), false);
+  });
+
+  it('applies a restrictive directory mode after copying children with sync option on Unix', {
+    skip: process.platform === 'win32'
+  }, () => {
+    const src = path.join(tmpDir, 'source');
+    const dest = path.join(tmpDir, 'digest');
+    createFixtureTree({ [path.join(src, 'entry')]: { type: 'file', data: 'original' } });
+
+    pfs.copy(src, dest, { sync: true, umask: 0o277 });
+
+    assert.strictEqual(fs.statSync(path.join(dest, 'source')).mode & 0o777, 0o500);
+    assert.strictEqual(fs.readFileSync(path.join(dest, 'source', 'entry'), 'utf8'), 'original');
   });
 
   it('replaces an existing target file when overwrite is enabled with sync option', () => {

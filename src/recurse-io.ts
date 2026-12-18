@@ -197,9 +197,17 @@ export function copy(src: string, dir: string, options: ICopyOptions, callback: 
         }
 
         const mode = 0o777 & ~options.umask;
+        const finish = () => {
+          if (process.platform === 'win32') {
+            return callback(null);
+          }
+
+          fs.chmod(dest, mode, callback);
+        };
 
         prepareTarget(() => {
-          fs.mkdir(dest, { mode }, (err) => {
+          // Keep the directory writable until all children have been copied.
+          fs.mkdir(dest, { mode: process.platform === 'win32' ? mode : 0o700 }, (err) => {
             if (err) {
               if (err.code === 'EEXIST') {
                 err = new Error(`Target already exists: ${dest}`);
@@ -209,7 +217,7 @@ export function copy(src: string, dir: string, options: ICopyOptions, callback: 
             }
 
             if (list.length === 0) {
-              return callback(null);
+              return finish();
             }
 
             let reduce = list.length;
@@ -221,7 +229,7 @@ export function copy(src: string, dir: string, options: ICopyOptions, callback: 
                 }
 
                 if (--reduce === 0) {
-                  callback(null);
+                  finish();
                 }
               });
             }
@@ -289,11 +297,28 @@ export function emptyDir(src: string, callback: NoParamCallback) {
 export function mkdir(dir: string, umask: number, callback: NoParamCallback) {
   const mode = 0o777 & ~umask;
 
-  fs.mkdir(dir, { recursive: true, mode }, (err) => {
-    if (err && err.code !== 'EEXIST') {
+  const createMode = process.platform === 'win32' ? mode : 0o700;
+  fs.mkdir(dir, { recursive: true, mode: createMode }, (err, firstCreated) => {
+    if (err || !firstCreated || process.platform === 'win32') {
       return callback(err);
     }
 
-    callback(null);
+    // Work from the leaf up and never cross the first newly created directory.
+    const applyMode = (current: string) => {
+      if (!current.startsWith(firstCreated + path.sep)) {
+        return fs.chmod(firstCreated, mode, callback);
+      }
+
+      fs.chmod(current, mode, (err) => {
+        if (err) {
+          return callback(err);
+        }
+
+        applyMode(path.dirname(current));
+      });
+    };
+
+    // Match the UTF-8 path returned by mkdir even for unpaired surrogates.
+    applyMode(Buffer.from(dir).toString());
   });
 }

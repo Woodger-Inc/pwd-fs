@@ -79,10 +79,14 @@ export function copySync(src: string, dir: string, options: ICopyOptions) {
 
   if (list) {
     const mode = 0o777 & ~options.umask;
-    fs.mkdirSync(dest, { mode });
+    fs.mkdirSync(dest, { mode: process.platform === 'win32' ? mode : 0o700 });
 
     for (const loc of list) {
       copySync(path.join(src, loc), dest, options);
+    }
+
+    if (process.platform !== 'win32') {
+      fs.chmodSync(dest, mode);
     }
   }
   else {
@@ -114,5 +118,17 @@ export function emptyDirSync(src: string) {
  */
 export function mkdirSync(dir: string, umask: number) {
   const mode = 0o777 & ~umask;
-  fs.mkdirSync(dir, { recursive: true, mode });
+  const createMode = process.platform === 'win32' ? mode : 0o700;
+  const firstCreated = fs.mkdirSync(dir, { recursive: true, mode: createMode });
+  if (!firstCreated || process.platform === 'win32') {
+    return;
+  }
+
+  // Match the UTF-8 path returned by mkdir even for unpaired surrogates.
+  dir = Buffer.from(dir).toString();
+  while (dir.startsWith(firstCreated + path.sep)) {
+    fs.chmodSync(dir, mode);
+    dir = path.dirname(dir);
+  }
+  fs.chmodSync(firstCreated, mode);
 }

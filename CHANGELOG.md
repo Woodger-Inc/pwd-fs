@@ -21,6 +21,8 @@ dates correspond to the commits referenced by those tags.
   contexts during normalization.
 - Preserved each entry's own user and group IDs when omitted from recursive
   ownership changes.
+- Made `mkdir()` reject an existing file and applied the requested mask to new
+  directories created by `mkdir()` and `copy()` on POSIX.
 
 ## [3.5.10] - 2026-08-13
 
