@@ -17,6 +17,45 @@ describe('JSON files', () => {
     assert.deepStrictEqual(await files.readJson('data.json'), [null, 1]);
   });
 
+  it('decodes parsed values and awaits asynchronous decoders', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    files.sync.writeJson('count', 42);
+    function count(value: unknown) {
+      if (typeof value !== 'number') throw new TypeError('Expected a number');
+      return value + 1;
+    }
+
+    const result: number = await files.readJson('count', value => Promise.resolve(count(value)));
+    const immediate: number = files.sync.readJson('count', count);
+    assert.strictEqual(result, 43);
+    assert.strictEqual(immediate, 43);
+    assert.strictEqual(await files.readJsonIfExists('count', count), 43);
+    assert.strictEqual(files.sync.readJsonIfExists('count', count), 43);
+    files.sync.writeJson('nothing', null);
+    assert.strictEqual(await files.readJsonIfExists('nothing'), null);
+    assert.strictEqual(files.sync.readJsonIfExists('nothing'), null);
+    await assert.rejects(files.readJson('nothing', count), TypeError);
+    assert.throws(() => files.sync.readJson('nothing', count), TypeError);
+    // @ts-expect-error A synchronous reader cannot run asynchronous decoders.
+    assert.throws(() => files.sync.readJson('count', () => Promise.reject(new Error('async'))), TypeError);
+  });
+
+  it('skips decoding missing files and propagates parse and decoder errors', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    const error = Object.assign(new Error('Decoder failure'), { code: 'ENOENT' });
+    const fail = () => { throw error; };
+    assert.strictEqual(await files.readJsonIfExists('missing', fail), undefined);
+    assert.strictEqual(files.sync.readJsonIfExists('missing', fail), undefined);
+    files.sync.writeJson('data', false);
+    await assert.rejects(files.readJsonIfExists('data', () => Promise.reject(error)), error);
+    assert.throws(() => files.sync.readJsonIfExists('data', fail), error);
+    files.sync.write('bad', '{');
+    await assert.rejects(files.readJsonIfExists('bad'), SyntaxError);
+    assert.throws(() => files.sync.readJsonIfExists('bad'), SyntaxError);
+  });
+
   it('propagates filesystem and parse errors', async (t) => {
     const files = createFs(createTmpDir());
     t.after(() => removeFixtureTree(files.pwd));

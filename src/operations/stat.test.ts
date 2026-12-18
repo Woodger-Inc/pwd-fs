@@ -32,6 +32,34 @@ describe('stat', () => {
     removeFixtureTree(tmpDir);
   });
 
+  it('follows links and treats only ENOENT as a missing target', async () => {
+    const files = pfs.at(tmpDir);
+    assert.strictEqual((await files.statIfExists('flexapp'))?.isFile(), true);
+    assert.strictEqual(files.sync.statIfExists('flexapp')?.isFile(), true);
+    assert.strictEqual(await files.isFile('flexapp'), true);
+    assert.strictEqual(files.sync.isFile('digest'), false);
+    assert.strictEqual(await files.isDirectory('tings.txt'), false);
+    assert.strictEqual(files.sync.isDirectory('digest'), true);
+
+    files.sync.remove('tings.txt');
+    for (const name of ['tings.txt', 'flexapp']) {
+      assert.strictEqual(await files.statIfExists(name), undefined);
+      assert.strictEqual(files.sync.statIfExists(name), undefined);
+      assert.strictEqual(await files.isFile(name), false);
+      assert.strictEqual(files.sync.isFile(name), false);
+      assert.strictEqual(await files.isDirectory(name), false);
+      assert.strictEqual(files.sync.isDirectory(name), false);
+    }
+  });
+
+  it('propagates errors when a path component is a file', async () => {
+    const files = pfs.at(tmpDir);
+    for (const method of ['statIfExists', 'isFile', 'isDirectory'] as const) {
+      await assert.rejects(files[method]('tings.txt/child'), { code: 'ENOTDIR' });
+      assert.throws(() => files.sync[method]('tings.txt/child'), { code: 'ENOTDIR' });
+    }
+  });
+
   it('returns information for a file', async () => {
     const stats = await pfs.stat(path.join(tmpDir, 'tings.txt'));
 

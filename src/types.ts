@@ -66,6 +66,12 @@ export interface ReadOptions {
   signal?: AbortSignal;
 }
 
+/** Validate or transform a parsed JSON value. Asynchronous reads also await the result. */
+export type Decoder<T> = (value: unknown) => T;
+
+/** A decoder used by synchronous reads must not produce a promise. */
+export type SyncDecoder<T> = Decoder<T> & (Extract<T, PromiseLike<unknown>> extends never ? unknown : never);
+
 /** Settings for serializing JSON to a UTF-8 file. */
 export interface JsonWriteOptions {
   /** Indent JSON by 0 through 10 spaces. Defaults to compact output. */
@@ -176,11 +182,23 @@ export interface FileSystem extends FileSystemPaths {
   /** Return metadata for the target, following symbolic links. */
   stat(path: string): Promise<Stats>;
 
+  /** Follow links and return undefined only for ENOENT. */
+  statIfExists(path: string): Promise<Stats | undefined>;
+
+  /** Whether the target is a regular file. Missing targets return false. */
+  isFile(path: string): Promise<boolean>;
+
+  /** Whether the target is a directory. Missing targets return false. */
+  isDirectory(path: string): Promise<boolean>;
+
   /** Return metadata for the entry itself, including a dangling link. */
   lstat(path: string): Promise<Stats>;
 
   /** Read the entire file as text. The default encoding is UTF-8. */
   read(path: string, options?: BufferEncoding | ReadOptions): Promise<string>;
+
+  /** Read text or return undefined only when the path is missing. */
+  readIfExists(path: string, options?: BufferEncoding | ReadOptions): Promise<string | undefined>;
 
   /** Read the entire file as raw bytes. */
   readBuffer(path: string, options?: Omit<ReadOptions, 'encoding'>): Promise<Buffer>;
@@ -190,6 +208,15 @@ export interface FileSystem extends FileSystemPaths {
 
   /** Parse UTF-8 JSON. Narrow the result before use. Invalid JSON raises SyntaxError. */
   readJson(path: string): Promise<unknown>;
+
+  /** Parse JSON and return the awaited decoder result. */
+  readJson<T>(path: string, decode: Decoder<T>): Promise<Awaited<T>>;
+
+  /** Return undefined if the file is missing. Invalid JSON still raises SyntaxError. */
+  readJsonIfExists(path: string): Promise<unknown>;
+
+  /** Skip decoding a missing file. Propagate all decoder failures. */
+  readJsonIfExists<T>(path: string, decode: Decoder<T>): Promise<Awaited<T> | undefined>;
 
   /** Serialize a value before opening the file and write the result as UTF-8. */
   writeJson(path: string, value: unknown, options?: JsonWriteOptions): Promise<void>;
@@ -251,11 +278,23 @@ export interface FileSystemSync extends FileSystemPaths {
   /** Return metadata for the target, following symbolic links. */
   stat(path: string): Stats;
 
+  /** Follow links and return undefined only for ENOENT. */
+  statIfExists(path: string): Stats | undefined;
+
+  /** Whether the target is a regular file. Missing targets return false. */
+  isFile(path: string): boolean;
+
+  /** Whether the target is a directory. Missing targets return false. */
+  isDirectory(path: string): boolean;
+
   /** Return metadata for the entry itself, including a dangling link. */
   lstat(path: string): Stats;
 
   /** Read the entire file as text. The default encoding is UTF-8. */
   read(path: string, options?: BufferEncoding | ReadOptions): string;
+
+  /** Read text or return undefined only when the path is missing. */
+  readIfExists(path: string, options?: BufferEncoding | ReadOptions): string | undefined;
 
   /** Read the entire file as raw bytes. */
   readBuffer(path: string, options?: Omit<ReadOptions, 'encoding'>): Buffer;
@@ -265,6 +304,15 @@ export interface FileSystemSync extends FileSystemPaths {
 
   /** Parse UTF-8 JSON. Narrow the result before use. Invalid JSON raises SyntaxError. */
   readJson(path: string): unknown;
+
+  /** Parse JSON and return the synchronous decoder result. */
+  readJson<T>(path: string, decode: SyncDecoder<T>): T;
+
+  /** Return undefined if the file is missing. Invalid JSON still raises SyntaxError. */
+  readJsonIfExists(path: string): unknown;
+
+  /** Skip decoding a missing file. Propagate all decoder failures. */
+  readJsonIfExists<T>(path: string, decode: SyncDecoder<T>): T | undefined;
 
   /** Serialize a value before opening the file and write the result as UTF-8. */
   writeJson(path: string, value: unknown, options?: JsonWriteOptions): void;

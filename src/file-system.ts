@@ -3,9 +3,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSync } from './file-system-sync';
 import { targetIn } from './internal/copy-paths';
-import { accessMode, isMissing } from './operations/access';
+import { accessMode, ignoreMissing, isMissing } from './operations/access';
 import { copy } from './operations/copy';
-import { serialize } from './operations/json';
+import { jsonReader, serialize } from './operations/json';
 import { mkdir } from './operations/mkdir';
 import { chmod, chown } from './operations/permissions';
 import { textOptions } from './operations/read';
@@ -13,7 +13,7 @@ import { remove } from './operations/remove';
 import { symlink } from './operations/symlink';
 import { walk } from './operations/walk';
 import { write } from './operations/write';
-import type { FileSystem } from './types';
+import type { FileSystem, ReadOptions } from './types';
 
 /**
  * Create an immutable working directory context without reading or creating the directory.
@@ -30,6 +30,18 @@ import type { FileSystem } from './types';
 export function createFs(directory: string | URL = process.cwd()): FileSystem {
   const pwd = path.resolve(typeof directory === 'string' ? directory : fileURLToPath(directory));
   const resolve = (file: string) => path.resolve(pwd, file);
+
+  async function statIfExists(file: string) {
+    return fs.stat(resolve(file)).catch(ignoreMissing);
+  }
+
+  async function read(file: string, options?: BufferEncoding | ReadOptions) {
+    return fs.readFile(resolve(file), textOptions(options));
+  }
+
+  async function readIfExists(file: string, options?: BufferEncoding | ReadOptions) {
+    return fs.readFile(resolve(file), textOptions(options)).catch(ignoreMissing);
+  }
 
   function readdir(dir?: string, options?: { encoding?: BufferEncoding }): Promise<string[]>;
   function readdir(dir: string, options: { encoding: null }): Promise<Buffer[]>;
@@ -58,21 +70,26 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     async stat(file) {
       return fs.stat(resolve(file));
     },
+    statIfExists,
+    async isFile(file) {
+      return (await statIfExists(file))?.isFile() ?? false;
+    },
+    async isDirectory(file) {
+      return (await statIfExists(file))?.isDirectory() ?? false;
+    },
     async lstat(file) {
       return fs.lstat(resolve(file));
     },
-    async read(file, options) {
-      return fs.readFile(resolve(file), textOptions(options));
-    },
+    read,
+    readIfExists,
     async readBuffer(file, options) {
       return fs.readFile(resolve(file), { ...options, encoding: null });
     },
     async write(file, data, options) {
       await write(resolve(file), data, options);
     },
-    async readJson(file) {
-      return JSON.parse(await fs.readFile(resolve(file), 'utf8')) as unknown;
-    },
+    readJson: jsonReader(read),
+    readJsonIfExists: jsonReader(readIfExists),
     async writeJson(file, value, { spaces, ...options } = {}) {
       await write(resolve(file), serialize(value, spaces), options);
     },

@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { targetIn } from './internal/copy-paths';
-import { accessMode, isMissing } from './operations/access';
+import { accessMode, ignoreMissing, isMissing } from './operations/access';
 import { copySync } from './operations/copy';
-import { serialize } from './operations/json';
+import { jsonReaderSync, serialize } from './operations/json';
 import { mkdirSync } from './operations/mkdir';
 import { chmodSync, chownSync } from './operations/permissions';
 import { textOptions } from './operations/read';
@@ -11,10 +11,32 @@ import { removeSync } from './operations/remove';
 import { symlinkSync } from './operations/symlink';
 import { walkSync } from './operations/walk';
 import { writeSync } from './operations/write';
-import type { FileSystemSync } from './types';
+import type { FileSystemSync, ReadOptions } from './types';
 
 export function createSync(pwd: string): FileSystemSync {
   const resolve = (file: string) => path.resolve(pwd, file);
+
+  function statIfExists(file: string) {
+    return fs.statSync(resolve(file), { throwIfNoEntry: false });
+  }
+
+  function read(file: string, options?: BufferEncoding | ReadOptions) {
+    const settings = textOptions(options);
+    settings.signal?.throwIfAborted();
+    return fs.readFileSync(resolve(file), settings);
+  }
+
+  function readIfExists(file: string, options?: BufferEncoding | ReadOptions) {
+    const settings = textOptions(options);
+    settings.signal?.throwIfAborted();
+    const resolved = resolve(file);
+    try {
+      return fs.readFileSync(resolved, settings);
+    }
+    catch (reason) {
+      return ignoreMissing(reason);
+    }
+  }
 
   function readdir(dir?: string, options?: { encoding?: BufferEncoding }): string[];
   function readdir(dir: string, options: { encoding: null }): Buffer[];
@@ -38,18 +60,19 @@ export function createSync(pwd: string): FileSystemSync {
     },
     access: (file, mode) => fs.accessSync(resolve(file), accessMode(mode)),
     stat: file => fs.statSync(resolve(file)),
+    statIfExists,
+    isFile: file => statIfExists(file)?.isFile() ?? false,
+    isDirectory: file => statIfExists(file)?.isDirectory() ?? false,
     lstat: file => fs.lstatSync(resolve(file)),
-    read(file, options) {
-      const settings = textOptions(options);
-      settings.signal?.throwIfAborted();
-      return fs.readFileSync(resolve(file), settings);
-    },
+    read,
+    readIfExists,
     readBuffer(file, options) {
       options?.signal?.throwIfAborted();
       return fs.readFileSync(resolve(file), { ...options, encoding: null });
     },
     write: (file, data, options) => writeSync(resolve(file), data, options),
-    readJson: file => JSON.parse(fs.readFileSync(resolve(file), 'utf8')) as unknown,
+    readJson: jsonReaderSync(read),
+    readJsonIfExists: jsonReaderSync(readIfExists),
     writeJson(file, value, { spaces, ...options } = {}) {
       writeSync(resolve(file), serialize(value, spaces), options);
     },

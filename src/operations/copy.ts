@@ -5,7 +5,7 @@ import { checkOverlap, checkParents } from '../internal/copy-paths';
 import { normalizeError } from '../internal/normalize-error';
 import { traverse, traverseSync, type Entry } from '../internal/traversal';
 import type { CopyOptions } from '../types';
-import { isMissing } from './access';
+import { ignoreMissing } from './access';
 import { remove, removeSync } from './remove';
 
 function include(source: string, target: string, options: CopyOptions) {
@@ -39,11 +39,6 @@ function childFilter(src: string, dest: string, options: CopyOptions) {
 
 function linkType(stats: fs.Stats | undefined): fs.symlink.Type {
   return stats?.isDirectory() ? 'junction' : 'file';
-}
-
-function ignoreMissing(reason: unknown) {
-  if (!isMissing(reason)) throw reason;
-  return undefined;
 }
 
 async function copyLink(src: string, dest: string) {
