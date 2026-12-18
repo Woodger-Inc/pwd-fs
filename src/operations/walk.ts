@@ -1,0 +1,77 @@
+import fs, { type Stats } from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { checkPolicy, descend, type Entry } from '../internal/traversal';
+import type { WalkEntry, WalkOptions } from '../types';
+
+function settings({ signal, symlinks = 'preserve', maxDepth }: WalkOptions) {
+  checkPolicy(symlinks);
+  if (maxDepth !== undefined && (!Number.isSafeInteger(maxDepth) || maxDepth < 0)) {
+    throw new RangeError('maxDepth must be a non-negative integer');
+  }
+  return { symlinks, signal, maxDepth: maxDepth ?? Infinity };
+}
+
+function describe({ path: file, depth, stats }: Entry): WalkEntry {
+  return {
+    path: file,
+    name: path.basename(file),
+    depth,
+    isDirectory: () => stats.isDirectory(),
+    isFile: () => stats.isFile(),
+    isSymbolicLink: () => stats.isSymbolicLink()
+  };
+}
+
+function ancestorsOfChildren(entry: Entry, parents: readonly Stats[]) {
+  if (entry.stats.isDirectory()) return descend(entry, parents);
+  if (entry.depth === 0) {
+    throw Object.assign(new Error('Expected a directory: ' + entry.path), {
+      code: 'ENOTDIR', path: entry.path
+    });
+  }
+  return undefined;
+}
+
+export async function* walk(root: string, options: WalkOptions = {}): AsyncGenerator<WalkEntry> {
+  const { signal, maxDepth, symlinks } = settings(options);
+
+  async function* visit(file: string, parents: readonly Stats[]): AsyncGenerator<WalkEntry> {
+    signal?.throwIfAborted();
+    const stats = symlinks === 'follow' ? await fsp.stat(file) : await fsp.lstat(file);
+    signal?.throwIfAborted();
+    if (symlinks === 'skip' && stats.isSymbolicLink()) return;
+    const entry = { path: file, depth: parents.length, stats };
+    const ancestors = ancestorsOfChildren(entry, parents);
+    if (entry.depth > 0) yield describe(entry);
+    signal?.throwIfAborted();
+    if (ancestors && entry.depth < maxDepth) {
+      for (const name of await fsp.readdir(file)) {
+        yield* visit(path.join(file, name), ancestors);
+      }
+    }
+  }
+
+  yield* visit(root, []);
+}
+
+export function* walkSync(root: string, options: WalkOptions = {}): Generator<WalkEntry> {
+  const { signal, maxDepth, symlinks } = settings(options);
+
+  function* visit(file: string, parents: readonly Stats[]): Generator<WalkEntry> {
+    signal?.throwIfAborted();
+    const stats = symlinks === 'follow' ? fs.statSync(file) : fs.lstatSync(file);
+    if (symlinks === 'skip' && stats.isSymbolicLink()) return;
+    const entry = { path: file, depth: parents.length, stats };
+    const ancestors = ancestorsOfChildren(entry, parents);
+    if (entry.depth > 0) yield describe(entry);
+    signal?.throwIfAborted();
+    if (ancestors && entry.depth < maxDepth) {
+      for (const name of fs.readdirSync(file)) {
+        yield* visit(path.join(file, name), ancestors);
+      }
+    }
+  }
+
+  yield* visit(root, []);
+}

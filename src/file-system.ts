@@ -9,6 +9,7 @@ import { chmod, chown } from './operations/permissions';
 import { textOptions } from './operations/read';
 import { remove } from './operations/remove';
 import { symlink } from './operations/symlink';
+import { walk } from './operations/walk';
 import type { FileSystem } from './types';
 
 /** Capture the working directory once. Creating a context never touches disk. */
@@ -56,6 +57,9 @@ export function createFs(directory = process.cwd()): FileSystem {
       await fs.writeFile(resolve(file), data, options);
     },
     readdir,
+    async *walk(dir = '.', options) {
+      yield* walk(resolve(dir), options);
+    },
     async mkdir(dir = '.', options) {
       await mkdir(resolve(dir), options);
     },

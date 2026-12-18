@@ -44,6 +44,21 @@ export interface WriteOptions {
   signal?: AbortSignal;
 }
 
+export interface WalkOptions {
+  signal?: AbortSignal;
+  symlinks?: SymlinkPolicy;
+  maxDepth?: number;
+}
+
+export interface WalkEntry {
+  readonly path: string;
+  readonly name: string;
+  readonly depth: number;
+  isFile(): boolean;
+  isDirectory(): boolean;
+  isSymbolicLink(): boolean;
+}
+
 export interface FileSystemPaths {
   readonly pwd: string;
   resolve(path: string): string;
@@ -54,6 +69,7 @@ export type Directory = string | FileSystemPaths;
 export interface FileSystem extends FileSystemPaths {
   readonly sync: FileSystemSync;
   at(path: string): FileSystem;
+  walk(path?: string, options?: WalkOptions): AsyncIterableIterator<WalkEntry>;
   exists(path: string): Promise<boolean>;
   access(path: string, mode?: AccessMode): Promise<void>;
   stat(path: string): Promise<Stats>;
@@ -78,6 +94,7 @@ export interface FileSystem extends FileSystemPaths {
 
 export interface FileSystemSync extends FileSystemPaths {
   at(path: string): FileSystemSync;
+  walk(path?: string, options?: WalkOptions): IterableIterator<WalkEntry>;
   exists(path: string): boolean;
   access(path: string, mode?: AccessMode): void;
   stat(path: string): Stats;

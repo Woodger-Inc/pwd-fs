@@ -8,6 +8,7 @@ import { chmodSync, chownSync } from './operations/permissions';
 import { textOptions } from './operations/read';
 import { removeSync } from './operations/remove';
 import { symlinkSync } from './operations/symlink';
+import { walkSync } from './operations/walk';
 import type { FileSystemSync } from './types';
 
 export function createSync(pwd: string): FileSystemSync {
@@ -50,6 +51,7 @@ export function createSync(pwd: string): FileSystemSync {
       fs.writeFileSync(resolve(file), data, options);
     },
     readdir,
+    walk: (dir = '.', options) => walkSync(resolve(dir), options),
     mkdir: (dir = '.', options) => mkdirSync(resolve(dir), options),
     copyInto(source, directory, options) {
       const src = resolve(source);
