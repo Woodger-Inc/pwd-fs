@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { createFs } from '../index';
+import { createFs, type SymlinkPolicy } from '../index';
 import { createTmpDir, createFixtureTree, removeFixtureTree } from '../test-utils';
 
 const pfs = createFs();
@@ -429,6 +429,42 @@ describe('copy permissions', { skip: process.platform === 'win32' }, () => {
 });
 
 describe('copyTo', () => {
+  it('rejects an unknown link policy before replacing an existing file', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    files.sync.write('src', 'new');
+    files.sync.write('dest', 'keep');
+    const options = { overwrite: true, symlinks: 'invalid' as SymlinkPolicy };
+
+    await assert.rejects(files.copyTo('src', 'dest', options), TypeError);
+    assert.throws(() => files.sync.copyTo('src', 'dest', options), TypeError);
+    assert.strictEqual(files.sync.read('dest'), 'keep');
+  });
+
+  it('removes the incomplete file after a read failure', {
+    skip: process.platform === 'win32'
+  }, async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+
+    for (const context of [files, files.sync]) {
+      files.sync.write('src', 'data');
+
+      // A directory can be opened for reading on POSIX but fails on the first read.
+      const attempt = async () => context.copyTo('src', 'dest', {
+        filter() {
+          files.sync.remove('src');
+          files.sync.mkdir('src');
+          return true;
+        }
+      });
+
+      await assert.rejects(attempt, { code: 'EISDIR' });
+      assert.strictEqual(files.sync.exists('dest'), false);
+      files.sync.remove('src');
+    }
+  });
+
   it('copies empty files and binary data across buffer boundaries without clobbering collisions', async (t) => {
     const files = createFs(createTmpDir());
     t.after(() => removeFixtureTree(files.pwd));

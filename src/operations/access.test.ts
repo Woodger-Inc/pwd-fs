@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { createFs } from '../index';
+import { createFs, type AccessMode } from '../index';
 import { createTmpDir, createFixtureTree, removeFixtureTree } from '../test-utils';
 
 const pfs = createFs();
@@ -79,6 +79,13 @@ describe('exists and access', () => {
 });
 
 describe('access failures', () => {
+  it('rejects an unsupported access mode before checking the path', async () => {
+    const mode = 'invalid' as AccessMode;
+
+    await assert.rejects(pfs.access('.', mode), TypeError);
+    assert.throws(() => pfs.sync.access('.', mode), TypeError);
+  });
+
   it('only returns false for missing entries', async (t) => {
     const files = createFs(createTmpDir());
     t.after(() => removeFixtureTree(files.pwd));

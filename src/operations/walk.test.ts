@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { createFs, type WalkEntry } from '../index';
+import { createFs, type SymlinkPolicy, type WalkEntry } from '../index';
 import { createTmpDir, removeFixtureTree } from '../test-utils';
 
 async function collect(entries: AsyncIterable<WalkEntry>) {
@@ -11,6 +11,43 @@ async function collect(entries: AsyncIterable<WalkEntry>) {
 }
 
 describe('walk', () => {
+  it('rejects unknown link policies when iteration starts', async () => {
+    const files = createFs();
+    const options = { symlinks: 'invalid' as SymlinkPolicy };
+
+    await assert.rejects(files.walk('.', options).next(), TypeError);
+    assert.throws(() => files.sync.walk('.', options).next(), TypeError);
+  });
+
+  it('requires a directory at the starting path', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    files.sync.write('file', 'text');
+    const error = { code: 'ENOTDIR', path: files.resolve('file') };
+
+    await assert.rejects(files.walk('file').next(), error);
+    assert.throws(() => files.sync.walk('file').next(), error);
+  });
+
+  it('applies the link policy to the starting directory', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    files.sync.write('dir/file', '', { parents: true });
+    files.sync.symlink('dir', 'link');
+    const error = { code: 'ENOTDIR', path: files.resolve('link') };
+
+    await assert.rejects(files.walk('link').next(), error);
+    assert.throws(() => files.sync.walk('link').next(), error);
+
+    for (const context of [files, files.sync]) {
+      const skipped = await Array.fromAsync(context.walk('link', { symlinks: 'skip' }));
+      const followed = await Array.fromAsync(context.walk('link', { symlinks: 'follow' }));
+
+      assert.deepStrictEqual(skipped, []);
+      assert.deepStrictEqual(followed.map(entry => entry.path), [path.join('link', 'file')]);
+    }
+  });
+
   it('reports paths relative to pwd and depth relative to the walk root', async (t) => {
     const files = createFs(createTmpDir());
     t.after(() => removeFixtureTree(files.pwd));

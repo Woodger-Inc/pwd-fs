@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { createFs } from '../index';
+import { createFs, type PermissionOptions } from '../index';
 import { createTmpDir, createFixtureTree, removeFixtureTree } from '../test-utils';
 
 const pfs = createFs();
@@ -28,6 +28,14 @@ describe('chmod', () => {
 
   afterEach(() => {
     removeFixtureTree(tmpDir);
+  });
+
+  it('rejects preserving links when changing permissions', async () => {
+    const options = { symlinks: 'preserve' } as unknown as PermissionOptions;
+    const file = path.join(tmpDir, 'tings.txt');
+
+    await assert.rejects(pfs.chmod(file, 0o600, options), TypeError);
+    assert.throws(() => pfs.sync.chmod(file, 0o600, options), TypeError);
   });
 
   itUnix('updates directory and nested file modes recursively', async () => {
