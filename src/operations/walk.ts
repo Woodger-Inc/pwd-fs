@@ -50,7 +50,11 @@ function ancestorsOfChildren(entry: Entry, parents: readonly Stats[]) {
 }
 
 /** Yield a directory before reading its children, so stopping early avoids further descent. */
-export async function* walk(pwd: string, root: string, options: WalkOptions = {}): AsyncGenerator<WalkEntry> {
+export async function* walk(
+  pwd: string,
+  root: string,
+  options: WalkOptions = {}
+): AsyncGenerator<WalkEntry> {
   const { signal, maxDepth, symlinks } = settings(options);
   const excluded = exclusions(root, options.exclude);
 
@@ -79,7 +83,11 @@ export async function* walk(pwd: string, root: string, options: WalkOptions = {}
 }
 
 /** Traverse lazily in native sibling order without allocating a list of all descendants. */
-export function* walkSync(pwd: string, root: string, options: WalkOptions = {}): Generator<WalkEntry> {
+export function* walkSync(
+  pwd: string,
+  root: string,
+  options: WalkOptions = {}
+): Generator<WalkEntry> {
   const { signal, maxDepth, symlinks } = settings(options);
   const excluded = exclusions(root, options.exclude);
 

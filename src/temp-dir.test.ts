@@ -2,7 +2,12 @@ import { strict as assert } from 'node:assert';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { createFs, createTempFs, type TemporaryFileSystem, type TemporaryFileSystemSync } from './index';
+import {
+  createFs,
+  createTempFs,
+  type TemporaryFileSystem,
+  type TemporaryFileSystemSync
+} from './index';
 import { createTmpDir, removeFixtureTree } from './test-utils';
 
 describe('createTempFs', () => {
@@ -37,7 +42,10 @@ describe('FileSystem', () => {
         await first.at('nested').write('data', 'text', { parents: true });
         assert.strictEqual(first.sync.read('nested/data'), 'text');
         await first.symlink('../keep', 'link');
-        await assert.rejects(first.remove('.', { recursive: true }), { code: 'ERR_FS_PROTECTED_PATH' });
+        await assert.rejects(
+          first.remove('.', { recursive: true }),
+          { code: 'ERR_FS_PROTECTED_PATH' }
+        );
         await second.write('discard', '');
         await second.remove('discard');
         assert.deepStrictEqual(second.sync.readdir(), []);
@@ -84,7 +92,18 @@ describe('FileSystem', () => {
       t.after(() => removeFixtureTree(parent.pwd));
       await assert.rejects(parent.at('missing').tempDir(), { code: 'ENOENT' });
       assert.throws(() => parent.sync.at('missing').tempDir(), { code: 'ENOENT' });
-      for (const prefix of ['', '.', '..', '../escape', 'sub/prefix', 'sub\\prefix', 'C:prefix', 'bad\0name']) {
+      const prefixes = [
+        '',
+        '.',
+        '..',
+        '../escape',
+        'sub/prefix',
+        'sub\\prefix',
+        'C:prefix',
+        'bad\0name'
+      ];
+
+      for (const prefix of prefixes) {
         await assert.rejects(parent.tempDir(prefix), TypeError);
         assert.throws(() => parent.sync.tempDir(prefix), TypeError);
       }

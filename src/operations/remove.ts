@@ -33,7 +33,12 @@ function keepRoot(entry: Entry, empty: boolean) {
 }
 
 /** Check both lexical and resolved directory paths before allowing removal to descend. */
-export async function remove(pwd: string, file: string, options: RemoveOptions = {}, empty = false) {
+export async function remove(
+  pwd: string,
+  file: string,
+  options: RemoveOptions = {},
+  empty = false
+) {
   checkRemoval(pwd, file, empty);
   const recursive = empty || options.recursive === true;
   await traverse(file, { ...options, symlinks: 'preserve', recursive }, {

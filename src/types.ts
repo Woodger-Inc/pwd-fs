@@ -50,10 +50,16 @@ export interface ChownOptions extends PermissionOptions {
 
 /** Options shared by copyInto and copyTo for files, links and directory trees. */
 export interface CopyOptions extends TraversalOptions {
-  /** Skip matches before filtering or following links. Match descendants relative to the source and the source by basename. */
+  /**
+   * Skip matches before filtering or following links. Match descendants relative to the source
+   * and the source by basename.
+   */
   exclude?: readonly string[];
 
-  /** Remove an existing destination before copying. Defaults to false. Directories are never merged. */
+  /**
+   * Remove an existing destination before copying. Defaults to false. Directories are never
+   * merged.
+   */
   overwrite?: boolean;
 
   /** On POSIX, mask the source rwx bits. Omit to let the OS apply the process umask. */
@@ -62,7 +68,10 @@ export interface CopyOptions extends TraversalOptions {
   /** Defaults to 'preserve'. Following a cycle raises ELOOP. */
   symlinks?: SymlinkPolicy;
 
-  /** Receives absolute source and final destination paths. Return false synchronously to skip a subtree. */
+  /**
+   * Receives absolute source and final destination paths. Return false synchronously to skip a
+   * subtree.
+   */
   filter?: (source: string, destination: string) => boolean;
 }
 
@@ -74,7 +83,10 @@ export interface CopyToOptions extends CopyOptions {
 
 /** Creation settings for all missing directories in a path. */
 export interface MkdirOptions {
-  /** On POSIX, override the process umask for new directories only. Omit for native creation permissions. */
+  /**
+   * On POSIX, override the process umask for new directories only. Omit for native creation
+   * permissions.
+   */
   umask?: number;
 }
 
@@ -94,7 +106,8 @@ export interface ReadOptions {
 export type Decoder<T> = (value: unknown) => T;
 
 /** A decoder used by synchronous reads must not produce a promise. */
-export type SyncDecoder<T> = Decoder<T> & (Extract<T, PromiseLike<unknown>> extends never ? unknown : never);
+export type SyncDecoder<T> = Decoder<T>
+  & (Extract<T, PromiseLike<unknown>> extends never ? unknown : never);
 
 /** Outcome of a text, binary or JSON write. */
 export type WriteResult = 'written' | 'unchanged';
@@ -113,7 +126,9 @@ export interface WriteOptions {
   /** Skip writing identical bytes and return 'unchanged'. Defaults to false. Requires flag 'w'. */
   ifChanged?: boolean;
 
-  /** Write a temporary file and rename it over the target. Defaults to false. Links are rejected. */
+  /**
+   * Write a temporary file and rename it over the target. Defaults to false. Links are rejected.
+   */
   atomic?: boolean;
 
   /** Creation mode before the process umask. Defaults to 0o666. Existing rwx bits are preserved. */
@@ -122,7 +137,10 @@ export interface WriteOptions {
   /** Encoding for string data. Defaults to 'utf8'. */
   encoding?: BufferEncoding;
 
-  /** Defaults to 'w'. Use 'a' to append or 'wx' for exclusive creation. Atomic or conditional writes only accept 'w'. */
+  /**
+   * Defaults to 'w'. Use 'a' to append or 'wx' for exclusive creation. Atomic or conditional
+   * writes only accept 'w'.
+   */
   flag?: string;
 
   /** Request cancellation. An interrupted ordinary write can leave partial data. */
@@ -143,7 +161,10 @@ export interface GlobOptions {
 
 /** Controls the depth and link handling of a lazy directory walk. */
 export interface WalkOptions {
-  /** Glob patterns relative to the starting directory. Exclude matches and their descendants before filtering. */
+  /**
+   * Glob patterns relative to the starting directory. Exclude matches and their descendants
+   * before filtering.
+   */
   exclude?: readonly string[];
 
   /** Return false to skip an entry and its descendants. Runs synchronously. */
@@ -155,14 +176,20 @@ export interface WalkOptions {
   /** Defaults to 'preserve'. Following a cycle raises ELOOP. */
   symlinks?: SymlinkPolicy;
 
-  /** Maximum depth relative to the starting directory. Zero yields nothing. Omit for unlimited depth. */
+  /**
+   * Maximum depth relative to the starting directory. Zero yields nothing. Omit for unlimited
+   * depth.
+   */
   maxDepth?: number;
 }
 
 /** Entry classification after applying the walk's symlink policy. */
 export type EntryType = 'file' | 'directory' | 'symlink' | 'other';
 
-/** A descendant as observed during traversal. The selected link policy determines the reported file type. */
+/**
+ * A descendant as observed during traversal. The selected link policy determines the reported
+ * file type.
+ */
 export interface WalkEntry {
   /** Path relative to the context's pwd, including any starting subdirectory. */
   readonly path: string;
@@ -194,7 +221,10 @@ export interface FileSystemPaths {
   /** Absolute base directory captured when the context was created. */
   readonly pwd: string;
 
-  /** Resolve a path against pwd without accessing the filesystem. Absolute paths can point outside pwd. */
+  /**
+   * Resolve a path against pwd without accessing the filesystem. Absolute paths can point outside
+   * pwd.
+   */
   resolve(path: string): string;
 }
 
@@ -209,7 +239,10 @@ export interface FileSystem extends FileSystemPaths {
   /** Derive a new context without changing this one or creating any directories. */
   at(path: string): FileSystem;
 
-  /** Create a unique child of pwd. Use `await using` to remove the directory and its contents on scope exit. */
+  /**
+   * Create a unique child of pwd. Use `await using` to remove the directory and its contents on
+   * scope exit.
+   */
   tempDir(prefix?: string): Promise<TemporaryFileSystem>;
 
   /** Visit descendants depth first, excluding the starting directory. Defaults to `pwd`. */
@@ -221,7 +254,10 @@ export interface FileSystem extends FileSystemPaths {
   /** Follow links and return false only for ENOENT. Other errors propagate. */
   exists(path: string): Promise<boolean>;
 
-  /** Check one mode for the current process. Defaults to existence ('e'). A failed check raises an error. */
+  /**
+   * Check one mode for the current process. Defaults to existence ('e'). A failed check raises an
+   * error.
+   */
   access(path: string, mode?: AccessMode): Promise<void>;
 
   /** Return metadata for the target, following symbolic links. */
@@ -272,28 +308,43 @@ export interface FileSystem extends FileSystemPaths {
   /** List immediate entry names as raw bytes. Pass `'.'` for the context directory. */
   readdir(path: string, options: { encoding: null }): Promise<Buffer[]>;
 
-  /** Create missing parents and the directory itself. Defaults to pwd. Existing directories keep their mode. */
+  /**
+   * Create missing parents and the directory itself. Defaults to pwd. Existing directories keep
+   * their mode.
+   */
   mkdir(path?: string, options?: MkdirOptions): Promise<void>;
 
   /** Copy into an existing directory using the source basename. Pass a path or another context. */
   copyInto(source: string, directory: Directory, options?: CopyOptions): Promise<void>;
 
-  /** Copy to the exact destination. Set parents to create missing directories. Overlap raises ERR_FS_PATH_OVERLAP. */
+  /**
+   * Copy to the exact destination. Set parents to create missing directories. Overlap raises
+   * ERR_FS_PATH_OVERLAP.
+   */
   copyTo(source: string, destination: string, options?: CopyToOptions): Promise<void>;
 
   /** Move an entry to an exact destination path using the filesystem rename operation. */
   rename(source: string, destination: string): Promise<void>;
 
-  /** Delete a file, link or empty directory. Non-empty directories require recursive. Protect pwd and its ancestors. */
+  /**
+   * Delete a file, link or empty directory. Non-empty directories require recursive. Protect pwd
+   * and its ancestors.
+   */
   remove(path: string, options?: RemoveOptions): Promise<void>;
 
   /** Delete all children but keep the starting directory. A link at the root raises ENOTDIR. */
   emptyDir(path: string, options?: TraversalOptions): Promise<void>;
 
-  /** Set the numeric mode on one entry. Set `recursive` to apply the same mode to all selected descendants. */
+  /**
+   * Set the numeric mode on one entry. Set `recursive` to apply the same mode to all selected
+   * descendants.
+   */
   chmod(path: string, mode: number, options?: PermissionOptions): Promise<void>;
 
-  /** Set owner or group on one entry or a tree. On Windows only the named entry is checked for existence. */
+  /**
+   * Set owner or group on one entry or a tree. On Windows only the named entry is checked for
+   * existence.
+   */
   chown(path: string, options?: ChownOptions): Promise<void>;
 
   /** Create a link at `path`. Resolve both `target` and `path` against `pwd`. */
@@ -302,7 +353,9 @@ export interface FileSystem extends FileSystemPaths {
   /** Read the stored target of a symbolic link as text. Defaults to UTF-8. */
   readlink(path: string, options?: { encoding?: BufferEncoding }): Promise<string>;
 
-  /** Resolve an existing path to its canonical absolute path, following links. Defaults to UTF-8. */
+  /**
+   * Resolve an existing path to its canonical absolute path, following links. Defaults to UTF-8.
+   */
   realpath(path: string, options?: { encoding?: BufferEncoding }): Promise<string>;
 }
 
@@ -311,7 +364,10 @@ export interface FileSystemSync extends FileSystemPaths {
   /** Derive a new context without changing this one or creating any directories. */
   at(path: string): FileSystemSync;
 
-  /** Create a unique child of pwd. Use `using` to remove the directory and its contents on scope exit. */
+  /**
+   * Create a unique child of pwd. Use `using` to remove the directory and its contents on scope
+   * exit.
+   */
   tempDir(prefix?: string): TemporaryFileSystemSync;
 
   /** Visit descendants depth first, excluding the starting directory. Defaults to `pwd`. */
@@ -323,7 +379,10 @@ export interface FileSystemSync extends FileSystemPaths {
   /** Follow links and return false only for ENOENT. Other errors propagate. */
   exists(path: string): boolean;
 
-  /** Check one mode for the current process. Defaults to existence ('e'). A failed check raises an error. */
+  /**
+   * Check one mode for the current process. Defaults to existence ('e'). A failed check raises an
+   * error.
+   */
   access(path: string, mode?: AccessMode): void;
 
   /** Return metadata for the target, following symbolic links. */
@@ -374,28 +433,43 @@ export interface FileSystemSync extends FileSystemPaths {
   /** List immediate entry names as raw bytes. Pass `'.'` for the context directory. */
   readdir(path: string, options: { encoding: null }): Buffer[];
 
-  /** Create missing parents and the directory itself. Defaults to pwd. Existing directories keep their mode. */
+  /**
+   * Create missing parents and the directory itself. Defaults to pwd. Existing directories keep
+   * their mode.
+   */
   mkdir(path?: string, options?: MkdirOptions): void;
 
   /** Copy into an existing directory using the source basename. Pass a path or another context. */
   copyInto(source: string, directory: Directory, options?: CopyOptions): void;
 
-  /** Copy to the exact destination. Set parents to create missing directories. Overlap raises ERR_FS_PATH_OVERLAP. */
+  /**
+   * Copy to the exact destination. Set parents to create missing directories. Overlap raises
+   * ERR_FS_PATH_OVERLAP.
+   */
   copyTo(source: string, destination: string, options?: CopyToOptions): void;
 
   /** Move an entry to an exact destination path using the filesystem rename operation. */
   rename(source: string, destination: string): void;
 
-  /** Delete a file, link or empty directory. Non-empty directories require recursive. Protect pwd and its ancestors. */
+  /**
+   * Delete a file, link or empty directory. Non-empty directories require recursive. Protect pwd
+   * and its ancestors.
+   */
   remove(path: string, options?: RemoveOptions): void;
 
   /** Delete all children but keep the starting directory. A link at the root raises ENOTDIR. */
   emptyDir(path: string, options?: TraversalOptions): void;
 
-  /** Set the numeric mode on one entry. Set `recursive` to apply the same mode to all selected descendants. */
+  /**
+   * Set the numeric mode on one entry. Set `recursive` to apply the same mode to all selected
+   * descendants.
+   */
   chmod(path: string, mode: number, options?: PermissionOptions): void;
 
-  /** Set owner or group on one entry or a tree. On Windows only the named entry is checked for existence. */
+  /**
+   * Set owner or group on one entry or a tree. On Windows only the named entry is checked for
+   * existence.
+   */
   chown(path: string, options?: ChownOptions): void;
 
   /** Create a link at `path`. Resolve both `target` and `path` against `pwd`. */
@@ -404,7 +478,9 @@ export interface FileSystemSync extends FileSystemPaths {
   /** Read the stored target of a symbolic link as text. Defaults to UTF-8. */
   readlink(path: string, options?: { encoding?: BufferEncoding }): string;
 
-  /** Resolve an existing path to its canonical absolute path, following links. Defaults to UTF-8. */
+  /**
+   * Resolve an existing path to its canonical absolute path, following links. Defaults to UTF-8.
+   */
   realpath(path: string, options?: { encoding?: BufferEncoding }): string;
 }
 

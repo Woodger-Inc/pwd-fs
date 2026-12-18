@@ -42,7 +42,11 @@ export async function chown(file: string, options: ChownOptions = {}) {
   }
   await traverse(file, permissionTree(options), {
     /** Read defaults from this entry because sibling ownership can differ. */
-    leave: entry => fsp.chown(entry.path, options.uid ?? entry.stats.uid, options.gid ?? entry.stats.gid)
+    leave: entry => fsp.chown(
+      entry.path,
+      options.uid ?? entry.stats.uid,
+      options.gid ?? entry.stats.gid
+    )
   });
 }
 
@@ -54,6 +58,10 @@ export function chownSync(file: string, options: ChownOptions = {}) {
   }
   traverseSync(file, permissionTree(options), {
     /** Keep the current entry’s owner or group when the corresponding ID is omitted. */
-    leave: entry => fs.chownSync(entry.path, options.uid ?? entry.stats.uid, options.gid ?? entry.stats.gid)
+    leave: entry => fs.chownSync(
+      entry.path,
+      options.uid ?? entry.stats.uid,
+      options.gid ?? entry.stats.gid
+    )
   });
 }

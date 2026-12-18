@@ -62,13 +62,19 @@ describe('FileSystem', () => {
           undefined
         );
         const signal = AbortSignal.abort(Object.assign(new Error('cancelled'), { code: 'ENOENT' }));
-        await assert.rejects(files.remove('file', { ...options, signal }), { message: 'cancelled' });
-        assert.throws(() => files.sync.remove('file', { ...options, signal }), { message: 'cancelled' });
+        await assert.rejects(
+          files.remove('file', { ...options, signal }),
+          { message: 'cancelled' }
+        );
+        assert.throws(
+          () => files.sync.remove('file', { ...options, signal }),
+          { message: 'cancelled' }
+        );
       }
       assert.strictEqual(files.sync.read('file'), 'keep');
     });
 
-    it('protects the context and ancestors before visiting children, including through aliases', async () => {
+    it('protects the context and its ancestors through aliases', async () => {
       const root = pfs.at(tmpDir);
       const files = root.at('base/project');
       files.sync.write('file', 'keep', { parents: true });

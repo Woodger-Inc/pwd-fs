@@ -199,7 +199,10 @@ describe('FileSystem', () => {
       assert.strictEqual(await files.write(file, bytes, options), 'written');
       fs.utimesSync(files.resolve(file), 1, 1);
       const before = files.sync.stat(file);
-      assert.strictEqual(await files.write(file, '00ff', { ...options, encoding: 'hex', atomic: true }), 'unchanged');
+      assert.strictEqual(
+        await files.write(file, '00ff', { ...options, encoding: 'hex', atomic: true }),
+        'unchanged'
+      );
       assert.strictEqual(files.sync.write(file, bytes, options), 'unchanged');
       const after = files.sync.stat(file);
       assert.strictEqual(after.mtimeMs, before.mtimeMs);
@@ -239,7 +242,7 @@ describe('FileSystem', () => {
       await assert.rejects(files.write('out/file', 'x', options), { code: 'EEXIST' });
     });
 
-    it('follows ordinary links but still rejects atomic writes to identical link targets', async () => {
+    it('rejects atomic writes through links even for identical bytes', async () => {
       const files = pfs.at(tmpDir);
       files.sync.write('text', 'same');
       files.sync.symlink('text', 'link');
@@ -261,7 +264,10 @@ describe('FileSystem', () => {
           if (entry.type !== 'file') continue;
           const data = await src.read(entry.path);
           const output = entry.path.replace(/\.ts$/, '.js');
-          assert.strictEqual(await dist.write(output, data, { parents: true, ifChanged: true }), result);
+          assert.strictEqual(
+            await dist.write(output, data, { parents: true, ifChanged: true }),
+            result
+          );
         }
         assert.strictEqual(await dist.read('nested/file.js'), 'hello');
         assert.strictEqual(src.sync.exists('nested/file.js'), false);

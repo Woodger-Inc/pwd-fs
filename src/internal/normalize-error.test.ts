@@ -11,7 +11,9 @@ describe('normalizeError', () => {
   });
 
   it('preserves errors from another JavaScript context', () => {
-    const reason: unknown = runInNewContext("Object.assign(new Error('missing'), { code: 'ENOENT' })");
+    const reason: unknown = runInNewContext(
+      'Object.assign(new Error("missing"), { code: "ENOENT" })'
+    );
 
     assert.strictEqual(normalizeError(reason), reason);
   });

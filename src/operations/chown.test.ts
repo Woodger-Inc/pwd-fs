@@ -56,7 +56,7 @@ describe('FileSystem', () => {
     });
 
     for (const sync of [false, true]) {
-      it(`preserves a child's own group when only uid is provided (sync ${String(sync)})`, async (t) => {
+      it(`preserves the child group for a uid-only change (sync ${String(sync)})`, async (t) => {
         const { uid, gid } = fs.statSync(tmpDir);
         const childGid = process.getgroups?.().find((group) => group !== gid);
         if (childGid === undefined) {

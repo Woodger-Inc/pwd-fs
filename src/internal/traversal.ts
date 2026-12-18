@@ -57,7 +57,11 @@ export function descend(entry: Entry, ancestors: readonly Stats[]): readonly Sta
 }
 
 /** Share one concurrency budget across branches and drain active work before reporting failure. */
-export async function traverse(root: string, options: TreeOptions, visitor: Visitor<Promise<boolean | void>>) {
+export async function traverse(
+  root: string,
+  options: TreeOptions,
+  visitor: Visitor<Promise<boolean | void>>
+) {
   const { signal, symlinks = 'preserve', concurrency = 8, recursive = true } = options;
   checkPolicy(symlinks);
   if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
@@ -71,7 +75,11 @@ export async function traverse(root: string, options: TreeOptions, visitor: Visi
   };
 
   /** Apply child selection before stat, then bracket descent with the visitor hooks. */
-  async function visitEntry(file: string, parents: readonly Stats[], budget: number): Promise<void> {
+  async function visitEntry(
+    file: string,
+    parents: readonly Stats[],
+    budget: number
+  ): Promise<void> {
     check();
     if (parents.length && visitor.includeChild?.(file) === false) return;
     const stats = symlinks === 'follow' ? await fsp.stat(file) : await fsp.lstat(file);

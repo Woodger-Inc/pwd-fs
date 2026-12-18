@@ -26,7 +26,11 @@ function relativePath(pwd: string, entry: Dirent) {
 }
 
 /** Yield matches lazily and check cancellation even when the query yields no entries. */
-export async function* glob(pwd: string, pattern: string | readonly string[], options: GlobOptions = {}) {
+export async function* glob(
+  pwd: string,
+  pattern: string | readonly string[],
+  options: GlobOptions = {}
+) {
   const { type, signal } = options;
   for await (const entry of fsp.glob(pattern, settings(pwd, options))) {
     signal?.throwIfAborted();
@@ -38,7 +42,11 @@ export async function* glob(pwd: string, pattern: string | readonly string[], op
 }
 
 /** Collect the filtered paths in native enumeration order. */
-export function globSync(pwd: string, pattern: string | readonly string[], options: GlobOptions = {}) {
+export function globSync(
+  pwd: string,
+  pattern: string | readonly string[],
+  options: GlobOptions = {}
+) {
   const { type } = options;
   const matches: string[] = [];
   for (const entry of fs.globSync(pattern, settings(pwd, options))) {

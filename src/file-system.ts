@@ -72,8 +72,13 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
   /** Preserve filenames as raw bytes when the caller explicitly requests null encoding. */
   function readdir(dir: string, options: { encoding: null }): Promise<Buffer[]>;
   /** Translate the public null encoding into the native buffer option. */
-  async function readdir(dir = '.', { encoding = 'utf8' }: { encoding?: BufferEncoding | null } = {}): Promise<string[] | Buffer[]> {
-    return encoding === null ? fs.readdir(resolve(dir), { encoding: 'buffer' }) : fs.readdir(resolve(dir), { encoding });
+  async function readdir(
+    dir = '.',
+    { encoding = 'utf8' }: { encoding?: BufferEncoding | null } = {}
+  ): Promise<string[] | Buffer[]> {
+    return encoding === null
+      ? fs.readdir(resolve(dir), { encoding: 'buffer' })
+      : fs.readdir(resolve(dir), { encoding });
   }
 
   return Object.freeze<FileSystem>({

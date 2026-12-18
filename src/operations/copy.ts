@@ -48,7 +48,10 @@ function refreshDirectory(entry: Entry, current: fs.Stats) {
 
 /** Check exclusions, filters and followed links before replacing a target or creating parents. */
 function needsPreflight({ overwrite, parents, symlinks, filter, exclude }: CopyToOptions) {
-  return Boolean((overwrite && (filter || exclude?.length)) || ((overwrite || parents) && symlinks === 'follow'));
+  return Boolean(
+    (overwrite && (filter || exclude?.length))
+    || ((overwrite || parents) && symlinks === 'follow')
+  );
 }
 
 // Preflight must skip the same branches as the actual copy, including
@@ -57,7 +60,9 @@ function copyFilter(src: string, dest: string, options: CopyToOptions) {
   options.signal?.throwIfAborted();
   const excluded = exclusions(src, options.exclude);
   if (excluded(src)) return undefined;
-  const decisions = needsPreflight(options) && options.filter ? new Map<string, boolean>() : undefined;
+  const decisions = needsPreflight(options) && options.filter
+    ? new Map<string, boolean>()
+    : undefined;
   /** Reuse preflight decisions so the filter runs at most once per included path. */
   return (file: string) => {
     if (excluded(file)) return false;
@@ -87,7 +92,9 @@ async function copyLink(src: string, dest: string) {
 
 /** Copy a link without requiring its target to exist on POSIX. */
 function copyLinkSync(src: string, dest: string) {
-  const type = process.platform === 'win32' ? linkType(fs.statSync(src, { throwIfNoEntry: false })) : undefined;
+  const type = process.platform === 'win32'
+    ? linkType(fs.statSync(src, { throwIfNoEntry: false }))
+    : undefined;
   fs.symlinkSync(fs.readlinkSync(src), dest, type);
 }
 
@@ -116,7 +123,9 @@ export async function copy(pwd: string, src: string, dest: string, options: Copy
             includeChild,
             /** Reject followed sources inside the destination before it can be removed. */
             async enter(child) {
-              if (symlinks === 'follow') checkOverlap(await fsp.realpath(child.path), target);
+              if (symlinks === 'follow') {
+                checkOverlap(await fsp.realpath(child.path), target);
+              }
             }
           });
         }
@@ -126,7 +135,9 @@ export async function copy(pwd: string, src: string, dest: string, options: Copy
           refreshDirectory(entry, await stat(src));
         }
       }
-      if (symlinks === 'follow') checkOverlap(await fsp.realpath(entry.path), target);
+      if (symlinks === 'follow') {
+        checkOverlap(await fsp.realpath(entry.path), target);
+      }
       signal?.throwIfAborted();
       if (entry.depth === 0 && overwrite) {
         if (entry.stats.isSymbolicLink()) {
@@ -141,8 +152,12 @@ export async function copy(pwd: string, src: string, dest: string, options: Copy
         signal?.throwIfAborted();
       }
       if (entry.stats.isDirectory()) {
-        if (process.platform === 'win32') await fsp.mkdir(file);
-        else directoryModes.set(entry, await createDirectory(entry, file, umask));
+        if (process.platform === 'win32') {
+          await fsp.mkdir(file);
+        }
+        else {
+          directoryModes.set(entry, await createDirectory(entry, file, umask));
+        }
       }
       else if (entry.stats.isSymbolicLink()) {
         await copyLink(entry.path, file);
@@ -155,7 +170,9 @@ export async function copy(pwd: string, src: string, dest: string, options: Copy
     /** Restore the final mode only after all writes in this directory have settled. */
     async leave(entry) {
       const mode = directoryModes.get(entry);
-      if (mode !== undefined && mode !== 0o700) await fsp.chmod(destination(src, dest, entry), mode);
+      if (mode !== undefined && mode !== 0o700) {
+        await fsp.chmod(destination(src, dest, entry), mode);
+      }
     }
   });
 }
@@ -184,7 +201,9 @@ export function copySync(pwd: string, src: string, dest: string, options: CopyTo
             includeChild,
             /** Protect followed targets during the replacement check. */
             enter(child) {
-              if (symlinks === 'follow') checkOverlap(fs.realpathSync(child.path), target);
+              if (symlinks === 'follow') {
+                checkOverlap(fs.realpathSync(child.path), target);
+              }
             }
           });
         }
@@ -194,7 +213,9 @@ export function copySync(pwd: string, src: string, dest: string, options: CopyTo
           refreshDirectory(entry, stat(src));
         }
       }
-      if (symlinks === 'follow') checkOverlap(fs.realpathSync(entry.path), target);
+      if (symlinks === 'follow') {
+        checkOverlap(fs.realpathSync(entry.path), target);
+      }
       signal?.throwIfAborted();
       if (entry.depth === 0 && overwrite) {
         try {
@@ -207,8 +228,12 @@ export function copySync(pwd: string, src: string, dest: string, options: CopyTo
       }
       if (entry.depth === 0 && parents) fs.mkdirSync(path.dirname(dest), { recursive: true });
       if (entry.stats.isDirectory()) {
-        if (process.platform === 'win32') fs.mkdirSync(file);
-        else directoryModes.set(entry, createDirectorySync(entry, file, umask));
+        if (process.platform === 'win32') {
+          fs.mkdirSync(file);
+        }
+        else {
+          directoryModes.set(entry, createDirectorySync(entry, file, umask));
+        }
       }
       else if (entry.stats.isSymbolicLink()) {
         copyLinkSync(entry.path, file);
@@ -221,7 +246,9 @@ export function copySync(pwd: string, src: string, dest: string, options: CopyTo
     /** Apply a restrictive directory mode only after processing its children. */
     leave(entry) {
       const mode = directoryModes.get(entry);
-      if (mode !== undefined && mode !== 0o700) fs.chmodSync(destination(src, dest, entry), mode);
+      if (mode !== undefined && mode !== 0o700) {
+        fs.chmodSync(destination(src, dest, entry), mode);
+      }
     }
   });
 }

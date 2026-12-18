@@ -11,7 +11,13 @@ import path from 'node:path';
 /** Build a prefix for mkdtemp that stays directly inside the requested directory. */
 export function temporaryPrefix(pwd: string, prefix = 'pwd-fs-') {
   // A prefix is a name fragment. Resolving an empty string or '..' could create a sibling of pwd.
-  if (!prefix || prefix === '.' || prefix === '..' || path.win32.basename(prefix) !== prefix || prefix.includes('\0')) {
+  if (
+    !prefix
+    || prefix === '.'
+    || prefix === '..'
+    || path.win32.basename(prefix) !== prefix
+    || prefix.includes('\0')
+  ) {
     throw new TypeError('Expected a non-empty temporary directory prefix without path components');
   }
   return path.join(pwd, prefix);

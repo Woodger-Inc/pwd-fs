@@ -22,7 +22,10 @@ export function jsonReader<R extends string | undefined>(read: (file: string) =>
   /** Read a JSON value without assuming its shape. */
   function readJson(file: string): Promise<unknown>;
   /** Infer the result from the caller’s decoder, preserving optional reads. */
-  function readJson<T>(file: string, decode: Decoder<T>): Promise<Awaited<T> | Extract<R, undefined>>;
+  function readJson<T>(
+    file: string,
+    decode: Decoder<T>
+  ): Promise<Awaited<T> | Extract<R, undefined>>;
   /** Skip decoding only when the optional reader reports a missing file. */
   async function readJson(file: string, decode?: Decoder<unknown>) {
     const text = await read(file);

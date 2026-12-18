@@ -47,7 +47,10 @@ describe('FileSystem', () => {
     });
 
     it('rejects an invalid mode during recursive traversal', async () => {
-      await assert.rejects(pfs.chmod(tmpDir, -2, { recursive: true }), { code: 'ERR_OUT_OF_RANGE' });
+      await assert.rejects(
+        pfs.chmod(tmpDir, -2, { recursive: true }),
+        { code: 'ERR_OUT_OF_RANGE' }
+      );
     });
 
     it('rejects for a missing resource', async () => {

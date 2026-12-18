@@ -32,7 +32,12 @@ describe('FileSystem', () => {
 
       const patterns = ['**/*.ts', 'lib/*.js'] as const;
       const exclude = ['**/*.test.ts', '**/node_modules/**'] as const;
-      await checkMatches(src, patterns, ['index.ts', path.join('lib', 'main.ts'), path.join('lib', 'other.js')], { exclude });
+      await checkMatches(
+        src,
+        patterns,
+        ['index.ts', path.join('lib', 'main.ts'), path.join('lib', 'other.js')],
+        { exclude }
+      );
       await checkMatches(project, 'src/lib/*.js', [path.join('src', 'lib', 'other.js')]);
       await checkMatches(src, 'index.ts', ['index.ts']);
       await checkMatches(src, '**/*.missing', []);

@@ -50,7 +50,7 @@ describe('traverse', () => {
     assert(peak <= 2);
   });
 
-  it('stops scheduling and drains running operations before rejecting', { timeout: 5000 }, async (t) => {
+  it('drains active work and stops scheduling on failure', { timeout: 5000 }, async (t) => {
     const root = createTmpDir();
     t.after(() => removeFixtureTree(root));
     for (const name of ['a', 'b', 'c', 'd']) fs.writeFileSync(path.join(root, name), '');

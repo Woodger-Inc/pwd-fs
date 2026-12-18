@@ -25,7 +25,12 @@ export function checkOverlap(source: string, target: string) {
 
 // Compare resolved parents with the last component intact. Replacement operates
 // on a destination link itself, even when its target is missing.
-export function checkParents(src: string, dest: string, sourceParent: string, targetParent: string) {
+export function checkParents(
+  src: string,
+  dest: string,
+  sourceParent: string,
+  targetParent: string
+) {
   const source = path.join(sourceParent, path.basename(src));
   const target = path.join(targetParent, path.basename(dest));
   checkOverlap(source, target);

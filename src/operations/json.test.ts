@@ -75,8 +75,9 @@ describe('FileSystem', () => {
       assert.strictEqual(files.sync.readJsonIfExists('nothing'), null);
       await assert.rejects(files.readJson('nothing', count), TypeError);
       assert.throws(() => files.sync.readJson('nothing', count), TypeError);
+      const asyncDecoder = () => Promise.reject(new Error('async'));
       // @ts-expect-error A synchronous reader cannot run asynchronous decoders.
-      assert.throws(() => files.sync.readJson('count', () => Promise.reject(new Error('async'))), TypeError);
+      assert.throws(() => files.sync.readJson('count', asyncDecoder), TypeError);
     });
 
     it('propagates filesystem and parse errors', async (t) => {
@@ -103,7 +104,9 @@ describe('FileSystem', () => {
       const files = createFs(createTmpDir());
       t.after(() => removeFixtureTree(files.pwd));
       const error = Object.assign(new Error('Decoder failure'), { code: 'ENOENT' });
-      const fail = () => { throw error; };
+      const fail = () => {
+        throw error;
+      };
       files.sync.writeJson('data', false);
 
       await assert.rejects(files.readJsonIfExists('data', () => Promise.reject(error)), error);

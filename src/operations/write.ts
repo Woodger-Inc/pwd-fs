@@ -15,7 +15,7 @@ import type { WriteOptions, WriteResult } from '../types';
 function settings({ atomic, parents, ifChanged, ...native }: WriteOptions) {
   native.signal?.throwIfAborted();
   if ((atomic || ifChanged) && native.flag !== undefined && native.flag !== 'w') {
-    throw new TypeError("Atomic and conditional writes only support flag 'w'");
+    throw new TypeError('Atomic and conditional writes only support flag \'w\'');
   }
   return { atomic, parents, ifChanged, native };
 }
@@ -26,7 +26,11 @@ function temporaryName(file: string) {
 }
 
 /** Avoid reading the target when its type or byte length rules out equality. */
-function comparisonBytes(stats: fs.Stats | undefined, data: string | Uint8Array, encoding?: BufferEncoding) {
+function comparisonBytes(
+  stats: fs.Stats | undefined,
+  data: string | Uint8Array,
+  encoding?: BufferEncoding
+) {
   if (!stats?.isFile()) return undefined;
   const bytes = typeof data === 'string' ? Buffer.from(data, encoding) : data;
   return stats.size === bytes.byteLength ? bytes : undefined;

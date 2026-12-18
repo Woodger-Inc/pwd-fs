@@ -52,8 +52,13 @@ export function createSync(pwd: string): FileSystemSync {
   /** Preserve filenames as raw bytes when the caller explicitly requests null encoding. */
   function readdir(dir: string, options: { encoding: null }): Buffer[];
   /** Translate the public null encoding into the native buffer option. */
-  function readdir(dir = '.', { encoding = 'utf8' }: { encoding?: BufferEncoding | null } = {}): string[] | Buffer[] {
-    return encoding === null ? fs.readdirSync(resolve(dir), { encoding: 'buffer' }) : fs.readdirSync(resolve(dir), { encoding });
+  function readdir(
+    dir = '.',
+    { encoding = 'utf8' }: { encoding?: BufferEncoding | null } = {}
+  ): string[] | Buffer[] {
+    return encoding === null
+      ? fs.readdirSync(resolve(dir), { encoding: 'buffer' })
+      : fs.readdirSync(resolve(dir), { encoding });
   }
 
   return Object.freeze<FileSystemSync>({

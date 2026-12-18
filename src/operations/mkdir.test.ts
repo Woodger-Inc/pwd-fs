@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createFs } from '../index';
 import { createTmpDir, createFixtureTree, removeFixtureTree } from '../test-utils';
 
+const itUnix = process.platform === 'win32' ? it.skip : it;
+
 describe('FileSystem', () => {
   describe('#mkdir', () => {
     let tmpDir = '';
@@ -64,7 +66,7 @@ describe('FileSystem', () => {
       await assert.rejects(pfs.mkdir(path.join(tmpDir, 'tings.txt')), { code: 'EEXIST' });
     });
 
-    it('uses the native creation permissions by default and leaves existing parents intact', async () => {
+    it('uses native creation modes and keeps existing parents intact', async () => {
       const files = createFs(tmpDir);
       const initial = files.sync.stat('.').mode;
       fs.mkdirSync(files.resolve('reference'));
@@ -78,7 +80,7 @@ describe('FileSystem', () => {
       assert.strictEqual(files.sync.stat('.').mode, initial);
     });
 
-    it('applies the requested mode to all new directories on Unix', { skip: process.platform === 'win32' }, async () => {
+    itUnix('applies the requested mode to all new directories', async () => {
       const parent = path.join(tmpDir, 'parent');
       const child = path.join(parent, 'child');
       const previousMode = fs.statSync(tmpDir).mode;
@@ -134,7 +136,7 @@ describe('FileSystem', () => {
       assert(exist);
     });
 
-    it('keeps existing directory modes synchronously on Unix', { skip: process.platform === 'win32' }, () => {
+    itUnix('keeps existing directory modes synchronously', () => {
       const parent = path.join(tmpDir, 'parent');
       const child = path.join(parent, 'child');
 

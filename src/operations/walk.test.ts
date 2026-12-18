@@ -65,7 +65,10 @@ describe('FileSystem', () => {
       const nested = [...files.at('src').sync.walk()];
       assert.strictEqual(nested[1]?.path, path.join('nested', 'file'));
       assert.strictEqual(nested[1]?.absolutePath, entries[1]?.absolutePath);
-      assert.deepStrictEqual([...files.sync.walk('src')].map(entry => entry.path), entries.map(entry => entry.path));
+      assert.deepStrictEqual(
+        [...files.sync.walk('src')].map(entry => entry.path),
+        entries.map(entry => entry.path)
+      );
     });
 
     it('limits depth and rejects invalid limits', async (t) => {
@@ -79,7 +82,7 @@ describe('FileSystem', () => {
       assert.throws(() => [...files.sync.walk('.', { maxDepth: 0.5 })], RangeError);
     });
 
-    it('preserves links by default, skips them on request and detects cycles when following', async (t) => {
+    it('preserves or skips links and detects cycles when following them', async (t) => {
       const files = createFs(createTmpDir());
       t.after(() => removeFixtureTree(files.pwd));
       files.sync.symlink('.', 'loop');
@@ -115,7 +118,10 @@ describe('FileSystem', () => {
       assert(!(await iterator.next()).done);
       controller.abort();
       await assert.rejects(iterator.next(), { name: 'AbortError' });
-      assert.throws(() => files.sync.walk('.', { signal: controller.signal }).next(), { name: 'AbortError' });
+      assert.throws(
+        () => files.sync.walk('.', { signal: controller.signal }).next(),
+        { name: 'AbortError' }
+      );
     });
 
     it('skips rejected directories before descending and excludes individual files', async (t) => {
@@ -130,7 +136,10 @@ describe('FileSystem', () => {
         symlinks: 'follow' as const,
         filter: (entry: WalkEntry) => entry.name !== 'ignored' && entry.name !== 'temp'
       };
-      for (const entries of [await collect(files.walk('src', options)), [...files.sync.walk('src', options)]]) {
+      for (const entries of [
+        await collect(files.walk('src', options)),
+        [...files.sync.walk('src', options)]
+      ]) {
         assert.deepStrictEqual(entries.map(entry => entry.path), [path.join('src', 'main.ts')]);
         assert.strictEqual(entries[0]?.type, 'file');
       }
@@ -141,12 +150,14 @@ describe('FileSystem', () => {
       t.after(() => removeFixtureTree(files.pwd));
       files.sync.write('file', '');
       const error = new Error('filter failed');
-      const filter = () => { throw error; };
+      const filter = () => {
+        throw error;
+      };
       await assert.rejects(collect(files.walk('.', { filter })), reason => reason === error);
       assert.throws(() => [...files.sync.walk('.', { filter })], reason => reason === error);
     });
 
-    it('prunes matches relative to the starting directory before following links and filtering', async (t) => {
+    it('excludes relative matches before following links and filtering', async (t) => {
       const files = createFs(createTmpDir());
       t.after(() => removeFixtureTree(files.pwd));
       files.sync.write('src/lib/main.ts', 'keep', { parents: true });

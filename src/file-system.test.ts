@@ -25,7 +25,10 @@ describe('createFs', () => {
   });
 
   it('rejects a non-file URL', () => {
-    assert.throws(() => createFs(new URL('https://example.com/')), { code: 'ERR_INVALID_URL_SCHEME' });
+    assert.throws(
+      () => createFs(new URL('https://example.com/')),
+      { code: 'ERR_INVALID_URL_SCHEME' }
+    );
   });
 });
 
@@ -104,7 +107,10 @@ describe('FileSystem', () => {
       assert.strictEqual(dest.sync.read('file'), 'hello');
       dest.sync.rename('file', 'renamed');
       src.sync.copyInto('file', dest.sync);
-      assert.deepStrictEqual((await dest.readdir()).sort((a, b) => a.localeCompare(b)), ['file', 'renamed']);
+      assert.deepStrictEqual(
+        (await dest.readdir()).sort((a, b) => a.localeCompare(b)),
+        ['file', 'renamed']
+      );
       assert.deepStrictEqual(await src.readdir(), ['file']);
     });
   });
