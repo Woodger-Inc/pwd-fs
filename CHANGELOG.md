@@ -11,6 +11,12 @@ dates correspond to the commits referenced by those tags.
 
 ## [Unreleased]
 
+### Fixed
+
+- Made asynchronous copy filter exceptions and invalid permission or ownership
+  arguments reject the returned promise. Preserved errors from other JavaScript
+  contexts during normalization.
+
 ## [3.5.10] - 2026-08-13
 
 ### Changed

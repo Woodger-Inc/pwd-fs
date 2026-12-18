@@ -49,6 +49,12 @@ describe('chown', () => {
     assert.strictEqual(after.gid, before.gid);
   });
 
+  it('rejects an invalid uid on Unix', { skip: process.platform === 'win32' }, async () => {
+    await assert.rejects(pfs.chown(path.join(tmpDir, 'tings.txt'), { uid: 1.5 }), {
+      code: 'ERR_OUT_OF_RANGE'
+    });
+  });
+
   it('rejects for a missing resource', async () => {
     const resourceName = 'fixture-path';
 

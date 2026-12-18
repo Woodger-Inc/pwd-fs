@@ -66,6 +66,20 @@ describe('copy', () => {
     });
   });
 
+  it('rejects a throwing filter before replacing a target', async () => {
+    const dest = path.join(tmpDir, 'digest');
+    const target = path.join(dest, 'tings.txt');
+    fs.writeFileSync(target, 'original');
+    const failure = new Error('filter failed');
+
+    await assert.rejects(pfs.copy(path.join(tmpDir, 'tings.txt'), dest, {
+      overwrite: true,
+      filter: () => { throw failure; }
+    }), (error) => error === failure);
+
+    assert.strictEqual(fs.readFileSync(target, 'utf8'), 'original');
+  });
+
   it('replaces an existing target file when overwrite is enabled', async () => {
     fs.writeFileSync(path.join(tmpDir, 'digest', 'tings.txt'), 'old');
 

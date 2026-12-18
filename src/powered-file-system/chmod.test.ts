@@ -38,6 +38,10 @@ describe('chmod', () => {
     assert.strictEqual(fileMode, 0o555);
   });
 
+  it('rejects an invalid mode during recursive traversal', async () => {
+    await assert.rejects(pfs.chmod(tmpDir, -2), { code: 'ERR_OUT_OF_RANGE' });
+  });
+
   it('rejects for a missing resource', async () => {
     const missingPath = path.join(tmpDir, 'missing');
 

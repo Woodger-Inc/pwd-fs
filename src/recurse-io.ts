@@ -11,6 +11,7 @@
 
 import fs, { NoParamCallback } from 'node:fs';
 import path from 'node:path';
+import { normalizeError } from './powered-file-system/normalize-error';
 
 export interface ICopyOptions {
   umask: number;
@@ -39,6 +40,15 @@ export function chmod(src: string, mode: number, callback: NoParamCallback) {
   callback = once(callback);
   let reduce = 0;
 
+  const applyMode = () => {
+    try {
+      fs.chmod(src, mode, callback);
+    }
+    catch (reason) {
+      callback(normalizeError(reason));
+    }
+  };
+
   fs.stat(src, (err, stats) => {
     if (err) return callback(err);
 
@@ -49,7 +59,7 @@ export function chmod(src: string, mode: number, callback: NoParamCallback) {
         }
 
         if (list.length === 0) {
-          return fs.chmod(src, mode, callback);
+          return applyMode();
         }
 
         reduce = list.length;
@@ -61,14 +71,14 @@ export function chmod(src: string, mode: number, callback: NoParamCallback) {
             }
 
             if (--reduce === 0) {
-              fs.chmod(src, mode, callback);
+              applyMode();
             }
           });
         }
       });
     }
     else {
-      fs.chmod(src, mode, callback);
+      applyMode();
     }
   });
 }
@@ -88,6 +98,14 @@ export function chown(src: string, uid: number | undefined, gid: number | undefi
     // `0` is a valid uid/gid, so only nullish values mean "preserve current owner".
     const nextUid = uid ?? stats.uid;
     const nextGid = gid ?? stats.gid;
+    const applyOwnership = () => {
+      try {
+        fs.chown(src, nextUid, nextGid, callback);
+      }
+      catch (reason) {
+        callback(normalizeError(reason));
+      }
+    };
 
     if (stats.isDirectory()) {
       fs.readdir(src, (err, list) => {
@@ -96,7 +114,7 @@ export function chown(src: string, uid: number | undefined, gid: number | undefi
         }
         
         if (list.length === 0) {
-          return fs.chown(src, nextUid, nextGid, callback);
+          return applyOwnership();
         }
 
         reduce = list.length;
@@ -108,14 +126,14 @@ export function chown(src: string, uid: number | undefined, gid: number | undefi
             }
 
             if (--reduce === 0) {
-              fs.chown(src, nextUid, nextGid, callback);
+              applyOwnership();
             }
           });
         }
       });
     }
     else {
-      fs.chown(src, nextUid, nextGid, callback);
+      applyOwnership();
     }
   });
 }
@@ -138,8 +156,13 @@ export function copy(src: string, dir: string, options: ICopyOptions, callback: 
       return callback(new Error(`Source and destination are identical: ${src}`));
     }
 
-    if (options.filter && options.filter(src, dest) === false) {
-      return callback(null);
+    try {
+      if (options.filter && options.filter(src, dest) === false) {
+        return callback(null);
+      }
+    }
+    catch (reason) {
+      return callback(normalizeError(reason));
     }
 
     if (stat.isDirectory()) {
