@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createFs } from '../index';
-import { createTmpDir, createFixtureTree, removeFixtureTree } from '../test-utils';
+import { assertFileChild, createTmpDir, createFixtureTree, removeFixtureTree } from '../test-utils';
 import { checkRemoval } from './remove';
 
 const pfs = createFs();
@@ -56,8 +56,13 @@ describe('remove', () => {
       const options = { force: true, recursive };
       await files.remove('missing', options);
       files.sync.remove('missing', options);
-      await assert.rejects(files.remove('file/child', options), { code: 'ENOTDIR' });
-      assert.throws(() => files.sync.remove('file/child', options), { code: 'ENOTDIR' });
+      const child = 'file/child';
+      await assertFileChild(
+        () => fs.lstatSync(files.resolve(child)),
+        () => files.remove(child, options),
+        () => files.sync.remove(child, options),
+        undefined
+      );
       const signal = AbortSignal.abort(Object.assign(new Error('cancelled'), { code: 'ENOENT' }));
       await assert.rejects(files.remove('file', { ...options, signal }), { message: 'cancelled' });
       assert.throws(() => files.sync.remove('file', { ...options, signal }), { message: 'cancelled' });

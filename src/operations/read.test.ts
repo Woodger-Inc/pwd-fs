@@ -1,8 +1,9 @@
 import { strict as assert } from 'node:assert';
+import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createFs } from '../index';
-import { createTmpDir, createFixtureTree, removeFixtureTree } from '../test-utils';
+import { assertFileChild, createTmpDir, createFixtureTree, removeFixtureTree } from '../test-utils';
 
 const pfs = createFs();
 
@@ -39,8 +40,13 @@ describe('read', () => {
     const bytes = Buffer.from(tingsContent).toString('hex');
     assert.strictEqual(await files.readIfExists('tings.txt', 'hex'), bytes);
     assert.strictEqual(files.sync.readIfExists('tings.txt', { encoding: 'hex' }), bytes);
-    await assert.rejects(files.readIfExists('tings.txt/child'), { code: 'ENOTDIR' });
-    assert.throws(() => files.sync.readIfExists('tings.txt/child'), { code: 'ENOTDIR' });
+    const child = 'tings.txt/child';
+    await assertFileChild(
+      () => fs.readFileSync(files.resolve(child), 'utf8'),
+      () => files.readIfExists(child),
+      () => files.sync.readIfExists(child),
+      undefined
+    );
   });
 
   it('reads file content as a string by default', async () => {

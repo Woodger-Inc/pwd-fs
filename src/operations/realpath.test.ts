@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createFs } from '../index';
@@ -34,12 +35,12 @@ describe('realpath', () => {
   it('resolves the canonical target path', async () => {
     const target = await pfs.realpath(path.join(tmpDir, 'flexapp'));
 
-    assert(target === path.join(tmpDir, 'tings.txt'));
+    assert.strictEqual(target, fs.realpathSync(path.join(tmpDir, 'tings.txt')));
   });
 
   it('resolves the canonical target path synchronously', () => {
     const target = pfs.sync.realpath(path.join(tmpDir, 'flexapp'));
 
-    assert(target === path.join(tmpDir, 'tings.txt'));
+    assert.strictEqual(target, fs.realpathSync(path.join(tmpDir, 'tings.txt')));
   });
 });

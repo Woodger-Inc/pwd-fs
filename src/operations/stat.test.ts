@@ -1,8 +1,9 @@
 import { strict as assert } from 'node:assert';
+import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createFs } from '../index';
-import { createTmpDir, createFixtureTree, removeFixtureTree } from '../test-utils';
+import { assertFileChild, createTmpDir, createFixtureTree, removeFixtureTree } from '../test-utils';
 
 const pfs = createFs();
 
@@ -52,11 +53,16 @@ describe('stat', () => {
     }
   });
 
-  it('propagates errors when a path component is a file', async () => {
+  it('follows native missing-path semantics when a path component is a file', async () => {
     const files = pfs.at(tmpDir);
+    const child = 'tings.txt/child';
     for (const method of ['statIfExists', 'isFile', 'isDirectory'] as const) {
-      await assert.rejects(files[method]('tings.txt/child'), { code: 'ENOTDIR' });
-      assert.throws(() => files.sync[method]('tings.txt/child'), { code: 'ENOTDIR' });
+      await assertFileChild(
+        () => fs.statSync(files.resolve(child)),
+        () => files[method](child),
+        () => files.sync[method](child),
+        method === 'statIfExists' ? undefined : false
+      );
     }
   });
 

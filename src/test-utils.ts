@@ -1,3 +1,4 @@
+import { strict as assert } from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,6 +18,31 @@ export type FixtureTree = Record<string, FixtureNode>;
  */
 export function createTmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'pwd-fs-'));
+}
+
+/** Windows can report a missing path for a child of a regular file. */
+export async function assertFileChild(
+  native: () => unknown,
+  asyncCall: () => Promise<unknown>,
+  syncCall: () => unknown,
+  missing: unknown
+) {
+  let code: unknown;
+  try {
+    native();
+  }
+  catch (error) {
+    assert(error instanceof Error && 'code' in error);
+    code = error.code;
+  }
+  if (process.platform === 'win32' && code === 'ENOENT') {
+    assert.strictEqual(await asyncCall(), missing);
+    assert.strictEqual(syncCall(), missing);
+    return;
+  }
+  assert.strictEqual(code, 'ENOTDIR');
+  await assert.rejects(asyncCall(), { code });
+  assert.throws(syncCall, { code });
 }
 
 /**

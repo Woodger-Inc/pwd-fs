@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, it } from 'node:test';
@@ -50,6 +51,20 @@ describe('createFs', () => {
 });
 
 describe('directory contexts', () => {
+  it('preserves spelling and uses the filesystem case rules for lookups', async (t) => {
+    const files = createFs(createTmpDir());
+    t.after(() => removeFixtureTree(files.pwd));
+    files.sync.write('Src/ReadMe.txt', 'fixture', { parents: true });
+    const name = path.join('Src', 'ReadMe.txt');
+    const alias = path.join('Src', 'readme.txt');
+    const matches = fs.existsSync(path.join(files.pwd, alias));
+    assert.strictEqual(await files.exists(alias), matches);
+    assert.strictEqual(files.sync.exists(alias), matches);
+    assert.strictEqual(await files.readIfExists(alias), matches ? 'fixture' : undefined);
+    assert.deepStrictEqual(files.sync.glob('Src/*.txt'), [name]);
+    assert.deepStrictEqual(await Array.fromAsync(files.walk('Src'), entry => entry.path), [name]);
+  });
+
   it('derives independent paths without creating directories', async (t) => {
     const root = createFs(createTmpDir());
     t.after(() => removeFixtureTree(root.pwd));
