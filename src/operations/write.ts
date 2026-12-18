@@ -34,7 +34,43 @@ function existingMode(file: string, stats: fs.Stats | undefined) {
   return stats.mode & 0o777;
 }
 
-export async function write(file: string, data: string | Uint8Array, options: WriteOptions = {}): Promise<WriteResult> {
+/** Finish the temporary file and close its handle before the caller renames or removes it. */
+async function writeAndClose(
+  handle: fsp.FileHandle,
+  data: string | Uint8Array,
+  previous: number | undefined,
+  { encoding, signal }: WriteOptions
+) {
+  try {
+    await handle.writeFile(data, { encoding, signal });
+    if (previous !== undefined) await handle.chmod(previous);
+  }
+  finally {
+    await handle.close();
+  }
+}
+
+/** Restore the target mode on the temporary file and close the descriptor even on failure. */
+function writeAndCloseSync(
+  fd: number,
+  data: string | Uint8Array,
+  previous: number | undefined,
+  encoding?: BufferEncoding
+) {
+  try {
+    fs.writeFileSync(fd, data, { encoding });
+    if (previous !== undefined) fs.fchmodSync(fd, previous);
+  }
+  finally {
+    fs.closeSync(fd);
+  }
+}
+
+export async function write(
+  file: string,
+  data: string | Uint8Array,
+  options: WriteOptions = {}
+): Promise<WriteResult> {
   const { atomic, parents, ifChanged, native } = settings(options);
   const { mode, signal, encoding } = native;
   if (parents) await fsp.mkdir(path.dirname(file), { recursive: true });
@@ -44,8 +80,9 @@ export async function write(file: string, data: string | Uint8Array, options: Wr
     const stats = await (atomic ? fsp.lstat(file) : fsp.stat(file)).catch(ignoreMissing);
     if (atomic) previous = existingMode(file, stats);
     const bytes = ifChanged && comparisonBytes(stats, data, encoding);
-    if (bytes && (await fsp.readFile(file, { signal }).catch(ignoreMissing))?.equals(bytes)) {
-      return 'unchanged';
+    if (bytes) {
+      const current = await fsp.readFile(file, { signal }).catch(ignoreMissing);
+      if (current?.equals(bytes)) return 'unchanged';
     }
   }
   signal?.throwIfAborted();
@@ -57,13 +94,7 @@ export async function write(file: string, data: string | Uint8Array, options: Wr
   const temporary = temporaryName(file);
   const handle = await fsp.open(temporary, 'wx', previous ?? mode);
   try {
-    try {
-      await handle.writeFile(data, { encoding, signal });
-      if (previous !== undefined) await handle.chmod(previous);
-    }
-    finally {
-      await handle.close();
-    }
+    await writeAndClose(handle, data, previous, native);
     signal?.throwIfAborted();
     await fsp.rename(temporary, file);
     return 'written';
@@ -74,7 +105,11 @@ export async function write(file: string, data: string | Uint8Array, options: Wr
   }
 }
 
-export function writeSync(file: string, data: string | Uint8Array, options: WriteOptions = {}): WriteResult {
+export function writeSync(
+  file: string,
+  data: string | Uint8Array,
+  options: WriteOptions = {}
+): WriteResult {
   const { atomic, parents, ifChanged, native } = settings(options);
   const { mode, signal, encoding } = native;
   if (parents) fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -85,7 +120,10 @@ export function writeSync(file: string, data: string | Uint8Array, options: Writ
     const stats = ifPresentSync(() => stat(file));
     if (atomic) previous = existingMode(file, stats);
     const bytes = ifChanged && comparisonBytes(stats, data, encoding);
-    if (bytes && ifPresentSync(() => fs.readFileSync(file))?.equals(bytes)) return 'unchanged';
+    if (bytes) {
+      const current = ifPresentSync(() => fs.readFileSync(file));
+      if (current?.equals(bytes)) return 'unchanged';
+    }
   }
   signal?.throwIfAborted();
   if (!atomic) {
@@ -96,13 +134,7 @@ export function writeSync(file: string, data: string | Uint8Array, options: Writ
   const temporary = temporaryName(file);
   const fd = fs.openSync(temporary, 'wx', previous ?? mode);
   try {
-    try {
-      fs.writeFileSync(fd, data, { encoding });
-      if (previous !== undefined) fs.fchmodSync(fd, previous);
-    }
-    finally {
-      fs.closeSync(fd);
-    }
+    writeAndCloseSync(fd, data, previous, encoding);
     signal?.throwIfAborted();
     fs.renameSync(temporary, file);
     return 'written';
