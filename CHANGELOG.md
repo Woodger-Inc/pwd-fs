@@ -33,6 +33,12 @@ dates correspond to the commits referenced by those tags.
 - Made `mkdir()` reject an existing file and applied the requested mask to new
   directories created by `mkdir()` and `copy()` on POSIX.
 
+### Removed
+
+- Removed contributor policies from the repository.
+- Excluded `docs/` from the npm package. Consumer guides remain available on
+  GitHub.
+
 ## [3.5.10] - 2026-08-13
 
 ### Changed

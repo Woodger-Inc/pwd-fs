@@ -26,9 +26,6 @@
     "type": "git",
     "url": "git+https://github.com/Woodger-Inc/pwd-fs.git"
   },
-  "directories": {
-    "doc": "docs"
-  },
   "type": "commonjs",
   "engines": {
     "node": ">=14.18.0"
