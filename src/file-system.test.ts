@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, it } from 'node:test';
-import { createFs } from './index';
+import { createFs, createTempFs } from './index';
 import { createTmpDir, removeFixtureTree } from './test-utils';
 
 describe('createFs', () => {
@@ -36,6 +36,23 @@ describe('createFs', () => {
 });
 
 describe('FileSystem', () => {
+  it('reads only supported properties of a shared options object', async () => {
+    await using files = await createTempFs();
+    const options = {
+      signal: new AbortController().signal,
+      get unrelated() { return assert.fail('Unexpected option access'); }
+    };
+
+    for (const context of [files, files.sync]) {
+      await context.write('input', '1', options);
+      await context.updateJson('input', Number, value => value + 1, options);
+      await context.copyTo('input', 'output', options);
+      assert.strictEqual(await context.read('output', options), '2');
+      assert.deepStrictEqual(await context.readBuffer('output', options), Buffer.from('2'));
+      await context.remove('output', options);
+    }
+  });
+
   describe('#resolve', () => {
     it('resolves relative paths against pwd', () => {
       const tmpDir = createTmpDir();

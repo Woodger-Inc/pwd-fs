@@ -16,7 +16,7 @@ import { globSync } from './operations/glob';
 import { jsonReaderSync, serialize } from './operations/json';
 import { mkdirSync } from './operations/mkdir';
 import { chmodSync, chownSync } from './operations/permissions';
-import { readLinesSync, textOptions } from './operations/read';
+import { bufferOptions, readLinesSync, textOptions } from './operations/read';
 import { removeSync } from './operations/remove';
 import { symlinkSync } from './operations/symlink';
 import { updateJsonSync, updateSync } from './operations/update';
@@ -109,8 +109,9 @@ export function createSync(pwd: string): FileSystemSync {
     readIfExists,
     /** Force a binary result regardless of text defaults. */
     readBuffer(file, options) {
-      options?.signal?.throwIfAborted();
-      return fs.readFileSync(resolve(file), { ...options, encoding: null });
+      const settings = bufferOptions(options);
+      settings.signal?.throwIfAborted();
+      return fs.readFileSync(resolve(file), settings);
     },
     /** Hash the bytes of the resolved file without decoding its contents. */
     hash: (file, options) => hashSync(resolve(file), options),
@@ -161,8 +162,8 @@ export function createSync(pwd: string): FileSystemSync {
     /** Resolve the target from pwd even when the link lives in a subdirectory. */
     symlink: (target, link) => symlinkSync(resolve(target), resolve(link)),
     /** Return the stored link text even if it is relative or dangling. */
-    readlink: (link, options) => fs.readlinkSync(resolve(link), options),
+    readlink: (link, { encoding } = {}) => fs.readlinkSync(resolve(link), { encoding }),
     /** Resolve existing filesystem aliases after applying the lexical base path. */
-    realpath: (file, options) => fs.realpathSync(resolve(file), options)
+    realpath: (file, { encoding } = {}) => fs.realpathSync(resolve(file), { encoding })
   });
 }

@@ -8,10 +8,15 @@ import fsp from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
 import type { OpenBlobOptions, ReadOptions, ReadStreamOptions } from '../types';
 
+/** Pass only file opening and cancellation settings to a byte reader. */
+export function bufferOptions({ flag, signal }: Omit<ReadOptions, 'encoding'> = {}) {
+  return { flag, signal };
+}
+
 /** Accept an encoding shorthand or an options object and default text reads to UTF-8. */
 export function textOptions(options: BufferEncoding | ReadOptions = 'utf8') {
-  if (typeof options === 'string') return { encoding: options };
-  return { ...options, encoding: options.encoding ?? 'utf8' };
+  const { encoding, flag, signal } = typeof options === 'string' ? { encoding: options } : options;
+  return { encoding: encoding ?? 'utf8', flag, signal };
 }
 
 /** Open the resolved path read-only and let the stream own its file descriptor. */

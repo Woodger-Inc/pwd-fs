@@ -6,7 +6,7 @@
 
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
-import { traverse, traverseSync } from '../internal/traversal';
+import { traversalOptions, traverse, traverseSync } from '../internal/traversal';
 import type { ChownOptions, PermissionOptions } from '../types';
 
 /** Follow a named link by default but skip links during recursive changes. */
@@ -16,7 +16,7 @@ function permissionTree(options: PermissionOptions) {
     throw new TypeError('Permission changes support skip or follow for symbolic links');
   }
 
-  return { ...options, recursive, symlinks };
+  return { ...traversalOptions(options), recursive, symlinks };
 }
 
 /** Change directory permissions after visiting children to preserve access during traversal. */

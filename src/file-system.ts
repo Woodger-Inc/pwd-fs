@@ -19,7 +19,7 @@ import { glob } from './operations/glob';
 import { jsonReader, serialize } from './operations/json';
 import { mkdir } from './operations/mkdir';
 import { chmod, chown } from './operations/permissions';
-import { createReadStream, openBlob, readLines, textOptions } from './operations/read';
+import { bufferOptions, createReadStream, openBlob, readLines, textOptions } from './operations/read';
 import { remove } from './operations/remove';
 import { symlink } from './operations/symlink';
 import { update, updateJson } from './operations/update';
@@ -139,7 +139,7 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     readIfExists,
     /** Force a binary result regardless of text defaults. */
     async readBuffer(file, options) {
-      return fs.readFile(resolve(file), { ...options, encoding: null });
+      return fs.readFile(resolve(file), bufferOptions(options));
     },
     /** Return the stream immediately so the caller can attach an error handler. */
     createReadStream: (file, options) => createReadStream(resolve(file), options),
@@ -220,12 +220,12 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
       await symlink(resolve(target), resolve(link));
     },
     /** Return the stored link text even if it is relative or dangling. */
-    async readlink(link, options) {
-      return fs.readlink(resolve(link), options);
+    async readlink(link, { encoding } = {}) {
+      return fs.readlink(resolve(link), { encoding });
     },
     /** Resolve existing filesystem aliases after applying the lexical base path. */
-    async realpath(file, options) {
-      return fs.realpath(resolve(file), options);
+    async realpath(file, { encoding } = {}) {
+      return fs.realpath(resolve(file), { encoding });
     }
   });
 }
