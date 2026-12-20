@@ -110,13 +110,29 @@ describe('FileSystem', () => {
       assert.strictEqual(files.sync.stat('private').mode & 0o777, 0o600);
     });
 
-    it('cleans up its temporary file after write failure', async () => {
+    it('rejects invalid data without replacing the target', async (t) => {
       const files = pfs.at(tmpDir);
       files.sync.write('file', 'original');
       const invalid = 123 as unknown as string;
+      const open = t.mock.method(fs.promises, 'open');
 
       await assert.rejects(files.write('file', invalid, { atomic: true }), TypeError);
+      assert.strictEqual(open.mock.callCount(), 0);
       assert.throws(() => files.sync.write('file', invalid, { atomic: true }), TypeError);
+      assert.deepStrictEqual(files.sync.readdir(), ['file']);
+      assert.strictEqual(files.sync.read('file'), 'original');
+    });
+
+    it('removes incomplete atomic output after a synchronous write failure', (t) => {
+      const files = pfs.at(tmpDir);
+      files.sync.write('file', 'original');
+      const failure = new Error('write failed');
+      t.mock.method(fs, 'writeFileSync', (fd: number) => {
+        fs.writeSync(fd, 'partial');
+        throw failure;
+      }, { times: 1 });
+
+      assert.throws(() => files.sync.write('file', 'new', { atomic: true }), e => e === failure);
       assert.deepStrictEqual(files.sync.readdir(), ['file']);
       assert.strictEqual(files.sync.read('file'), 'original');
     });
@@ -301,6 +317,7 @@ describe('FileSystem', () => {
 
         async function* broken() {
           yield 'partial';
+          assert.strictEqual(files.sync.readdir().length, 2);
           assert.strictEqual(files.sync.read('data'), 'old');
           throw failure;
         }
