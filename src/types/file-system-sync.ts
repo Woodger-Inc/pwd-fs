@@ -1,0 +1,163 @@
+import type { Stats } from 'node:fs';
+import type { CopyOptions, CopyToOptions } from './copy';
+import type { AccessMode, Directory, FileSystemPaths, MkdirOptions } from './directory';
+import type { JsonUpdateOptions, JsonWriteOptions, SyncDecoder } from './json';
+import type { EqualsOptions, HashOptions, ReadOptions } from './read';
+import type {
+  ChownOptions,
+  GlobOptions,
+  PermissionOptions,
+  RemoveOptions,
+  TraversalOptions,
+  WalkEntry,
+  WalkOptions
+} from './traversal';
+import type { SyncUpdater, UpdateOptions, WriteChunk, WriteOptions, WriteResult } from './write';
+
+/** An immutable directory context with blocking I/O. Failures throw synchronously. */
+export interface FileSystemSync extends FileSystemPaths {
+  /** Derive a new context without changing this one or creating any directories. */
+  at(path: string): FileSystemSync;
+
+  /**
+   * Create a unique child of pwd. Use `using` to remove the directory and its contents on scope
+   * exit.
+   */
+  tempDir(prefix?: string): TemporaryFileSystemSync;
+
+  /** Visit descendants depth first, excluding the starting directory. Defaults to `pwd`. */
+  walk(path?: string, options?: WalkOptions): IterableIterator<WalkEntry>;
+
+  /** Collect matching paths relative to pwd using Node.js glob patterns. */
+  glob(pattern: string | readonly string[], options?: GlobOptions): string[];
+
+  /** Follow links and return false only for ENOENT. Other errors propagate. */
+  exists(path: string): boolean;
+
+  /**
+   * Check one mode for the current process. Defaults to existence ('e'). A failed check raises an
+   * error.
+   */
+  access(path: string, mode?: AccessMode): void;
+
+  /** Return metadata for the target, following symbolic links. */
+  stat(path: string): Stats;
+
+  /** Follow links and return undefined only for ENOENT. */
+  statIfExists(path: string): Stats | undefined;
+
+  /** Whether the target is a regular file. Missing targets return false. */
+  isFile(path: string): boolean;
+
+  /** Whether the target is a directory. Missing targets return false. */
+  isDirectory(path: string): boolean;
+
+  /** Return metadata for the entry itself, including a dangling link. */
+  lstat(path: string): Stats;
+
+  /** Read the entire file as text. The default encoding is UTF-8. */
+  read(path: string, options?: BufferEncoding | ReadOptions): string;
+
+  /** Yield text lines without LF or CRLF. Closing the iterator closes the file. */
+  readLines(path: string, options?: BufferEncoding | ReadOptions): IterableIterator<string>;
+
+  /** Read text or return undefined only when the path is missing. */
+  readIfExists(path: string, options?: BufferEncoding | ReadOptions): string | undefined;
+
+  /** Read the entire file as raw bytes. */
+  readBuffer(path: string, options?: Omit<ReadOptions, 'encoding'>): Buffer;
+
+  /** Hash a file in blocks. Pass an algorithm name or options. Defaults to SHA-256 in hex. */
+  hash(path: string, options?: string | HashOptions): string;
+
+  /** Compare file contents byte for byte. A missing file raises ENOENT. */
+  equals(left: string, right: string, options?: EqualsOptions): boolean;
+
+  /** Write text or bytes. Return 'unchanged' only when ifChanged skips an identical file. */
+  write(path: string, data: WriteChunk, options?: WriteOptions): WriteResult;
+
+  /** Transform existing text synchronously. A pending update raises ERR_FS_UPDATE_BUSY. */
+  update(path: string, transform: SyncUpdater<string>, options?: UpdateOptions): WriteResult;
+
+  /** Parse UTF-8 JSON. Narrow the result before use. Invalid JSON raises SyntaxError. */
+  readJson(path: string): unknown;
+
+  /** Parse JSON and return the synchronous decoder result. */
+  readJson<T>(path: string, decode: SyncDecoder<T>): T;
+
+  /** Return undefined if the file is missing. Invalid JSON still raises SyntaxError. */
+  readJsonIfExists(path: string): unknown;
+
+  /** Skip decoding a missing file. Propagate all decoder failures. */
+  readJsonIfExists<T>(path: string, decode: SyncDecoder<T>): T | undefined;
+
+  /** Serialize a value before opening the file and write the result as UTF-8. */
+  writeJson(path: string, value: unknown, options?: JsonWriteOptions): WriteResult;
+
+  /** Decode and transform existing JSON synchronously before serializing the result. */
+  updateJson<T>(
+    path: string,
+    decode: SyncDecoder<T>,
+    transform: SyncUpdater<T>,
+    options?: JsonUpdateOptions
+  ): WriteResult;
+
+  /** List immediate entry names in pwd or the specified directory. Defaults to UTF-8. */
+  readdir(path?: string, options?: { encoding?: BufferEncoding }): string[];
+
+  /** List immediate entry names as raw bytes. Pass `'.'` for the context directory. */
+  readdir(path: string, options: { encoding: null }): Buffer[];
+
+  /**
+   * Create missing parents and the directory itself. Defaults to pwd. Existing directories keep
+   * their mode.
+   */
+  mkdir(path?: string, options?: MkdirOptions): void;
+
+  /** Copy into an existing directory using the source basename. Pass a path or another context. */
+  copyInto(source: string, directory: Directory, options?: CopyOptions): void;
+
+  /**
+   * Copy to the exact destination. Set parents to create missing directories. Overlap raises
+   * ERR_FS_PATH_OVERLAP.
+   */
+  copyTo(source: string, destination: string, options?: CopyToOptions): void;
+
+  /** Move an entry to an exact destination path using the filesystem rename operation. */
+  rename(source: string, destination: string): void;
+
+  /**
+   * Delete a file, link or empty directory. Non-empty directories require recursive. Protect pwd
+   * and its ancestors.
+   */
+  remove(path: string, options?: RemoveOptions): void;
+
+  /** Delete all children but keep the starting directory. A link at the root raises ENOTDIR. */
+  emptyDir(path: string, options?: TraversalOptions): void;
+
+  /**
+   * Set the numeric mode on one entry. Set `recursive` to apply the same mode to all selected
+   * descendants.
+   */
+  chmod(path: string, mode: number, options?: PermissionOptions): void;
+
+  /**
+   * Set owner or group on one entry or a tree. On Windows only the named entry is checked for
+   * existence.
+   */
+  chown(path: string, options?: ChownOptions): void;
+
+  /** Create a link at `path`. Resolve both `target` and `path` against `pwd`. */
+  symlink(target: string, path: string): void;
+
+  /** Read the stored target of a symbolic link as text. Defaults to UTF-8. */
+  readlink(path: string, options?: { encoding?: BufferEncoding }): string;
+
+  /**
+   * Resolve an existing path to its canonical absolute path, following links. Defaults to UTF-8.
+   */
+  realpath(path: string, options?: { encoding?: BufferEncoding }): string;
+}
+
+/** A synchronous directory context that removes its own tree on disposal. */
+export interface TemporaryFileSystemSync extends FileSystemSync, Disposable {}

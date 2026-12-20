@@ -1,5 +1,5 @@
 /**
- * Creates individual files and directories with bounded permissions. This module
+ * Creates files, directories and links with platform-specific permissions. This module
  * owns file handles and incomplete file cleanup. The tree copy controls filters,
  * link handling, replacement and final directory modes.
  */
@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import { openSync } from '../internal/open-sync';
+import { ignoreMissing } from '../internal/paths';
 import type { Entry } from '../internal/traversal';
 
 /** Restrict the requested mode to source rwx bits allowed by the optional mask. */
@@ -91,4 +92,30 @@ export function copyFileSync(entry: Entry, dest: string, umask?: number) {
     fs.rmSync(dest, { force: true });
     throw reason;
   }
+}
+
+/** Use a Windows junction only for an existing directory target. */
+function linkType(stats: fs.Stats | undefined): fs.symlink.Type {
+  return stats?.isDirectory() ? 'junction' : 'file';
+}
+
+/** Preserve the stored target text even if the original link no longer resolves. */
+export async function copyLink(src: string, dest: string) {
+  const value = await fsp.readlink(src);
+  let type: fs.symlink.Type | undefined;
+
+  if (process.platform === 'win32') {
+    type = linkType(await fsp.stat(src).catch(ignoreMissing));
+  }
+
+  await fsp.symlink(value, dest, type);
+}
+
+/** Copy a link without requiring its target to exist on POSIX. */
+export function copyLinkSync(src: string, dest: string) {
+  const type = process.platform === 'win32'
+    ? linkType(fs.statSync(src, { throwIfNoEntry: false }))
+    : undefined;
+
+  fs.symlinkSync(fs.readlinkSync(src), dest, type);
 }

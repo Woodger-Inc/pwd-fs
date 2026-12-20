@@ -20,27 +20,21 @@ describe('FileSystem', () => {
     });
 
     for (const { api, files, assertError } of fileSystemCases(pfs)) {
-      it(`creates a symbolic link to a file (${api})`, async () => {
-        const target = path.join(tmpDir, 'target.txt');
-        const link = path.join(tmpDir, 'linkapp');
-        createFixtureTree({ [target]: { type: 'file', data: 'fixture content' } });
+      for (const entry of [
+        { type: 'file', data: 'fixture content' },
+        { type: 'directory' }
+      ] as const) {
+        it(`creates a symbolic link to a ${entry.type} (${api})`, async () => {
+          const target = path.join(tmpDir, 'target');
+          const link = path.join(tmpDir, 'linkapp');
+          createFixtureTree({ [target]: entry });
 
-        await files.symlink(target, link);
+          await files.symlink(target, link);
 
-        assert(fs.lstatSync(link).isSymbolicLink());
-        assert.strictEqual(fs.realpathSync(link), fs.realpathSync(target));
-      });
-
-      it(`creates a symbolic link to a directory (${api})`, async () => {
-        const target = path.join(tmpDir, 'target');
-        const link = path.join(tmpDir, 'linkapp');
-        createFixtureTree({ [target]: { type: 'directory' } });
-
-        await files.symlink(target, link);
-
-        assert(fs.lstatSync(link).isSymbolicLink());
-        assert.strictEqual(fs.realpathSync(link), fs.realpathSync(target));
-      });
+          assert(fs.lstatSync(link).isSymbolicLink());
+          assert.strictEqual(fs.realpathSync(link), fs.realpathSync(target));
+        });
+      }
 
       it(`reports EEXIST and preserves the existing link (${api})`, async () => {
         const requested = path.join(tmpDir, 'requested.txt');

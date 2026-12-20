@@ -22,6 +22,14 @@ export interface Entry {
   depth: number;
 }
 
+/** Let each operation choose its own recursion and link policy. */
+export function traversalOptions({ signal, concurrency }: TraversalOptions) {
+  return {
+    ...(signal && { signal }),
+    ...(concurrency !== undefined && { concurrency })
+  };
+}
+
 interface Visitor<T> {
   /** A forced removal can lose an entry between readdir and lstat. Keep processing its siblings. */
   ignoreMissing?: boolean;

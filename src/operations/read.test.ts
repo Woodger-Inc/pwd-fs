@@ -1,8 +1,11 @@
 import { strict as assert } from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
+import { buffer, text } from 'node:stream/consumers';
+import { pipeline } from 'node:stream/promises';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { createFs, type OpenBlobOptions, type ReadOptions } from '../index';
+import { createGzip, gunzipSync } from 'node:zlib';
+import { createFs, type OpenBlobOptions, type ReadOptions, type ReadStreamOptions } from '../index';
 import {
   assertFileChild,
   createFixtureTree,
@@ -182,6 +185,73 @@ describe('FileSystem', () => {
         assert.deepStrictEqual(await local.readBuffer('binary'), payload);
       });
     }
+  });
+
+  describe('#createReadStream', () => {
+    it('reads an inclusive byte range from the calling context', async () => {
+      const files = pfs.at(tmpDir);
+      files.sync.write('data.bin', Uint8Array.of(0, 128, 255, 42));
+      const options: ReadStreamOptions = { start: 1, end: 2, highWaterMark: 1 };
+      const stream: fs.ReadStream = files.createReadStream('data.bin', options);
+
+      assert(stream instanceof fs.ReadStream);
+      assert.strictEqual(stream.path, files.resolve('data.bin'));
+      assert.strictEqual(stream.readableHighWaterMark, 1);
+      assert.strictEqual(stream.readableEncoding, null);
+      assert.deepStrictEqual(await buffer(stream), Buffer.from([128, 255]));
+      assert(stream.closed);
+    });
+
+    it('decodes text across chunks and accepts an encoding shorthand', async () => {
+      const file = path.join(tmpDir, 'text');
+      pfs.sync.write(file, 'café');
+      const stream = pfs.createReadStream(file, { encoding: 'utf8', highWaterMark: 1 });
+
+      assert.strictEqual(stream.readableEncoding, 'utf8');
+      assert.strictEqual(await text(stream), 'café');
+      assert.strictEqual(await text(pfs.createReadStream(file, 'hex')), '636166c3a9');
+    });
+
+    it('keeps ownership of the resolved file even with extra Node.js options', async () => {
+      const files = pfs.at(tmpDir);
+      const options = { end: 0, fd: -1, flags: 'wx', autoClose: false };
+      const stream = files.createReadStream('tings.txt', options);
+
+      assert.strictEqual(await text(stream), tingsContent[0]);
+      assert(stream.closed);
+    });
+
+    it('rejects invalid ranges and buffer thresholds before opening the file', () => {
+      const files = pfs.at(tmpDir);
+      assert.throws(() => files.createReadStream('missing', { start: 2, end: 1 }), {
+        code: 'ERR_OUT_OF_RANGE'
+      });
+      for (const highWaterMark of [0, -1, 1.5, Number.NaN]) {
+        assert.throws(() => files.createReadStream('missing', { highWaterMark }), RangeError);
+      }
+    });
+
+    it('destroys the stream on cancellation', async () => {
+      const controller = new AbortController();
+      const stream = pfs.at(tmpDir).createReadStream('tings.txt', { signal: controller.signal });
+      const pending = buffer(stream);
+      controller.abort();
+
+      await assert.rejects(pending, { name: 'AbortError' });
+      assert(stream.destroyed);
+    });
+
+    it('pipes a file through gzip into an atomic write', async () => {
+      const files = pfs.at(tmpDir);
+      const result = await pipeline(
+        files.createReadStream('tings.txt'),
+        createGzip(),
+        source => files.write('out/data.gz', source, { parents: true, atomic: true })
+      );
+
+      assert.strictEqual(result, 'written');
+      assert.strictEqual(gunzipSync(files.sync.readBuffer('out/data.gz')).toString(), tingsContent);
+    });
   });
 
   describe('#openBlob', () => {

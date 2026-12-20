@@ -11,6 +11,32 @@ dates correspond to the commits referenced by those tags.
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-20
+
+The minimum Node.js version remains 24.8.0. If you maintain a mock or
+custom implementation of `FileSystem`, add `createReadStream()` and accept
+`WriteData` in `write()`. The `FileSystemSync` interface is unchanged.
+
+### Added
+
+- Added `FileSystem.createReadStream()` and the `ReadStreamOptions` type.
+  The method returns a Node.js `ReadStream` immediately and supports byte
+  ranges, text decoding, a buffer threshold and cancellation.
+- Async `write()` now accepts iterables, async iterables and Node.js
+  `Readable` streams of strings or byte arrays. Streaming writes support
+  `parents`, `atomic` and `signal`. Cancellation destroys a `Readable` even
+  before the first read. Streaming writes reject `ifChanged: true` before
+  consuming the source. The package exports `WriteChunk` and `WriteData`
+  as TypeScript types. `sync.write()` still accepts a single chunk.
+
+### Fixed
+
+- `writeJson()` and `sync.writeJson()` now ignore `encoding` and `flag` from
+  shared options, so they always replace the contents with UTF-8 JSON.
+- `copyTo()` and `copyInto()` check nested filters before replacing a target
+  even when a shared options object includes `recursive: false`. This applies
+  to both interfaces.
+
 ## [4.1.0] - 2026-12-20
 
 The minimum Node.js version remains 24.8.0. If you implement `FileSystem`
@@ -600,7 +626,8 @@ for API replacements and changes to file permissions and recursive operations.
 - Added promise-based file operations and recursive helpers for permissions,
   copying, removal, and directory creation.
 
-[Unreleased]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.1.0...HEAD
+[Unreleased]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.2.0...HEAD
+[4.2.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.1.0...v4.2.0
 [4.1.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.10...v4.0.0
 [3.5.10]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.9...v3.5.10

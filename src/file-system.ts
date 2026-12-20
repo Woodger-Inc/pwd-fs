@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { createSync } from './file-system-sync';
 import { targetIn } from './internal/copy-paths';
 import { ignoreMissing, isMissing, temporaryPrefix } from './internal/paths';
+import { jsonWriteOptions } from './internal/write-options';
 import { accessMode } from './operations/access';
 import { equals, hash } from './operations/content';
 import { copy } from './operations/copy';
@@ -18,7 +19,7 @@ import { glob } from './operations/glob';
 import { jsonReader, serialize } from './operations/json';
 import { mkdir } from './operations/mkdir';
 import { chmod, chown } from './operations/permissions';
-import { openBlob, readLines, textOptions } from './operations/read';
+import { bufferOptions, createReadStream, openBlob, readLines, textOptions } from './operations/read';
 import { remove } from './operations/remove';
 import { symlink } from './operations/symlink';
 import { update, updateJson } from './operations/update';
@@ -43,7 +44,7 @@ export async function createTempFs(prefix?: string): Promise<TemporaryFileSystem
  *
  * @param directory A path string or a file: URL for the working directory.
  * Defaults to `process.cwd()` when called.
- * @returns A context with promise-based I/O and a `sync` view for blocking operations.
+ * @returns A context with asynchronous I/O and a `sync` view for blocking operations.
  * @example
  * const project = createFs('./project');
  * const output = project.at('dist');
@@ -138,8 +139,10 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     readIfExists,
     /** Force a binary result regardless of text defaults. */
     async readBuffer(file, options) {
-      return fs.readFile(resolve(file), { ...options, encoding: null });
+      return fs.readFile(resolve(file), bufferOptions(options));
     },
+    /** Return the stream immediately so the caller can attach an error handler. */
+    createReadStream: (file, options) => createReadStream(resolve(file), options),
     /** Bind the Blob to the resolved path without reading the file into memory. */
     async openBlob(file, options) {
       return openBlob(resolve(file), options);
@@ -163,8 +166,9 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     readJson: jsonReader(read),
     readJsonIfExists: jsonReader(readIfExists),
     /** Serialize before the writer can create parents or replace an existing file. */
-    async writeJson(file, value, { spaces, ...options } = {}) {
-      return write(resolve(file), serialize(value, spaces), options);
+    async writeJson(file, value, options = {}) {
+      const settings = jsonWriteOptions(options);
+      return write(resolve(file), serialize(value, options.spaces), settings);
     },
     /** Share the text update queue for the entire JSON transformation. */
     async updateJson(file, decode, transform, options) {
@@ -185,11 +189,11 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     async copyInto(source, directory, options) {
       const src = resolve(source);
 
-      await copy(pwd, src, targetIn(src, directory, resolve), { ...options, parents: false });
+      await copy(pwd, src, targetIn(src, directory, resolve), options);
     },
     /** Treat the second path as the exact destination of the copied entry. */
     async copyTo(source, destination, options) {
-      await copy(pwd, resolve(source), resolve(destination), options);
+      await copy(pwd, resolve(source), resolve(destination), options, options?.parents);
     },
     /** Resolve both endpoints against the same directory and retain native rename semantics. */
     async rename(source, destination) {
@@ -216,12 +220,12 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
       await symlink(resolve(target), resolve(link));
     },
     /** Return the stored link text even if it is relative or dangling. */
-    async readlink(link, options) {
-      return fs.readlink(resolve(link), options);
+    async readlink(link, { encoding } = {}) {
+      return fs.readlink(resolve(link), { encoding });
     },
     /** Resolve existing filesystem aliases after applying the lexical base path. */
-    async realpath(file, options) {
-      return fs.realpath(resolve(file), options);
+    async realpath(file, { encoding } = {}) {
+      return fs.realpath(resolve(file), { encoding });
     }
   });
 }

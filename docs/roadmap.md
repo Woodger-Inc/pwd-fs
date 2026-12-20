@@ -1,8 +1,21 @@
 # Roadmap
 
-The [4.1.0 release notes](../CHANGELOG.md#410---2026-12-20) cover the changes
-since 4.0.0. For upgrades from 3.x, start with the
+The [4.2.0 release notes](../CHANGELOG.md#420---2026-12-20) cover the changes
+since 4.1.0. For upgrades from 3.x, start with the
 [4.0 migration guide](./migration-3-to-4.md).
+
+## Implemented in 4.2
+
+The async interface supports streaming reads and writes.
+
+- [`createReadStream()`](../readme.md#createreadstream) returns a Node.js
+  file stream for a whole file or a byte range.
+- [`write()`](../readme.md#streaming-writes) accepts an iterable, an async
+  iterable or a Node.js `Readable`. The synchronous interface still accepts
+  a single string or byte array.
+
+See [stream pipelines](../readme.md#stream-pipelines) for a complete
+example that reads a log, compresses it and publishes the archive atomically.
 
 ## Implemented in 4.1
 
@@ -29,6 +42,41 @@ for passing a file-backed `Blob` to `FormData` and other Web APIs.
   [lockfile](../package-lock.json) together. Cross-check the
   [release notes](../CHANGELOG.md) against the [API reference](../readme.md#api-reference)
   before publishing.
+
+## Proposed for 4.3
+
+### Conditional Streaming Writes
+
+Today, `write()` rejects streaming sources with `ifChanged: true` before
+iteration. A one-shot source cannot be replayed after comparing it with
+the destination. For atomic writes, we could stage the bytes once and
+compare the closed temporary file with the destination in blocks.
+
+```text
+           Iterable / AsyncIterable
+                      |
+                      v
+               Temporary file
+                      |
+                      v
+           Compare with destination
+                      |
+            +---------+---------+
+            |                   |
+            v                   v
+        Identical      Different or missing
+            |                   |
+            v                   v
+     Remove temporary    Rename temporary
+            |                   |
+            v                   v
+       'unchanged'          'written'
+```
+
+This would preserve the original file and its modification time on a match.
+Even an unchanged write would need disk space for the full output. On error
+or cancellation before the rename, the writer would remove the temporary
+file. The comparison would provide no lock against concurrent writers.
 
 ## Deferred Design Work
 

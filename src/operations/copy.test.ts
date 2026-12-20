@@ -392,11 +392,16 @@ describe('FileSystem', () => {
       files.sync.write('source', data);
       files.sync.write('empty', '');
 
-      for (const context of [files, files.sync]) {
+      for (const { files: context, assertError } of fileSystemCases(files)) {
         await context.copyTo('source', 'out');
 
         assert.deepStrictEqual(files.sync.readBuffer('out'), data);
-        await assert.rejects(async () => context.copyTo('empty', 'out'), { code: 'EEXIST' });
+
+        // A collision must fail even when the contents already match.
+        for (const source of ['source', 'empty']) {
+          await assertError(() => context.copyTo(source, 'out'), { code: 'EEXIST' });
+        }
+
         assert.deepStrictEqual(files.sync.readBuffer('out'), data);
 
         await context.copyTo('empty', 'out', { overwrite: true });
@@ -420,7 +425,6 @@ describe('FileSystem', () => {
       files.sync.copyTo('assets/logo', 'renamed');
 
       assert.strictEqual(await files.read('renamed'), 'test');
-      await assert.rejects(files.copyTo('renamed', 'static/logo'), { code: 'EEXIST' });
     });
 
     it('prevents overwriting an ancestor and copying into an aliased descendant', async (t) => {
@@ -511,7 +515,7 @@ describe('FileSystem', () => {
       files.sync.mkdir('out');
       files.sync.write('out/file', 'original');
       files.sync.symlink('out/file', 'src/link');
-      const options = { overwrite: true, symlinks: 'follow' } as const;
+      const options = { overwrite: true, symlinks: 'follow', recursive: false } as const;
 
       await assert.rejects(files.copyTo('src', 'out', options), { code: 'ERR_FS_PATH_OVERLAP' });
       assert.throws(
@@ -619,24 +623,29 @@ describe('FileSystem', () => {
       }
     });
 
-    it('leaves an existing destination intact when a nested filter fails', async (t) => {
+    it('checks nested filters before replacement even with shared options', async (t) => {
       const files = createFs(createTmpDir());
       t.after(() => removeFixtureTree(files.pwd));
       files.sync.mkdir('src');
       files.sync.write('src/file', 'original');
-      files.sync.write('dest', 'keep');
+      files.sync.write('dest/src/old', 'keep', { parents: true });
       const failure = new Error('nested filter failed');
       const options = {
         overwrite: true,
+        // An unrelated removal setting must not disable recursive copy checks.
+        recursive: false,
         filter(source: string) {
           if (source.endsWith('file')) throw failure;
           return true;
         }
       };
 
-      await assert.rejects(files.copyTo('src', 'dest', options), reason => reason === failure);
-      assert.throws(() => files.sync.copyTo('src', 'dest', options), reason => reason === failure);
-      assert.strictEqual(await files.read('dest'), 'keep');
+      for (const method of ['copyTo', 'copyInto'] as const) {
+        const dest = method === 'copyTo' ? 'dest/src' : 'dest';
+        await assert.rejects(files[method]('src', dest, options), reason => reason === failure);
+        assert.throws(() => files.sync[method]('src', dest, options), reason => reason === failure);
+        assert.strictEqual(await files.read('dest/src/old'), 'keep');
+      }
     });
 
     it('creates missing parents only when requested for an exact destination', async (t) => {

@@ -130,6 +130,7 @@ describe('FileSystem', () => {
 
       await files.remove('link', { recursive: true });
 
+      assert.deepStrictEqual(files.sync.readdir(), ['file']);
       assert.strictEqual(files.sync.read('file'), 'keep');
 
       await files.emptyDir('.');

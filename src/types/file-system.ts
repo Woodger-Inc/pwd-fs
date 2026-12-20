@@ -1,0 +1,179 @@
+import type { ReadStream, Stats } from 'node:fs';
+import type { CopyOptions, CopyToOptions } from './copy';
+import type { AccessMode, Directory, FileSystemPaths, MkdirOptions } from './directory';
+import type { FileSystemSync } from './file-system-sync';
+import type { Decoder, JsonUpdateOptions, JsonWriteOptions } from './json';
+import type {
+  EqualsOptions,
+  HashOptions,
+  OpenBlobOptions,
+  ReadOptions,
+  ReadStreamOptions
+} from './read';
+import type {
+  ChownOptions,
+  GlobOptions,
+  PermissionOptions,
+  RemoveOptions,
+  TraversalOptions,
+  WalkEntry,
+  WalkOptions
+} from './traversal';
+import type { UpdateOptions, Updater, WriteData, WriteOptions, WriteResult } from './write';
+
+/** An immutable directory context with asynchronous I/O and a synchronous view. */
+export interface FileSystem extends FileSystemPaths {
+  /** Synchronous view of this working directory. */
+  readonly sync: FileSystemSync;
+
+  /** Derive a new context without changing this one or creating any directories. */
+  at(path: string): FileSystem;
+
+  /**
+   * Create a unique child of pwd. Use `await using` to remove the directory and its contents on
+   * scope exit.
+   */
+  tempDir(prefix?: string): Promise<TemporaryFileSystem>;
+
+  /** Visit descendants depth first, excluding the starting directory. Defaults to `pwd`. */
+  walk(path?: string, options?: WalkOptions): AsyncIterableIterator<WalkEntry>;
+
+  /** Yield matching paths relative to pwd using Node.js glob patterns. */
+  glob(pattern: string | readonly string[], options?: GlobOptions): AsyncIterableIterator<string>;
+
+  /** Follow links and return false only for ENOENT. Other errors propagate. */
+  exists(path: string): Promise<boolean>;
+
+  /**
+   * Check one mode for the current process. Defaults to existence ('e'). A failed check raises an
+   * error.
+   */
+  access(path: string, mode?: AccessMode): Promise<void>;
+
+  /** Return metadata for the target, following symbolic links. */
+  stat(path: string): Promise<Stats>;
+
+  /** Follow links and return undefined only for ENOENT. */
+  statIfExists(path: string): Promise<Stats | undefined>;
+
+  /** Whether the target is a regular file. Missing targets return false. */
+  isFile(path: string): Promise<boolean>;
+
+  /** Whether the target is a directory. Missing targets return false. */
+  isDirectory(path: string): Promise<boolean>;
+
+  /** Return metadata for the entry itself, including a dangling link. */
+  lstat(path: string): Promise<Stats>;
+
+  /** Read the entire file as text. The default encoding is UTF-8. */
+  read(path: string, options?: BufferEncoding | ReadOptions): Promise<string>;
+
+  /** Yield text lines without LF or CRLF. Closing the iterator closes the file. */
+  readLines(path: string, options?: BufferEncoding | ReadOptions): AsyncIterableIterator<string>;
+
+  /** Read text or return undefined only when the path is missing. */
+  readIfExists(path: string, options?: BufferEncoding | ReadOptions): Promise<string | undefined>;
+
+  /** Read the entire file as raw bytes. */
+  readBuffer(path: string, options?: Omit<ReadOptions, 'encoding'>): Promise<Buffer>;
+
+  /** Return a native file stream immediately. Open and read errors surface on the stream. */
+  createReadStream(path: string, options?: BufferEncoding | ReadStreamOptions): ReadStream;
+
+  /** Open a file-backed Blob. Keep the file available and unchanged until reading finishes. */
+  openBlob(path: string, options?: OpenBlobOptions): Promise<Blob>;
+
+  /** Hash a file in blocks. Pass an algorithm name or options. Defaults to SHA-256 in hex. */
+  hash(path: string, options?: string | HashOptions): Promise<string>;
+
+  /** Compare file contents byte for byte. A missing file raises ENOENT. */
+  equals(left: string, right: string, options?: EqualsOptions): Promise<boolean>;
+
+  /** Write text, bytes or successive chunks without inserting separators. */
+  write(path: string, data: WriteData, options?: WriteOptions): Promise<WriteResult>;
+
+  /** Transform an existing text file. Async updates of the same resolved path run in order. */
+  update(path: string, transform: Updater<string>, options?: UpdateOptions): Promise<WriteResult>;
+
+  /** Parse UTF-8 JSON. Narrow the result before use. Invalid JSON raises SyntaxError. */
+  readJson(path: string): Promise<unknown>;
+
+  /** Parse JSON and return the awaited decoder result. */
+  readJson<T>(path: string, decode: Decoder<T>): Promise<Awaited<T>>;
+
+  /** Return undefined if the file is missing. Invalid JSON still raises SyntaxError. */
+  readJsonIfExists(path: string): Promise<unknown>;
+
+  /** Skip decoding a missing file. Propagate all decoder failures. */
+  readJsonIfExists<T>(path: string, decode: Decoder<T>): Promise<Awaited<T> | undefined>;
+
+  /** Serialize a value before opening the file and write the result as UTF-8. */
+  writeJson(path: string, value: unknown, options?: JsonWriteOptions): Promise<WriteResult>;
+
+  /** Decode existing JSON and await the transformation before serializing its result. */
+  updateJson<T>(
+    path: string,
+    decode: Decoder<T>,
+    transform: Updater<Awaited<T>>,
+    options?: JsonUpdateOptions
+  ): Promise<WriteResult>;
+
+  /** List immediate entry names in pwd or the specified directory. Defaults to UTF-8. */
+  readdir(path?: string, options?: { encoding?: BufferEncoding }): Promise<string[]>;
+
+  /** List immediate entry names as raw bytes. Pass `'.'` for the context directory. */
+  readdir(path: string, options: { encoding: null }): Promise<Buffer[]>;
+
+  /**
+   * Create missing parents and the directory itself. Defaults to pwd. Existing directories keep
+   * their mode.
+   */
+  mkdir(path?: string, options?: MkdirOptions): Promise<void>;
+
+  /** Copy into an existing directory using the source basename. Pass a path or another context. */
+  copyInto(source: string, directory: Directory, options?: CopyOptions): Promise<void>;
+
+  /**
+   * Copy to the exact destination. Set parents to create missing directories. Overlap raises
+   * ERR_FS_PATH_OVERLAP.
+   */
+  copyTo(source: string, destination: string, options?: CopyToOptions): Promise<void>;
+
+  /** Move an entry to an exact destination path using the filesystem rename operation. */
+  rename(source: string, destination: string): Promise<void>;
+
+  /**
+   * Delete a file, link or empty directory. Non-empty directories require recursive. Protect pwd
+   * and its ancestors.
+   */
+  remove(path: string, options?: RemoveOptions): Promise<void>;
+
+  /** Delete all children but keep the starting directory. A link at the root raises ENOTDIR. */
+  emptyDir(path: string, options?: TraversalOptions): Promise<void>;
+
+  /**
+   * Set the numeric mode on one entry. Set `recursive` to apply the same mode to all selected
+   * descendants.
+   */
+  chmod(path: string, mode: number, options?: PermissionOptions): Promise<void>;
+
+  /**
+   * Set owner or group on one entry or a tree. On Windows only the named entry is checked for
+   * existence.
+   */
+  chown(path: string, options?: ChownOptions): Promise<void>;
+
+  /** Create a link at `path`. Resolve both `target` and `path` against `pwd`. */
+  symlink(target: string, path: string): Promise<void>;
+
+  /** Read the stored target of a symbolic link as text. Defaults to UTF-8. */
+  readlink(path: string, options?: { encoding?: BufferEncoding }): Promise<string>;
+
+  /**
+   * Resolve an existing path to its canonical absolute path, following links. Defaults to UTF-8.
+   */
+  realpath(path: string, options?: { encoding?: BufferEncoding }): Promise<string>;
+}
+
+/** A directory context that removes its own tree on asynchronous disposal. */
+export interface TemporaryFileSystem extends FileSystem, AsyncDisposable {}

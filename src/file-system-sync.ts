@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { targetIn } from './internal/copy-paths';
 import { ifPresentSync, isMissing, temporaryPrefix } from './internal/paths';
+import { jsonWriteOptions } from './internal/write-options';
 import { accessMode } from './operations/access';
 import { equalsSync, hashSync } from './operations/content';
 import { copySync } from './operations/copy';
@@ -15,7 +16,7 @@ import { globSync } from './operations/glob';
 import { jsonReaderSync, serialize } from './operations/json';
 import { mkdirSync } from './operations/mkdir';
 import { chmodSync, chownSync } from './operations/permissions';
-import { readLinesSync, textOptions } from './operations/read';
+import { bufferOptions, readLinesSync, textOptions } from './operations/read';
 import { removeSync } from './operations/remove';
 import { symlinkSync } from './operations/symlink';
 import { updateJsonSync, updateSync } from './operations/update';
@@ -108,8 +109,9 @@ export function createSync(pwd: string): FileSystemSync {
     readIfExists,
     /** Force a binary result regardless of text defaults. */
     readBuffer(file, options) {
-      options?.signal?.throwIfAborted();
-      return fs.readFileSync(resolve(file), { ...options, encoding: null });
+      const settings = bufferOptions(options);
+      settings.signal?.throwIfAborted();
+      return fs.readFileSync(resolve(file), settings);
     },
     /** Hash the bytes of the resolved file without decoding its contents. */
     hash: (file, options) => hashSync(resolve(file), options),
@@ -122,8 +124,9 @@ export function createSync(pwd: string): FileSystemSync {
     readJson: jsonReaderSync(read),
     readJsonIfExists: jsonReaderSync(readIfExists),
     /** Serialize before the writer can create parents or replace an existing file. */
-    writeJson(file, value, { spaces, ...options } = {}) {
-      return writeSync(resolve(file), serialize(value, spaces), options);
+    writeJson(file, value, options = {}) {
+      const settings = jsonWriteOptions(options);
+      return writeSync(resolve(file), serialize(value, options.spaces), settings);
     },
     /** Keep decoding and replacement in the same synchronous operation. */
     updateJson(file, decode, transform, options) {
@@ -140,10 +143,12 @@ export function createSync(pwd: string): FileSystemSync {
     copyInto(source, directory, options) {
       const src = resolve(source);
 
-      copySync(pwd, src, targetIn(src, directory, resolve), { ...options, parents: false });
+      copySync(pwd, src, targetIn(src, directory, resolve), options);
     },
     /** Treat the second path as the exact destination of the copied entry. */
-    copyTo: (source, dest, options) => copySync(pwd, resolve(source), resolve(dest), options),
+    copyTo(source, dest, options) {
+      copySync(pwd, resolve(source), resolve(dest), options, options?.parents);
+    },
     /** Resolve both endpoints against the same directory and retain native rename semantics. */
     rename: (source, dest) => fs.renameSync(resolve(source), resolve(dest)),
     /** Supply the working directory separately so removal can protect it and its ancestors. */
@@ -157,8 +162,8 @@ export function createSync(pwd: string): FileSystemSync {
     /** Resolve the target from pwd even when the link lives in a subdirectory. */
     symlink: (target, link) => symlinkSync(resolve(target), resolve(link)),
     /** Return the stored link text even if it is relative or dangling. */
-    readlink: (link, options) => fs.readlinkSync(resolve(link), options),
+    readlink: (link, { encoding } = {}) => fs.readlinkSync(resolve(link), { encoding }),
     /** Resolve existing filesystem aliases after applying the lexical base path. */
-    realpath: (file, options) => fs.realpathSync(resolve(file), options)
+    realpath: (file, { encoding } = {}) => fs.realpathSync(resolve(file), { encoding })
   });
 }

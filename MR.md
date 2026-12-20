@@ -1,72 +1,79 @@
-# pwd-fs 4.1.0
+# pwd-fs 4.2.0
 
-Version 4.1 adds line-by-line reads, ordered updates to text and JSON files,
-file hashing, byte comparisons and file-backed Blobs. The minimum Node.js
-version remains **24.8.0**.
+Version 4.2 adds streaming reads and writes to directory contexts.
+You can now transform a file or save a sequence of records without
+collecting the entire input in memory. The minimum Node.js version
+remains **24.8.0**.
 
 ## What's new
 
-- Read a log with `readLines()`. The iterator closes the file when you
-  finish reading or leave the loop early.
-- Transform an existing file with `update()` or `updateJson()`. Use
-  `atomic: true` to replace the file in one rename and `ifChanged: true`
-  to skip a write when the bytes match.
-- Compute a digest with `hash()` or compare files byte for byte with
-  `equals()`. Both read in blocks. The default digest is SHA-256 in hex.
-- Pass a file to `FormData` with `openBlob()`. Keep the file available
-  and unchanged until the upload finishes.
-
-All six methods accept an `AbortSignal`. Every method except `openBlob()`
-also has a synchronous counterpart under `fs.sync`. If you maintain a
-mock or custom implementation of `FileSystem` or `FileSystemSync`, add
-the corresponding methods.
+- `createReadStream()` returns a native Node.js `ReadStream` immediately.
+  Read a whole file or an inclusive byte range. Choose a text encoding,
+  set `highWaterMark` or cancel with an `AbortSignal`.
+- Async `write()` accepts an `Iterable`, an `AsyncIterable` or a Node.js
+  `Readable` of strings or byte arrays. It writes chunks in order, waits
+  for each write before requesting the next chunk and adds no separators.
+- Streaming writes support `parents`, `atomic` and `signal`. With
+  `atomic: true`, the destination changes only after the source finishes
+  and the temporary file closes.
 
 ## Example
 
-This example counts errors in a build log and adds them to a running
-total without loading the whole log into memory.
+Write a log from a sequence of strings, then compress it with Node.js
+and publish the archive atomically.
 
-```ts
-import { createTempFs } from 'pwd-fs';
+```text
++-------------------------- pipeline() ---------------------------+
 
-function decodeCount(value: unknown) {
-  if (typeof value !== 'number') throw new TypeError('Expected a number');
-  return value;
-}
-
-async function countErrors() {
-  await using files = await createTempFs();
-  await files.write('build.log', 'Started\nERROR missing input\nFinished\n');
-  await files.writeJson('total.json', 2);
-
-  let errors = 0;
-  for await (const line of files.readLines('build.log')) {
-    if (line.startsWith('ERROR ')) errors++;
-  }
-
-  await files.updateJson('total.json', decodeCount, total => total + errors, {
-    atomic: true,
-    ifChanged: true
-  });
-  console.log(await files.readJson('total.json', decodeCount)); // 3
-}
-
-countErrors().catch(console.error);
++--------------------+    +--------------+    +-------------------+
+| createReadStream() | -> | createGzip() | -> | write()           |
+| app.log            |    |              |    | backup/app.log.gz |
++--------------------+    +--------------+    +-------------------+
 ```
 
-## Update ordering
+```ts
+import { pipeline } from 'node:stream/promises';
+import { createGzip } from 'node:zlib';
+import { createTempFs } from 'pwd-fs';
 
-Async updates to the same resolved path run in call order across contexts
-that share one loaded copy of `pwd-fs`. A synchronous or nested update of
-a busy path raises `ERR_FS_UPDATE_BUSY`. Direct writes, aliases of the same
-file and other processes can still change the file independently.
+async function archiveLog() {
+  await using files = await createTempFs();
+  await files.write('app.log', ['started\n', 'finished\n']);
+
+  const result = await pipeline(
+    files.createReadStream('app.log'),
+    createGzip(),
+    source => files.write('backup/app.log.gz', source, {
+      parents: true,
+      atomic: true
+    })
+  );
+
+  console.log(result); // written
+}
+
+archiveLog().catch(console.error);
+```
+
+## Upgrading from 4.1
+
+Existing calls that write a string or a byte array still work. If you
+implement or mock `FileSystem`, add `createReadStream()` and widen the
+input of `write()` to `WriteData`. The package exports `ReadStreamOptions`,
+`WriteChunk` and `WriteData` as TypeScript types. `FileSystemSync` is unchanged.
+
+Streaming writes return `'written'` on success. Passing `ifChanged: true`
+with a streaming source raises `TypeError` before iteration. An ordinary
+write can leave partial output on failure or cancellation. Cancelling a
+write destroys its Node.js `Readable`, even before the first read.
 
 ## Fixes
 
-Synchronous JSON reads and updates throw `TypeError` when a callback returns
-a promise. A rejected promise from another JavaScript context no longer
-triggers an additional unhandled rejection.
+- `writeJson()` ignores unrelated `encoding` and `flag` fields in shared
+  options, so a text append setting cannot corrupt a JSON file.
+- `copyTo()` and `copyInto()` check nested filters before replacing an
+  existing destination even if shared options include `recursive: false`.
 
-[API reference](https://github.com/Woodger-Inc/pwd-fs/blob/8e3a5669613610eb2ad79ee14f79c16f58043bee/readme.md#api-reference)
-· [Full changelog](https://github.com/Woodger-Inc/pwd-fs/blob/8e3a5669613610eb2ad79ee14f79c16f58043bee/CHANGELOG.md#410---2026-12-20)
-· [Compare with v4.0.0](https://github.com/Woodger-Inc/pwd-fs/compare/v4.0.0...8e3a5669613610eb2ad79ee14f79c16f58043bee)
+[API reference](https://github.com/Woodger-Inc/pwd-fs/blob/d0cf7c73895263dc2abb8398d357e10d5bded8ac/readme.md#api-reference)
+· [Full changelog](https://github.com/Woodger-Inc/pwd-fs/blob/d0cf7c73895263dc2abb8398d357e10d5bded8ac/CHANGELOG.md#420---2026-12-20)
+· [Compare with v4.1.0](https://github.com/Woodger-Inc/pwd-fs/compare/v4.1.0...d0cf7c73895263dc2abb8398d357e10d5bded8ac)

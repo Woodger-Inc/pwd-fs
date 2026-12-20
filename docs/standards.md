@@ -63,7 +63,8 @@ See [Node.js file modes](https://nodejs.org/docs/latest-v24.x/api/fs.html#file-m
 | --- | --- |
 | Ordinary `write` | Writes directly to the target. Interruption can leave partial contents. |
 | `write` or `writeJson` with `atomic: true` | Creates an exclusive sibling file, writes and closes it, then renames it over the destination. A final symlink or other non-regular target raises `ERR_FS_ATOMIC_TARGET`. |
-| Either writer with `ifChanged: true` | Compares encoded bytes. An identical file keeps its identity and modification time. Another writer can change it after the comparison. |
+| [Streaming `write`](../readme.md#streaming-writes) | Writes each chunk before requesting the next. Ordinary writes may leave a partial file on failure. Atomic writes publish only after the source finishes successfully. |
+| Either writer with `ifChanged: true` | Compares encoded bytes. An identical file keeps its identity and modification time. Another writer can change it after the comparison. Streaming inputs raise `TypeError` before iteration. |
 | Copy with `overwrite: true` | Removes the old target before copying the new entry. Failure can leave a partial tree. |
 | `rename` | Uses the native operation. Moving between filesystems can fail with `EXDEV`. |
 
@@ -105,9 +106,13 @@ Use `/` in patterns on all platforms. The matching base depends on the operation
 
 ## JavaScript and JSON
 
-- Asynchronous I/O uses [ECMAScript](https://262.ecma-international.org/)
+- Most asynchronous I/O uses [ECMAScript](https://262.ecma-international.org/)
   promises and async iterators. `sync.readLines` and `sync.walk` return
   iterators. `sync.glob` returns an array.
+- [`createReadStream`](../readme.md#createreadstream) returns a native
+  [Node.js file stream](https://nodejs.org/docs/latest-v24.x/api/fs.html#fscreatereadstreampath-options).
+  Both byte offsets are inclusive. The stream opens the resolved path for
+  reading and closes its own file descriptor.
 - [`openBlob`](../readme.md#openblob) uses [Node.js `fs.openAsBlob`](https://nodejs.org/docs/latest-v24.x/api/fs.html#fsopenasblobpath-options).
   This API returns a promise. Node.js checks file metadata synchronously
   when creating the Blob and before each read to detect changes.
@@ -131,9 +136,9 @@ test suite on Linux, macOS and Windows with Node.js 24.8.0 and the latest
 | Behavior | Tests |
 | --- | --- |
 | Paths, spelling and link resolution | [Contexts](../src/file-system.test.ts), [realpath](../src/operations/realpath.test.ts) |
-| Line endings, decoding, file handle closure and file-backed Blobs | [readLines and openBlob](../src/operations/read.test.ts) |
+| Line endings, decoding, file handle closure, byte ranges, stream pipelines and file-backed Blobs | [readLines, createReadStream and openBlob](../src/operations/read.test.ts) |
 | File digests, short reads and byte comparisons | [hash and equals](../src/operations/content.test.ts) |
 | Update ordering, callback failures and cancellation | [update and updateJson](../src/operations/update.test.ts) |
-| Creation masks, copying and replacement | [mkdir](../src/operations/mkdir.test.ts), [copy](../src/operations/copy.test.ts), [write](../src/operations/write.test.ts) |
+| Creation masks, copying, streaming writes and replacement | [mkdir](../src/operations/mkdir.test.ts), [copy](../src/operations/copy.test.ts), [write](../src/operations/write.test.ts) |
 | Links, patterns and deletion | [walk](../src/operations/walk.test.ts), [glob](../src/operations/glob.test.ts), [remove](../src/operations/remove.test.ts) |
 | JSON and disposal | [JSON](../src/operations/json.test.ts), [temporary contexts](../src/temp-dir.test.ts) |
