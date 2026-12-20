@@ -70,11 +70,14 @@ export async function withUpdate<T>(
 /** Reject overlapping calls instead of blocking the event loop while waiting. */
 export function withUpdateSync<T>(file: string, run: () => T) {
   if (pending.has(file)) throw busy(file);
+  const scope = { active: true };
   pending.set(file, null);
   try {
-    return run();
+    // Work scheduled here must retain an active outer update after this call returns.
+    return owner.getStore()?.active ? run() : owner.run(scope, run);
   }
   finally {
+    scope.active = false;
     pending.delete(file);
   }
 }

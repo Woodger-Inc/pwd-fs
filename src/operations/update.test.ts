@@ -180,6 +180,27 @@ describe('FileSystem', () => {
       assert.strictEqual(files.sync.readJson('count'), 1);
     });
 
+    it('rejects updates of another busy path inside a synchronous callback', async () => {
+      await using files = await createTempFs();
+      files.sync.writeJson('count', 1);
+      files.sync.write('other', 'a');
+      const busy = { code: 'ERR_FS_UPDATE_BUSY', path: files.resolve('count') };
+      const first = files.updateJson('count', count, n => n + 1);
+      let nested: Promise<WriteResult> | undefined;
+      let deferred: Promise<WriteResult> | undefined;
+
+      files.sync.update('other', text => {
+        nested = files.updateJson('count', count, n => n + 10);
+        deferred = Promise.resolve().then(() => files.update('count', value => value + '0'));
+        return text + 'b';
+      });
+
+      assert(nested && deferred);
+      await Promise.all([first, assert.rejects(nested, busy), deferred]);
+      assert.strictEqual(files.sync.readJson('count'), 20);
+      assert.strictEqual(files.sync.read('other'), 'ab');
+    });
+
     it('rejects nested updates of a busy path and releases it on failure', async () => {
       await using files = await createTempFs();
       files.sync.writeJson('count', 1);
