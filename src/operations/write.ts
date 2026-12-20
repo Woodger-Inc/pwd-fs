@@ -11,18 +11,9 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { ifPresentSync, ignoreMissing } from '../internal/paths';
+import { writeOptions, type NativeWriteOptions } from '../internal/write-options';
 import { isChunk, writeSource } from '../internal/write-source';
 import type { WriteChunk, WriteData, WriteOptions, WriteResult } from '../types';
-
-/** Reject incompatible flags and check cancellation before creating parent directories. */
-function settings({ atomic, parents, ifChanged, ...native }: WriteOptions) {
-  native.signal?.throwIfAborted();
-  if ((atomic || ifChanged) && native.flag !== undefined && native.flag !== 'w') {
-    throw new TypeError('Atomic and conditional writes only support flag \'w\'');
-  }
-
-  return { atomic, parents, ifChanged, native };
-}
 
 /** Choose a sibling path so replacement stays on the destination filesystem. */
 function temporaryName(file: string) {
@@ -60,7 +51,7 @@ async function writeAndClose(
   handle: fsp.FileHandle,
   data: WriteData,
   previous: number | undefined,
-  { encoding, signal }: WriteOptions
+  { encoding, signal }: NativeWriteOptions
 ) {
   try {
     await handle.writeFile(data, { encoding, signal });
@@ -95,7 +86,7 @@ export async function write(
 ): Promise<WriteResult> {
   if (!(data instanceof Readable)) return writeFile(file, data, options);
 
-  // Let settings throw the original reason for a pre-aborted signal. Passing it
+  // Let writeOptions throw the original reason for a pre-aborted signal. Passing it
   // to pipeline as well can replace that reason with an AbortError on Node 24.8.
   const { signal } = options;
   return pipeline(data, source => writeFile(file, source, options), {
@@ -109,7 +100,7 @@ async function writeFile(
   input: WriteData,
   options: WriteOptions
 ): Promise<WriteResult> {
-  const { atomic, parents, ifChanged, native } = settings(options);
+  const { atomic, parents, ifChanged, native } = writeOptions(options);
   const { mode, signal, encoding } = native;
   const data = writeSource(input, ifChanged, signal);
 
@@ -155,7 +146,7 @@ export function writeSync(
   data: WriteChunk,
   options: WriteOptions = {}
 ): WriteResult {
-  const { atomic, parents, ifChanged, native } = settings(options);
+  const { atomic, parents, ifChanged, native } = writeOptions(options);
   const { mode, signal, encoding } = native;
 
   if (parents) fs.mkdirSync(path.dirname(file), { recursive: true });

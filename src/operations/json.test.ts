@@ -2,11 +2,23 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { runInNewContext } from 'node:vm';
-import { createFs } from '../index';
+import { createFs, createTempFs, type WriteOptions } from '../index';
 import { createTmpDir, removeFixtureTree } from '../test-utils';
 
 describe('FileSystem', () => {
   describe('#writeJson', () => {
+    it('replaces UTF-8 JSON even when reusing text write options', async () => {
+      await using files = await createTempFs();
+      const options: WriteOptions = { flag: 'a', encoding: 'utf16le', parents: true };
+      const value = { name: 'файл' };
+
+      for (const context of [files, files.sync]) {
+        await context.writeJson('out/data.json', null, options);
+        await context.writeJson('out/data.json', value, options);
+        assert.strictEqual(await context.read('out/data.json'), JSON.stringify(value));
+      }
+    });
+
     it('supports UTF-8 and optional indentation in both interfaces', async (t) => {
       const files = createFs(createTmpDir());
       t.after(() => removeFixtureTree(files.pwd));

@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { createSync } from './file-system-sync';
 import { targetIn } from './internal/copy-paths';
 import { ignoreMissing, isMissing, temporaryPrefix } from './internal/paths';
+import { jsonWriteOptions } from './internal/write-options';
 import { accessMode } from './operations/access';
 import { equals, hash } from './operations/content';
 import { copy } from './operations/copy';
@@ -165,8 +166,9 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     readJson: jsonReader(read),
     readJsonIfExists: jsonReader(readIfExists),
     /** Serialize before the writer can create parents or replace an existing file. */
-    async writeJson(file, value, { spaces, ...options } = {}) {
-      return write(resolve(file), serialize(value, spaces), options);
+    async writeJson(file, value, options = {}) {
+      const settings = jsonWriteOptions(options);
+      return write(resolve(file), serialize(value, options.spaces), settings);
     },
     /** Share the text update queue for the entire JSON transformation. */
     async updateJson(file, decode, transform, options) {

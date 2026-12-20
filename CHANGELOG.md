@@ -23,6 +23,11 @@ dates correspond to the commits referenced by those tags.
   consuming the source. The package exports `WriteChunk` and `WriteData`
   as TypeScript types. `sync.write()` still accepts a single chunk.
 
+### Fixed
+
+- `writeJson()` and `sync.writeJson()` now ignore `encoding` and `flag` from
+  shared options, so they always replace the contents with UTF-8 JSON.
+
 ## [4.1.0] - 2026-12-20
 
 The minimum Node.js version remains 24.8.0. If you implement `FileSystem`

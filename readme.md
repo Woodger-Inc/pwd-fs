@@ -709,9 +709,11 @@ code `ENOENT`. Without a decoder the type `unknown` already includes `undefined`
 → `Promise<WriteResult>` or `WriteResult` with `sync`
 
 Serializes with `JSON.stringify` before opening the destination and writes
-UTF-8 without adding a trailing newline. Serialization failures leave an
-existing file untouched. A circular reference or a top-level `undefined`
-raises `TypeError`. The result follows the [`write`](#write) rules.
+UTF-8 without adding a trailing newline. When you reuse an options object,
+`writeJson` ignores `encoding` and `flag` and replaces the contents.
+Serialization failures leave an existing file untouched. A circular
+reference or a top-level `undefined` raises `TypeError`. The result follows
+the [`write`](#write) rules.
 
 | `JsonWriteOptions` | Default | Meaning |
 | --- | --- | --- |

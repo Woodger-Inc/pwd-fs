@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { targetIn } from './internal/copy-paths';
 import { ifPresentSync, isMissing, temporaryPrefix } from './internal/paths';
+import { jsonWriteOptions } from './internal/write-options';
 import { accessMode } from './operations/access';
 import { equalsSync, hashSync } from './operations/content';
 import { copySync } from './operations/copy';
@@ -122,8 +123,9 @@ export function createSync(pwd: string): FileSystemSync {
     readJson: jsonReaderSync(read),
     readJsonIfExists: jsonReaderSync(readIfExists),
     /** Serialize before the writer can create parents or replace an existing file. */
-    writeJson(file, value, { spaces, ...options } = {}) {
-      return writeSync(resolve(file), serialize(value, spaces), options);
+    writeJson(file, value, options = {}) {
+      const settings = jsonWriteOptions(options);
+      return writeSync(resolve(file), serialize(value, options.spaces), settings);
     },
     /** Keep decoding and replacement in the same synchronous operation. */
     updateJson(file, decode, transform, options) {
