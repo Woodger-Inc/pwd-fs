@@ -26,6 +26,12 @@ dates correspond to the commits referenced by those tags.
 - Added async `openBlob()` for opening a file-backed `Blob` with an optional
   MIME type. An `AbortSignal` can cancel opening the file.
 
+### Fixed
+
+- Synchronous JSON reads and file updates now throw `TypeError` without
+  triggering an unhandled rejection when a callback returns a rejected
+  promise from another JavaScript context.
+
 ## [4.0.0] - 2026-12-18
 
 Version 4.0 requires Node.js 24.8.0 or later. Replace the default class

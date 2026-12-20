@@ -1,5 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { runInNewContext } from 'node:vm';
 import { createFs } from '../index';
 import { createTmpDir, removeFixtureTree } from '../test-utils';
 
@@ -86,6 +88,17 @@ describe('FileSystem', () => {
       const asyncDecoder = () => Promise.reject(new Error('async'));
       // @ts-expect-error A synchronous reader cannot run asynchronous decoders.
       assert.throws(() => files.sync.readJson('count', asyncDecoder), TypeError);
+    });
+
+    it('rejects a decoder promise from another context without an unhandled rejection', async (t) => {
+      const files = createFs(createTmpDir());
+      t.after(() => removeFixtureTree(files.pwd));
+      files.sync.writeJson('count', 42);
+      const decode = (): unknown => runInNewContext('Promise.reject(new Error("async"))');
+
+      assert.throws(() => files.sync.readJson('count', decode), TypeError);
+      // Let Node.js report any unhandled rejection before the test finishes.
+      await setImmediate();
     });
 
     it('propagates filesystem and parse errors', async (t) => {
