@@ -18,15 +18,17 @@ move an application from 3.x to 4.0.
 
 ## Proposals for 4.1
 
-The [unreleased changes](../CHANGELOG.md#unreleased) include
-[`readLines()`](../readme.md#readlines) for line-by-line reading and
-[`update()`](../readme.md#update) and [`updateJson()`](../readme.md#updatejson)
-for transforming existing files. All three have synchronous counterparts.
-The following methods remain candidates for 4.1.
+The [unreleased changes](../CHANGELOG.md#unreleased) include five methods
+with asynchronous and synchronous interfaces.
 
-- `openBlob()` would return a file-backed `Blob` for use with APIs that accept blobs.
-- `hash()` would compute a digest of a file's contents. `equals()` would
-  compare two files byte for byte.
+- [`readLines()`](../readme.md#readlines) reads text one line at a time.
+- [`update()`](../readme.md#update) and [`updateJson()`](../readme.md#updatejson)
+  transform existing files.
+- [`hash()`](../readme.md#hash) computes a file digest and
+  [`equals()`](../readme.md#equals) compares two files byte for byte.
+
+`openBlob()` remains a candidate for 4.1. It would return a file-backed
+`Blob` for use with APIs that accept blobs.
 
 ## Deferred Design Work
 

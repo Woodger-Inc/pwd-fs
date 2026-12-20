@@ -100,6 +100,7 @@ with `import type`.
 | Set the working directory | [`createFs`](#createfs), [`pwd`](#pwd), [`at`](#at), [`resolve`](#resolve), [`sync`](#sync) |
 | Create temporary directories | [`createTempFs`](#createtempfs), [`tempDir`](#tempdir) |
 | Read and write files | [`read`](#read), [`readLines`](#readlines), [`readIfExists`](#readifexists), [`readBuffer`](#readbuffer), [`write`](#write), [`update`](#update) |
+| Hash and compare files | [`hash`](#hash), [`equals`](#equals) |
 | Parse and serialize JSON | [`readJson`](#readjson), [`readJsonIfExists`](#readjsonifexists), [`writeJson`](#writejson), [`updateJson`](#updatejson) |
 | Work with directories | [`mkdir`](#mkdir), [`readdir`](#readdir), [`walk`](#walk), [`glob`](#glob) |
 | Copy or move entries | [`copyInto`](#copyinto), [`copyTo`](#copyto), [`rename`](#rename) |
@@ -325,6 +326,54 @@ async function readSample() {
 }
 
 readSample().catch(console.error);
+```
+
+#### `hash`
+
+`hash(path: string, options?: string | HashOptions)`
+→ `Promise<string>` or `string` with `sync`
+
+Computes a digest of the raw file bytes. By default, `hash('archive.zip')`
+returns a lowercase SHA-256 hex string. Pass an algorithm name directly,
+as in `hash('archive.zip', 'sha512')`, or supply `HashOptions`.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `algorithm?: string` | `'sha256'` | An algorithm accepted by `createHash` in the running Node.js build. Unsupported names raise an error. |
+| `encoding?: 'hex' \| 'base64' \| 'base64url'` | `'hex'` | How to encode the digest. The input bytes are never decoded as text. |
+| `signal?: AbortSignal` | Omitted | Request cancellation before opening the file or between reads. |
+
+#### `equals`
+
+`equals(left: string, right: string, options?: EqualsOptions)`
+→ `Promise<boolean>` or `boolean` with `sync`
+
+Resolves both paths against `pwd` and compares the file contents byte for
+byte. For regular files, different sizes immediately give `false`. Otherwise
+the comparison stops at the first differing block or when both files end.
+`EqualsOptions` accepts `signal` for cancellation.
+
+Both methods follow symbolic links and read in blocks of 64 KiB per file.
+A missing file raises `ENOENT`, even when both paths are the same. Neither
+method takes a snapshot, so concurrent writes can affect the result.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function checkCopy() {
+  await using files = await createTempFs();
+  await files.write('original.bin', Uint8Array.of(0, 255, 16));
+  await files.copyTo('original.bin', 'copy.bin');
+
+  const checksum = await files.hash('original.bin', 'sha256');
+  console.log(checksum.length); // 64
+  console.log(await files.equals('original.bin', 'copy.bin')); // true
+
+  files.sync.write('copy.bin', Uint8Array.of(0, 255, 17));
+  console.log(files.sync.equals('original.bin', 'copy.bin')); // false
+}
+
+checkCopy().catch(console.error);
 ```
 
 #### `write`
@@ -1100,8 +1149,8 @@ can each be visited. Following a dangling link normally raises `ENOENT`.
   already made can remain on disk.
 
 `readLines`, `walk` and `glob` accept `signal` without a concurrency setting.
-`read`, `readIfExists`, `readBuffer`, `write`, `writeJson`, `update` and
-`updateJson` also accept a signal.
+`read`, `readIfExists`, `readBuffer`, `hash`, `equals`, `write`, `writeJson`,
+`update` and `updateJson` also accept a signal.
 A synchronous call can check a signal that has already been aborted, but
 cannot process a timer while it blocks the event loop.
 

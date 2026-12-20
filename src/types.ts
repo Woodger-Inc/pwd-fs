@@ -105,6 +105,24 @@ export interface ReadOptions {
   signal?: AbortSignal;
 }
 
+/** Hash the raw file bytes and encode the resulting digest as text. */
+export interface HashOptions {
+  /** Algorithm accepted by Node.js createHash. Defaults to 'sha256'. */
+  algorithm?: string;
+
+  /** Output encoding of the digest. Defaults to 'hex'. */
+  encoding?: 'hex' | 'base64' | 'base64url';
+
+  /** Request cancellation before opening the file or between reads. */
+  signal?: AbortSignal;
+}
+
+/** Compare the contents of two files. */
+export interface EqualsOptions {
+  /** Request cancellation before opening files or between reads. */
+  signal?: AbortSignal;
+}
+
 /** Validate or transform a parsed JSON value. Asynchronous reads also await the result. */
 export type Decoder<T> = (value: unknown) => T;
 
@@ -302,6 +320,12 @@ export interface FileSystem extends FileSystemPaths {
   /** Read the entire file as raw bytes. */
   readBuffer(path: string, options?: Omit<ReadOptions, 'encoding'>): Promise<Buffer>;
 
+  /** Hash a file in blocks. Pass an algorithm name or options. Defaults to SHA-256 in hex. */
+  hash(path: string, options?: string | HashOptions): Promise<string>;
+
+  /** Compare file contents byte for byte. A missing file raises ENOENT. */
+  equals(left: string, right: string, options?: EqualsOptions): Promise<boolean>;
+
   /** Write text or bytes. Return 'unchanged' only when ifChanged skips an identical file. */
   write(path: string, data: string | Uint8Array, options?: WriteOptions): Promise<WriteResult>;
 
@@ -440,6 +464,12 @@ export interface FileSystemSync extends FileSystemPaths {
 
   /** Read the entire file as raw bytes. */
   readBuffer(path: string, options?: Omit<ReadOptions, 'encoding'>): Buffer;
+
+  /** Hash a file in blocks. Pass an algorithm name or options. Defaults to SHA-256 in hex. */
+  hash(path: string, options?: string | HashOptions): string;
+
+  /** Compare file contents byte for byte. A missing file raises ENOENT. */
+  equals(left: string, right: string, options?: EqualsOptions): boolean;
 
   /** Write text or bytes. Return 'unchanged' only when ifChanged skips an identical file. */
   write(path: string, data: string | Uint8Array, options?: WriteOptions): WriteResult;

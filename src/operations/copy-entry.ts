@@ -6,6 +6,7 @@
 
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import { openSync } from '../internal/open-sync';
 import type { Entry } from '../internal/traversal';
 
 /** Restrict the requested mode to source rwx bits allowed by the optional mask. */
@@ -60,17 +61,6 @@ export async function copyFile(entry: Entry, dest: string, umask?: number) {
     await fsp.rm(dest, { force: true });
     throw reason;
   }
-}
-
-/** Tie the descriptor to its using scope, including failures during a buffer transfer. */
-function openSync(file: string, flags: string, mode?: number) {
-  const fd = fs.openSync(file, flags, mode);
-
-  return {
-    fd,
-    /** Close the descriptor when its owning scope exits, before removing a partial copy. */
-    [Symbol.dispose]: () => fs.closeSync(fd)
-  };
 }
 
 /** Copy in bounded chunks on POSIX and remove only destinations created by this transfer. */

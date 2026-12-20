@@ -9,6 +9,7 @@ import path from 'node:path';
 import { targetIn } from './internal/copy-paths';
 import { ifPresentSync, isMissing, temporaryPrefix } from './internal/paths';
 import { accessMode } from './operations/access';
+import { equalsSync, hashSync } from './operations/content';
 import { copySync } from './operations/copy';
 import { globSync } from './operations/glob';
 import { jsonReaderSync, serialize } from './operations/json';
@@ -110,6 +111,10 @@ export function createSync(pwd: string): FileSystemSync {
       options?.signal?.throwIfAborted();
       return fs.readFileSync(resolve(file), { ...options, encoding: null });
     },
+    /** Hash the bytes of the resolved file without decoding its contents. */
+    hash: (file, options) => hashSync(resolve(file), options),
+    /** Resolve both files against this working directory. */
+    equals: (left, right, options) => equalsSync(resolve(left), resolve(right), options),
     /** Pass the final path to the writer so temporary files share its parent. */
     write: (file, data, options) => writeSync(resolve(file), data, options),
     /** Check for a pending update before reading the resolved file. */

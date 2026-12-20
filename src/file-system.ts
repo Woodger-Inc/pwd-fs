@@ -12,6 +12,7 @@ import { createSync } from './file-system-sync';
 import { targetIn } from './internal/copy-paths';
 import { ignoreMissing, isMissing, temporaryPrefix } from './internal/paths';
 import { accessMode } from './operations/access';
+import { equals, hash } from './operations/content';
 import { copy } from './operations/copy';
 import { glob } from './operations/glob';
 import { jsonReader, serialize } from './operations/json';
@@ -138,6 +139,14 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     /** Force a binary result regardless of text defaults. */
     async readBuffer(file, options) {
       return fs.readFile(resolve(file), { ...options, encoding: null });
+    },
+    /** Hash the bytes of the resolved file without decoding its contents. */
+    async hash(file, options) {
+      return hash(resolve(file), options);
+    },
+    /** Resolve both files against this working directory. */
+    async equals(left, right, options) {
+      return equals(resolve(left), resolve(right), options);
     },
     /** Pass the final path to the writer so temporary files share its parent. */
     async write(file, data, options) {

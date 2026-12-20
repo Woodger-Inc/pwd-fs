@@ -20,6 +20,9 @@ dates correspond to the commits referenced by those tags.
   transform existing text and JSON files. Async updates to the same resolved
   path run in call order. A synchronous or nested update of a busy path
   raises `ERR_FS_UPDATE_BUSY`.
+- Added `hash()` and `equals()` with synchronous counterparts. Both process
+  files in blocks and accept an `AbortSignal`. Hashing defaults to SHA-256
+  in hex. Equality compares the actual file bytes.
 
 ## [4.0.0] - 2026-12-18
 
