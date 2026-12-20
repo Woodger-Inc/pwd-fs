@@ -1,13 +1,12 @@
 # Roadmap
 
-The [4.1.0 release notes](../CHANGELOG.md#410---2026-12-20) cover the changes
-since 4.0.0. For upgrades from 3.x, start with the
+The [4.2.0 release notes](../CHANGELOG.md#420---2026-12-20) cover the changes
+since 4.1.0. For upgrades from 3.x, start with the
 [4.0 migration guide](./migration-3-to-4.md).
 
-## Implemented for 4.2
+## Implemented in 4.2
 
-The [unreleased changes](../CHANGELOG.md#unreleased) add two ways to
-work with streams on the async interface.
+The async interface supports streaming reads and writes.
 
 - [`createReadStream()`](../readme.md#createreadstream) returns a Node.js
   file stream for a whole file or a byte range.

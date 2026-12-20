@@ -11,6 +11,12 @@ dates correspond to the commits referenced by those tags.
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-20
+
+The minimum Node.js version remains 24.8.0. If you maintain a mock or
+custom implementation of `FileSystem`, add `createReadStream()` and accept
+`WriteData` in `write()`. The `FileSystemSync` interface is unchanged.
+
 ### Added
 
 - Added `FileSystem.createReadStream()` and the `ReadStreamOptions` type.
@@ -620,7 +626,8 @@ for API replacements and changes to file permissions and recursive operations.
 - Added promise-based file operations and recursive helpers for permissions,
   copying, removal, and directory creation.
 
-[Unreleased]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.1.0...HEAD
+[Unreleased]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.2.0...HEAD
+[4.2.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.1.0...v4.2.0
 [4.1.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.10...v4.0.0
 [3.5.10]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.9...v3.5.10
