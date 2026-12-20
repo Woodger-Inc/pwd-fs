@@ -392,11 +392,16 @@ describe('FileSystem', () => {
       files.sync.write('source', data);
       files.sync.write('empty', '');
 
-      for (const context of [files, files.sync]) {
+      for (const { files: context, assertError } of fileSystemCases(files)) {
         await context.copyTo('source', 'out');
 
         assert.deepStrictEqual(files.sync.readBuffer('out'), data);
-        await assert.rejects(async () => context.copyTo('empty', 'out'), { code: 'EEXIST' });
+
+        // A collision must fail even when the contents already match.
+        for (const source of ['source', 'empty']) {
+          await assertError(() => context.copyTo(source, 'out'), { code: 'EEXIST' });
+        }
+
         assert.deepStrictEqual(files.sync.readBuffer('out'), data);
 
         await context.copyTo('empty', 'out', { overwrite: true });
@@ -420,7 +425,6 @@ describe('FileSystem', () => {
       files.sync.copyTo('assets/logo', 'renamed');
 
       assert.strictEqual(await files.read('renamed'), 'test');
-      await assert.rejects(files.copyTo('renamed', 'static/logo'), { code: 'EEXIST' });
     });
 
     it('prevents overwriting an ancestor and copying into an aliased descendant', async (t) => {

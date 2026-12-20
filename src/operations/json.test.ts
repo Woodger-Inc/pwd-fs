@@ -35,25 +35,21 @@ describe('FileSystem', () => {
       assert.deepStrictEqual(await files.readJson('data.json'), [null, 1]);
     });
 
-    it('serializes before opening the destination', async (t) => {
+    it('validates JSON before replacing a file or creating parents', async (t) => {
       const files = createFs(createTmpDir());
       t.after(() => removeFixtureTree(files.pwd));
       files.sync.writeJson('data.json', true);
 
-      await assert.rejects(files.writeJson('data.json', undefined), TypeError);
+      for (const [file, options] of [
+        ['data.json', undefined],
+        ['settings/config.json', { parents: true, ifChanged: true, atomic: true }]
+      ] as const) {
+        await assert.rejects(files.writeJson(file, undefined, options), TypeError);
+        assert.throws(() => files.sync.writeJson(file, 1n, options), TypeError);
+      }
+
       await assert.rejects(files.writeJson('data.json', 42, { spaces: -1 }), RangeError);
-      assert.throws(() => files.sync.writeJson('data.json', 1n), TypeError);
       assert.strictEqual(await files.readJson('data.json'), true);
-    });
-
-    it('validates values before creating directories', async (t) => {
-      const files = createFs(createTmpDir());
-      t.after(() => removeFixtureTree(files.pwd));
-      const options = { parents: true, ifChanged: true, atomic: true };
-      const file = 'settings/config.json';
-
-      await assert.rejects(files.writeJson(file, undefined, options), TypeError);
-      assert.throws(() => files.sync.writeJson(file, 1n, options), TypeError);
       assert.strictEqual(files.sync.exists('settings'), false);
     });
 

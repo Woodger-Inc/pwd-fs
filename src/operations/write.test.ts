@@ -147,19 +147,23 @@ describe('FileSystem', () => {
       assert.strictEqual(files.sync.readdir().length, 2);
     });
 
-    it('rejects non-replacing flags before an atomic write', async () => {
-      const files = pfs.at(tmpDir);
-      files.sync.write('original', 'hello');
+    for (const flag of ['a', 'wx']) {
+      it(`rejects flag '${flag}' before an atomic or conditional write`, async () => {
+        const files = pfs.at(tmpDir);
+        files.sync.write('original', 'hello');
 
-      for (const flag of ['a', 'wx']) {
-        const options = { atomic: true, flag };
+        for (const [file, options] of [
+          ['original', { atomic: true, flag }],
+          ['out/file', { parents: true, ifChanged: true, flag }]
+        ] as const) {
+          await assert.rejects(files.write(file, 'oops', options), TypeError);
+          assert.throws(() => files.sync.write(file, 'oops', options), TypeError);
+        }
 
-        await assert.rejects(files.write('original', 'oops', options), TypeError);
-        assert.throws(() => files.sync.write('original', 'oops', options), TypeError);
-      }
-
-      assert.strictEqual(await files.read('original'), 'hello');
-    });
+        assert.strictEqual(await files.read('original'), 'hello');
+        assert.strictEqual(files.sync.exists('out'), false);
+      });
+    }
 
     it('leaves the original file intact on cancellation of an atomic write', async () => {
       const files = pfs.at(tmpDir);
@@ -208,18 +212,6 @@ describe('FileSystem', () => {
       assert.strictEqual(await files.write(file, 'ab'), 'written');
       assert.strictEqual(await files.write(file, '', options), 'written');
       assert.strictEqual(files.sync.write(file, '', options), 'unchanged');
-    });
-
-    it('validates conditional write flags before creating parents', async () => {
-      const files = pfs.at(tmpDir);
-      const options = { parents: true, ifChanged: true };
-
-      for (const flag of ['a', 'wx']) {
-        await assert.rejects(files.write('out/file', 'x', { ...options, flag }), TypeError);
-        assert.throws(() => files.sync.write('out/file', 'x', { ...options, flag }), TypeError);
-      }
-
-      assert.strictEqual(files.sync.exists('out'), false);
     });
 
     it('checks cancellation before creating parents', async () => {
