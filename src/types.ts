@@ -98,7 +98,10 @@ export interface ReadOptions {
   /** File open flag. Defaults to 'r'. */
   flag?: string;
 
-  /** Request cancellation of a read. Synchronous reads check the signal before opening the file. */
+  /**
+   * Request cancellation. Synchronous reads check before opening the file.
+   * Both line iterators also check between blocks and lines.
+   */
   signal?: AbortSignal;
 }
 
@@ -278,6 +281,9 @@ export interface FileSystem extends FileSystemPaths {
   /** Read the entire file as text. The default encoding is UTF-8. */
   read(path: string, options?: BufferEncoding | ReadOptions): Promise<string>;
 
+  /** Yield text lines without LF or CRLF. Closing the iterator closes the file. */
+  readLines(path: string, options?: BufferEncoding | ReadOptions): AsyncIterableIterator<string>;
+
   /** Read text or return undefined only when the path is missing. */
   readIfExists(path: string, options?: BufferEncoding | ReadOptions): Promise<string | undefined>;
 
@@ -402,6 +408,9 @@ export interface FileSystemSync extends FileSystemPaths {
 
   /** Read the entire file as text. The default encoding is UTF-8. */
   read(path: string, options?: BufferEncoding | ReadOptions): string;
+
+  /** Yield text lines without LF or CRLF. Closing the iterator closes the file. */
+  readLines(path: string, options?: BufferEncoding | ReadOptions): IterableIterator<string>;
 
   /** Read text or return undefined only when the path is missing. */
   readIfExists(path: string, options?: BufferEncoding | ReadOptions): string | undefined;

@@ -99,7 +99,7 @@ with `import type`.
 | --- | --- |
 | Set the working directory | [`createFs`](#createfs), [`pwd`](#pwd), [`at`](#at), [`resolve`](#resolve), [`sync`](#sync) |
 | Create temporary directories | [`createTempFs`](#createtempfs), [`tempDir`](#tempdir) |
-| Read and write files | [`read`](#read), [`readIfExists`](#readifexists), [`readBuffer`](#readbuffer), [`write`](#write) |
+| Read and write files | [`read`](#read), [`readLines`](#readlines), [`readIfExists`](#readifexists), [`readBuffer`](#readbuffer), [`write`](#write) |
 | Parse and serialize JSON | [`readJson`](#readjson), [`readJsonIfExists`](#readjsonifexists), [`writeJson`](#writejson) |
 | Work with directories | [`mkdir`](#mkdir), [`readdir`](#readdir), [`walk`](#walk), [`glob`](#glob) |
 | Copy or move entries | [`copyInto`](#copyinto), [`copyTo`](#copyto), [`rename`](#rename) |
@@ -116,11 +116,12 @@ See also [copy options](#copy-options), [link policies](#symbolic-link-policies)
 ### Calling Conventions
 
 - `fs` denotes a `FileSystem` returned by `createFs()`. Its I/O methods return
-  promises. Use `await` to obtain the result or catch a rejection.
+  promises or async iterators. Use `await` for a promise and `for await...of`
+  for an async iterator.
 - `fs.sync` is a `FileSystemSync`. It accepts the same arguments, returns
   values directly and throws on failure. Synchronous I/O blocks the event loop.
-- `at` and `resolve` return immediately on either interface. `walk` and
-  asynchronous `glob` return lazy iterators. Errors during traversal surface
+- `at` and `resolve` return immediately on either interface. `readLines`, `walk`
+  and asynchronous `glob` return lazy iterators. I/O errors surface
   as you consume them. `sync.glob` returns an array.
 - Context methods take string paths. Each relative path, including both arguments of
   a two-path operation, resolves against the calling context's `pwd`.
@@ -258,6 +259,41 @@ containing the Base64 representation of the file.
 | `encoding` | `BufferEncoding` | `'utf8'` | How to turn the bytes into a string. See [Node.js encodings](https://nodejs.org/api/buffer.html#buffers-and-character-encodings). |
 | `flag` | `string` | `'r'` | How to open the file. See [Node.js file flags](https://nodejs.org/docs/latest-v24.x/api/fs.html#file-system-flags). |
 | `signal` | `AbortSignal` | Omitted | Requests cancellation of the read. |
+
+#### `readLines`
+
+`readLines(path: string, options?: BufferEncoding | ReadOptions)`
+→ `AsyncIterableIterator<string>` or `IterableIterator<string>` with `sync`
+
+Reads text in blocks using the same options as [`read`](#read). UTF-8 is
+the default. Each iteration yields one line without its LF or CRLF ending.
+Blank lines yield `''`. A lone CR stays in the text. An empty file yields
+no lines, and a final newline adds no extra line.
+
+The iterator opens the file on the first `next()` and buffers up to one
+unfinished line between reads. It checks `signal` before opening, between
+reads and between lines. Finishing the loop, leaving it early or encountering
+an error closes the file. If you call `next()` manually and stop early,
+use `await iterator.return?.()` or `iterator.return?.()` with `sync`.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function scanLog() {
+  await using files = await createTempFs();
+  await files.write('app.log', 'Ready\r\nERROR timeout\nDone');
+
+  for await (const line of files.readLines('app.log')) {
+    if (!line.startsWith('ERROR')) continue;
+    console.log(line); // ERROR timeout
+    break;
+  }
+}
+
+scanLog().catch(console.error);
+```
+
+For synchronous iteration, use `for (const line of files.sync.readLines('app.log'))`.
 
 #### `readIfExists`
 
@@ -968,7 +1004,7 @@ can each be visited. Following a dangling link normally raises `ENOENT`.
   branches and waits for active branches to settle before rejecting. Changes
   already made can remain on disk.
 
-`walk` and `glob` accept `signal` without a concurrency setting.
+`readLines`, `walk` and `glob` accept `signal` without a concurrency setting.
 `read`, `readIfExists`, `readBuffer`, `write` and `writeJson` also accept a signal.
 A synchronous call can check a signal that has already been aborted, but
 cannot process a timer while it blocks the event loop.

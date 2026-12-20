@@ -17,7 +17,7 @@ import { glob } from './operations/glob';
 import { jsonReader, serialize } from './operations/json';
 import { mkdir } from './operations/mkdir';
 import { chmod, chown } from './operations/permissions';
-import { textOptions } from './operations/read';
+import { readLines, textOptions } from './operations/read';
 import { remove } from './operations/remove';
 import { symlink } from './operations/symlink';
 import { walk } from './operations/walk';
@@ -131,6 +131,8 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
       return fs.lstat(resolve(file));
     },
     read,
+    /** Let the iterator open and close the file as the caller consumes lines. */
+    readLines: (file, options) => readLines(resolve(file), options),
     readIfExists,
     /** Force a binary result regardless of text defaults. */
     async readBuffer(file, options) {

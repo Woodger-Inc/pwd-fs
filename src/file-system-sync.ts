@@ -14,7 +14,7 @@ import { globSync } from './operations/glob';
 import { jsonReaderSync, serialize } from './operations/json';
 import { mkdirSync } from './operations/mkdir';
 import { chmodSync, chownSync } from './operations/permissions';
-import { textOptions } from './operations/read';
+import { readLinesSync, textOptions } from './operations/read';
 import { removeSync } from './operations/remove';
 import { symlinkSync } from './operations/symlink';
 import { walkSync } from './operations/walk';
@@ -101,6 +101,8 @@ export function createSync(pwd: string): FileSystemSync {
     /** Inspect the last entry even when a link target is missing. */
     lstat: file => fs.lstatSync(resolve(file)),
     read,
+    /** Let the iterator open and close the file as the caller consumes lines. */
+    readLines: (file, options) => readLinesSync(resolve(file), options),
     readIfExists,
     /** Force a binary result regardless of text defaults. */
     readBuffer(file, options) {

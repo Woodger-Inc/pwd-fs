@@ -11,6 +11,12 @@ dates correspond to the commits referenced by those tags.
 
 ## [Unreleased]
 
+### Added
+
+- Added `readLines()` and `sync.readLines()` to read text one line at a time.
+  Both support LF, CRLF, custom encodings and cancellation. Leaving the
+  loop early closes the file.
+
 ## [4.0.0] - 2026-12-18
 
 Version 4.0 requires Node.js 24.8.0 or later. Replace the default class

@@ -18,11 +18,10 @@ move an application from 3.x to 4.0.
 
 ## Proposals for 4.1
 
-These methods are candidates for 4.1. The [API reference](../readme.md#api-reference)
-describes what callers can use today.
+The [unreleased changes](../CHANGELOG.md#unreleased) include
+[`readLines()`](../readme.md#readlines) for asynchronous and synchronous
+line-by-line reading. The following methods remain candidates for 4.1.
 
-- `readLines()` would let callers iterate over a text file one line at a time
-  without loading the entire file into memory.
 - `openBlob()` would return a file-backed `Blob` for use with APIs that accept blobs.
 - `update()` and `updateJson()` would read a file, apply a caller-provided
   transformation to its contents or parsed JSON value, and write the result.

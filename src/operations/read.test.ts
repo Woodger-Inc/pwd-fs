@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { createFs } from '../index';
+import { createFs, type ReadOptions } from '../index';
 import {
   assertFileChild,
   createFixtureTree,
@@ -75,6 +75,95 @@ describe('FileSystem', () => {
 
     it('reports EISDIR for a directory', async () => {
       await assert.rejects(pfs.read(tmpDir), { code: 'EISDIR' });
+    });
+  });
+
+  describe('#readLines', () => {
+    async function checkLines(
+      data: string | Buffer,
+      expected: string[],
+      options?: BufferEncoding | ReadOptions
+    ) {
+      const files = pfs.at(tmpDir);
+      files.sync.write('log', data);
+
+      assert.deepStrictEqual(await Array.fromAsync(files.readLines('log', options)), expected);
+      assert.deepStrictEqual([...files.sync.readLines('log', options)], expected);
+    }
+
+    it('preserves blank lines and lone CRs without adding a line at EOF', async () => {
+      await checkLines('', []);
+      await checkLines('\nfirst\r\n\r\nlast\n', ['', 'first', '', 'last']);
+      await checkLines('one\rtwo\r', ['one\rtwo\r']);
+    });
+
+    it('handles CRLF and a UTF-8 character split across reads in long lines', async () => {
+      const block = 64 * 1024;
+      const first = 'a'.repeat(block - 1);
+      const last = 'b'.repeat(block - 2) + '🌍' + 'c'.repeat(block);
+
+      await checkLines(first + '\r\n' + last, [first, last]);
+    });
+
+    it('supports both encoding forms and flushes the decoder at EOF', async () => {
+      await checkLines(Buffer.from('café\n', 'latin1'), ['café'], 'latin1');
+      await checkLines(Buffer.from('猫\r\n犬', 'utf16le'), ['猫', '犬'], { encoding: 'utf16le' });
+      await checkLines(Buffer.from([0xe2, 0x82]), ['\ufffd']);
+    });
+
+    for (const { api, files, assertError } of fileSystemCases(pfs)) {
+      it(`propagates open errors on the first request (${api})`, async () => {
+        const local = files.at(tmpDir);
+        const missing = local.readLines('missing');
+        await assertError(() => missing.next(), { code: 'ENOENT' });
+
+        const exclusive = local.readLines('tings.txt', { flag: 'wx' });
+        await assertError(() => exclusive.next(), { code: 'EEXIST' });
+      });
+
+      it(`checks cancellation before opening and between buffered lines (${api})`, async () => {
+        const local = files.at(tmpDir);
+        pfs.sync.write(local.resolve('log'), 'first\nsecond\n');
+        const controller = new AbortController();
+        const { signal } = controller;
+        const iterator = local.readLines('log', { signal });
+
+        assert.deepStrictEqual(await iterator.next(), { value: 'first', done: false });
+        controller.abort(Object.assign(new Error('stop'), { code: 'STOP' }));
+
+        await assertError(() => iterator.next(), { code: 'STOP' });
+        await assertError(() => local.readLines('missing', { signal }).next(), { code: 'STOP' });
+      });
+    }
+
+    it('opens files lazily and closes them when the consumer breaks early', async (t) => {
+      const files = pfs.at(tmpDir);
+      files.sync.write('log', 'first\nsecond\n');
+      const open = t.mock.method(fs.promises, 'open');
+      const lines = files.readLines('log');
+      assert.strictEqual(open.mock.callCount(), 0);
+
+      for await (const line of lines) {
+        assert.strictEqual(line, 'first');
+        break;
+      }
+
+      const handle = await open.mock.calls[0]?.result;
+      assert(handle);
+      await assert.rejects(handle.stat(), { code: 'EBADF' });
+
+      const openSync = t.mock.method(fs, 'openSync');
+      const syncLines = files.sync.readLines('log');
+      assert.strictEqual(openSync.mock.callCount(), 0);
+
+      for (const line of syncLines) {
+        assert.strictEqual(line, 'first');
+        break;
+      }
+
+      const fd = openSync.mock.calls[0]?.result;
+      assert(fd !== undefined);
+      assert.throws(() => fs.fstatSync(fd), { code: 'EBADF' });
     });
   });
 
