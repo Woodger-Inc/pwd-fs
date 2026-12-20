@@ -370,6 +370,31 @@ describe('FileSystem', () => {
         assert.strictEqual(files.sync.exists('out/file'), false);
       });
 
+      it('handles a shared signal aborted before the file stream opens', async () => {
+        const files = pfs.at(tmpDir);
+        files.sync.write('input', 'data');
+        const signal = AbortSignal.abort();
+        const source = files.createReadStream('input', { signal });
+        const closed = new Promise<void>(resolve => { source.once('close', resolve); });
+
+        await assert.rejects(files.write('out/file', source, { parents: true, signal }), {
+          name: 'AbortError'
+        });
+        await closed;
+        assert.strictEqual(files.sync.exists('out'), false);
+      });
+
+      it('closes the source without reading when only the writer is already cancelled', async () => {
+        const files = pfs.at(tmpDir);
+        const failure = new Error('cancelled');
+        const signal = AbortSignal.abort(failure);
+        const source = new Readable({ read() { assert.fail('Unexpected read'); } });
+
+        await assert.rejects(files.write('output', source, { signal }), error => error === failure);
+        assert(source.destroyed);
+        assert.strictEqual(files.sync.exists('output'), false);
+      });
+
       it('cancels a Readable waiting for its first chunk', async () => {
         const files = pfs.at(tmpDir);
         const controller = new AbortController();

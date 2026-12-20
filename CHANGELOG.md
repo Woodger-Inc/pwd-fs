@@ -18,7 +18,8 @@ dates correspond to the commits referenced by those tags.
   ranges, text decoding, a buffer threshold and cancellation.
 - Async `write()` now accepts iterables, async iterables and Node.js
   `Readable` streams of strings or byte arrays. Streaming writes support
-  `parents`, `atomic` and `signal`. They reject `ifChanged: true` before
+  `parents`, `atomic` and `signal`. Cancellation destroys a `Readable` even
+  before the first read. Streaming writes reject `ifChanged: true` before
   consuming the source. The package exports `WriteChunk` and `WriteData`
   as TypeScript types. `sync.write()` still accepts a single chunk.
 

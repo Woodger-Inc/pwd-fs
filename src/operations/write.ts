@@ -10,31 +10,9 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { isUint8Array } from 'node:util/types';
 import { ifPresentSync, ignoreMissing } from '../internal/paths';
+import { isChunk, writeSource } from '../internal/write-source';
 import type { WriteChunk, WriteData, WriteOptions, WriteResult } from '../types';
-
-/** Strings and byte arrays are iterable but represent a single write. */
-function isChunk(value: unknown): value is WriteChunk {
-  return typeof value === 'string' || isUint8Array(value);
-}
-
-/** Check the iterator methods without starting a one-shot source. */
-function isIterable(value: unknown) {
-  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return false;
-  return (Symbol.asyncIterator in value && typeof value[Symbol.asyncIterator] === 'function')
-    || (Symbol.iterator in value && typeof value[Symbol.iterator] === 'function');
-}
-
-/** Validate each chunk as the file writer requests it, including object-mode streams. */
-async function* chunks(source: Iterable<unknown> | AsyncIterable<unknown>, signal?: AbortSignal) {
-  for await (const chunk of source) {
-    signal?.throwIfAborted();
-    if (!isChunk(chunk)) throw new TypeError('Write chunks must be strings or Uint8Arrays');
-    yield chunk;
-  }
-  signal?.throwIfAborted();
-}
 
 /** Reject incompatible flags and check cancellation before creating parent directories. */
 function settings({ atomic, parents, ifChanged, ...native }: WriteOptions) {
@@ -109,34 +87,31 @@ function writeAndCloseSync(
   }
 }
 
-/** Reject incompatible sources before opening a file or requesting the first chunk. */
+/** Attach error handling to a Readable before validation can reject the write. */
 export async function write(
   file: string,
   data: WriteData,
   options: WriteOptions = {}
 ): Promise<WriteResult> {
-  const config = settings(options);
-  if (isChunk(data)) return writeFile(file, data, config);
-  if (config.ifChanged) throw new TypeError('ifChanged requires a string or Uint8Array');
-  if (!isIterable(data)) {
-    throw new TypeError('Expected a string, Uint8Array or iterable of write chunks');
-  }
+  if (!(data instanceof Readable)) return writeFile(file, data, options);
 
-  const { signal } = config.native;
-  const consume = (source: Iterable<unknown> | AsyncIterable<unknown>) =>
-    writeFile(file, chunks(source, signal), config);
-
-  // Listen for stream errors while the destination is opening and destroy on cancellation.
-  return data instanceof Readable ? pipeline(data, consume, { signal }) : consume(data);
+  // Let settings throw the original reason for a pre-aborted signal. Passing it
+  // to pipeline as well can replace that reason with an AbortError on Node 24.8.
+  const { signal } = options;
+  return pipeline(data, source => writeFile(file, source, options), {
+    signal: signal?.aborted ? undefined : signal
+  });
 }
 
 /** Compare encoded content on request and publish atomic writes only after closing the file. */
 async function writeFile(
   file: string,
-  data: WriteData,
-  { atomic, parents, ifChanged, native }: ReturnType<typeof settings>
+  input: WriteData,
+  options: WriteOptions
 ): Promise<WriteResult> {
+  const { atomic, parents, ifChanged, native } = settings(options);
   const { mode, signal, encoding } = native;
+  const data = writeSource(input, ifChanged, signal);
 
   if (parents) await fsp.mkdir(path.dirname(file), { recursive: true });
 

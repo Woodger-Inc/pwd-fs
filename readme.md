@@ -560,9 +560,11 @@ default flag creates or truncates the file.
   cancellation can leave a partial file, including an incomplete last record.
   Use [atomic writes](#atomic-writes) to publish only a completed file.
   A continuous stream must finish before atomic replacement can occur.
-- Cancellation destroys an active Node.js `Readable`. For a custom async
-  iterator, a pending `next()` can delay cancellation. Pass the same signal
-  to the producer and use it to cancel any pending reads.
+- `write()` takes ownership of a Node.js `Readable` as soon as you pass it in.
+  It handles stream errors and destroys the source on failure or cancellation,
+  even if the signal was already aborted. For a custom async iterator, a
+  pending `next()` can delay cancellation. Pass the same signal to the
+  producer and use it to cancel any pending reads.
 
 #### Stream Pipelines
 
