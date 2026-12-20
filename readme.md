@@ -5,9 +5,17 @@
 [![TypeScript types](https://img.shields.io/npm/types/pwd-fs.svg?logo=typescript&logoColor=white&color=3178C6)](https://www.npmjs.com/package/pwd-fs)
 [![CI on develop](https://img.shields.io/github/actions/workflow/status/Woodger-Inc/pwd-fs/ci.yml.svg?branch=develop&label=CI&logo=githubactions&logoColor=white)](https://github.com/Woodger-Inc/pwd-fs/actions/workflows/ci.yml?query=branch%3Adevelop)
 
-`pwd-fs` gives each part of a Node.js application its own working directory.
-Pass a directory to a function, derive a child directory, and work with
-relative paths without changing the working directory of the process.
+`pwd-fs` is a cross-platform filesystem library for Node.js. Each part of
+your application can use its own working directory without calling
+`process.chdir()`. Use relative paths to find files, copy directory trees
+and manage permissions.
+
+The [platform guarantees](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/standards.md)
+explain which behaviors are portable and where native filesystem rules apply.
+For example, you can use `fs.glob('src/**/*.ts')` on Linux, macOS and Windows.
+The returned paths use each system's native separators.
+The [CI workflow](https://github.com/Woodger-Inc/pwd-fs/blob/main/.github/workflows/ci.yml)
+runs the test suite on all three platforms.
 
 ## Installation
 
