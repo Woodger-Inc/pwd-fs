@@ -105,6 +105,15 @@ export interface ReadOptions {
   signal?: AbortSignal;
 }
 
+/** Options for opening a file-backed Blob. */
+export interface OpenBlobOptions {
+  /** MIME type for the Blob. Defaults to an empty string. */
+  type?: string;
+
+  /** Cancel opening the Blob. Subsequent reads are independent of this signal. */
+  signal?: AbortSignal;
+}
+
 /** Hash the raw file bytes and encode the resulting digest as text. */
 export interface HashOptions {
   /** Algorithm accepted by Node.js createHash. Defaults to 'sha256'. */
@@ -319,6 +328,9 @@ export interface FileSystem extends FileSystemPaths {
 
   /** Read the entire file as raw bytes. */
   readBuffer(path: string, options?: Omit<ReadOptions, 'encoding'>): Promise<Buffer>;
+
+  /** Open a file-backed Blob. Keep the file available and unchanged until reading finishes. */
+  openBlob(path: string, options?: OpenBlobOptions): Promise<Blob>;
 
   /** Hash a file in blocks. Pass an algorithm name or options. Defaults to SHA-256 in hex. */
   hash(path: string, options?: string | HashOptions): Promise<string>;

@@ -108,6 +108,9 @@ Use `/` in patterns on all platforms. The matching base depends on the operation
 - Asynchronous I/O uses [ECMAScript](https://262.ecma-international.org/)
   promises and async iterators. `sync.readLines` and `sync.walk` return
   iterators. `sync.glob` returns an array.
+- [`openBlob`](../readme.md#openblob) uses [Node.js `fs.openAsBlob`](https://nodejs.org/docs/latest-v24.x/api/fs.html#fsopenasblobpath-options).
+  This API returns a promise. Node.js checks file metadata synchronously
+  when creating the Blob and before each read to detect changes.
 - [Temporary contexts](../readme.md#tempdir) support
   [explicit resource management](https://tc39.es/proposal-explicit-resource-management/).
   `await using` and `using` dispose of the owning context on block exit,
@@ -128,7 +131,7 @@ test suite on Linux, macOS and Windows with Node.js 24.8.0 and the latest
 | Behavior | Tests |
 | --- | --- |
 | Paths, spelling and link resolution | [Contexts](../src/file-system.test.ts), [realpath](../src/operations/realpath.test.ts) |
-| Line endings, decoding and file handle closure | [readLines](../src/operations/read.test.ts) |
+| Line endings, decoding, file handle closure and file-backed Blobs | [readLines and openBlob](../src/operations/read.test.ts) |
 | File digests, short reads and byte comparisons | [hash and equals](../src/operations/content.test.ts) |
 | Update ordering, callback failures and cancellation | [update and updateJson](../src/operations/update.test.ts) |
 | Creation masks, copying and replacement | [mkdir](../src/operations/mkdir.test.ts), [copy](../src/operations/copy.test.ts), [write](../src/operations/write.test.ts) |

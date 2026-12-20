@@ -1,17 +1,31 @@
 /**
- * Shares text options and incremental line decoding between both interfaces.
+ * Shares text options and incremental line decoding and opens file-backed Blobs.
  * Directory contexts resolve paths and handle whole-file reads.
  */
 
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
-import type { ReadOptions } from '../types';
+import type { OpenBlobOptions, ReadOptions } from '../types';
 
 /** Accept an encoding shorthand or an options object and default text reads to UTF-8. */
 export function textOptions(options: BufferEncoding | ReadOptions = 'utf8') {
   if (typeof options === 'string') return { encoding: options };
   return { ...options, encoding: options.encoding ?? 'utf8' };
+}
+
+/** Node.js 24.8 accepts directories and masks stat errors as ERR_INVALID_ARG_VALUE. */
+export async function openBlob(file: string, { type, signal }: OpenBlobOptions = {}) {
+  signal?.throwIfAborted();
+  const stats = await fsp.stat(file);
+  signal?.throwIfAborted();
+  if (stats.isDirectory()) {
+    throw Object.assign(new Error('Cannot open a directory as a Blob: ' + file), {
+      code: 'EISDIR', path: file
+    });
+  }
+
+  return fs.openAsBlob(file, { type });
 }
 
 /** Keep incomplete characters in the decoder and the unfinished line across reads. */

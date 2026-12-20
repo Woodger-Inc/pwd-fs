@@ -16,7 +16,7 @@ move an application from 3.x to 4.0.
   [lockfile](../package-lock.json) together. Cross-check the 4.0 release
   notes against the migration guide before publishing.
 
-## Proposals for 4.1
+## Implemented for 4.1
 
 The [unreleased changes](../CHANGELOG.md#unreleased) include five methods
 with asynchronous and synchronous interfaces.
@@ -27,8 +27,8 @@ with asynchronous and synchronous interfaces.
 - [`hash()`](../readme.md#hash) computes a file digest and
   [`equals()`](../readme.md#equals) compares two files byte for byte.
 
-`openBlob()` remains a candidate for 4.1. It would return a file-backed
-`Blob` for use with APIs that accept blobs.
+The async interface also provides [`openBlob()`](../readme.md#openblob)
+for passing a file-backed `Blob` to `FormData` and other Web APIs.
 
 ## Deferred Design Work
 

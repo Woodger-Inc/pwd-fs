@@ -18,7 +18,7 @@ import { glob } from './operations/glob';
 import { jsonReader, serialize } from './operations/json';
 import { mkdir } from './operations/mkdir';
 import { chmod, chown } from './operations/permissions';
-import { readLines, textOptions } from './operations/read';
+import { openBlob, readLines, textOptions } from './operations/read';
 import { remove } from './operations/remove';
 import { symlink } from './operations/symlink';
 import { update, updateJson } from './operations/update';
@@ -43,7 +43,7 @@ export async function createTempFs(prefix?: string): Promise<TemporaryFileSystem
  *
  * @param directory A path string or a file: URL for the working directory.
  * Defaults to `process.cwd()` when called.
- * @returns A context with promise-based I/O and a matching `sync` interface.
+ * @returns A context with promise-based I/O and a `sync` view for blocking operations.
  * @example
  * const project = createFs('./project');
  * const output = project.at('dist');
@@ -139,6 +139,10 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     /** Force a binary result regardless of text defaults. */
     async readBuffer(file, options) {
       return fs.readFile(resolve(file), { ...options, encoding: null });
+    },
+    /** Bind the Blob to the resolved path without reading the file into memory. */
+    async openBlob(file, options) {
+      return openBlob(resolve(file), options);
     },
     /** Hash the bytes of the resolved file without decoding its contents. */
     async hash(file, options) {

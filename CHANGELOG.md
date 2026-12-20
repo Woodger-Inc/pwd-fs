@@ -23,6 +23,8 @@ dates correspond to the commits referenced by those tags.
 - Added `hash()` and `equals()` with synchronous counterparts. Both process
   files in blocks and accept an `AbortSignal`. Hashing defaults to SHA-256
   in hex. Equality compares the actual file bytes.
+- Added async `openBlob()` for opening a file-backed `Blob` with an optional
+  MIME type. An `AbortSignal` can cancel opening the file.
 
 ## [4.0.0] - 2026-12-18
 

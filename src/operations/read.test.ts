@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { createFs, type ReadOptions } from '../index';
+import { createFs, type OpenBlobOptions, type ReadOptions } from '../index';
 import {
   assertFileChild,
   createFixtureTree,
@@ -182,5 +182,65 @@ describe('FileSystem', () => {
         assert.deepStrictEqual(await local.readBuffer('binary'), payload);
       });
     }
+  });
+
+  describe('#openBlob', () => {
+    it('passes the original bytes and MIME type to FormData', async () => {
+      const files = pfs.at(tmpDir);
+      const bytes = Uint8Array.of(0, 255, 128, 13, 10);
+      files.sync.write('data.bin', bytes);
+      const options: OpenBlobOptions = { type: 'application/octet-stream' };
+      const blob: Blob = await files.openBlob('data.bin', options);
+
+      assert(blob instanceof Blob);
+      assert.strictEqual(blob.size, bytes.length);
+      const form = new FormData();
+      form.append('document', blob, 'upload.bin');
+      const part = form.get('document');
+
+      assert(part instanceof File);
+      assert.strictEqual(part.name, 'upload.bin');
+      assert.strictEqual(part.type, options.type);
+      assert.deepStrictEqual(new Uint8Array(await part.arrayBuffer()), bytes);
+    });
+
+    it('follows links at absolute paths and leaves the MIME type empty by default', async () => {
+      const files = pfs.at(tmpDir);
+      files.sync.symlink('tings.txt', 'alias.txt');
+
+      const blob = await pfs.openBlob(files.resolve('alias.txt'));
+
+      assert.strictEqual(blob.type, '');
+      assert.strictEqual(await blob.text(), tingsContent);
+    });
+
+    it('fails to read a Blob after its backing file changes', async () => {
+      const files = pfs.at(tmpDir);
+      fs.utimesSync(files.resolve('tings.txt'), 1, 1);
+      const blob = await files.openBlob('tings.txt');
+      files.sync.write('tings.txt', 'changed');
+
+      await assert.rejects(blob.arrayBuffer(), DOMException);
+    });
+
+    it('reports missing files and directories when opening', async () => {
+      const files = pfs.at(tmpDir);
+
+      await assert.rejects(files.openBlob('missing'), {
+        code: 'ENOENT', path: files.resolve('missing')
+      });
+      await assert.rejects(files.openBlob('.'), { code: 'EISDIR', path: files.pwd });
+    });
+
+    it('checks cancellation before and during opening', async () => {
+      const files = pfs.at(tmpDir);
+      const controller = new AbortController();
+      const { signal } = controller;
+      const pending = files.openBlob('tings.txt', { signal });
+      controller.abort();
+
+      await assert.rejects(pending, { name: 'AbortError' });
+      await assert.rejects(files.openBlob('missing', { signal }), { name: 'AbortError' });
+    });
   });
 });

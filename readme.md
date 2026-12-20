@@ -72,7 +72,7 @@ Reading and writing    Traversal and search     Copying and removal
          +-----------------------+.......................+
          v                       v                       v
  node:fs/promises             node:fs          In-memory filesystem
-      (async)                 (sync)            (proposed adapter)
+      (async)           (sync and openAsBlob)   (proposed adapter)
 ```
 
 Both interfaces call Node.js directly. The proposed internal adapter
@@ -99,7 +99,7 @@ with `import type`.
 | --- | --- |
 | Set the working directory | [`createFs`](#createfs), [`pwd`](#pwd), [`at`](#at), [`resolve`](#resolve), [`sync`](#sync) |
 | Create temporary directories | [`createTempFs`](#createtempfs), [`tempDir`](#tempdir) |
-| Read and write files | [`read`](#read), [`readLines`](#readlines), [`readIfExists`](#readifexists), [`readBuffer`](#readbuffer), [`write`](#write), [`update`](#update) |
+| Read and write files | [`read`](#read), [`readLines`](#readlines), [`readIfExists`](#readifexists), [`readBuffer`](#readbuffer), [`openBlob`](#openblob), [`write`](#write), [`update`](#update) |
 | Hash and compare files | [`hash`](#hash), [`equals`](#equals) |
 | Parse and serialize JSON | [`readJson`](#readjson), [`readJsonIfExists`](#readjsonifexists), [`writeJson`](#writejson), [`updateJson`](#updatejson) |
 | Work with directories | [`mkdir`](#mkdir), [`readdir`](#readdir), [`walk`](#walk), [`glob`](#glob) |
@@ -121,6 +121,7 @@ See also [copy options](#copy-options), [link policies](#symbolic-link-policies)
   for an async iterator.
 - `fs.sync` is a `FileSystemSync`. It accepts the same arguments, returns
   values directly and throws on failure. Synchronous I/O blocks the event loop.
+  [`openBlob`](#openblob) is available only on the async interface.
 - `at` and `resolve` return immediately on either interface. `readLines`, `walk`
   and asynchronous `glob` return lazy iterators. I/O errors surface
   as you consume them. `sync.glob` returns an array.
@@ -326,6 +327,44 @@ async function readSample() {
 }
 
 readSample().catch(console.error);
+```
+
+#### `openBlob`
+
+`openBlob(path: string, options?: OpenBlobOptions)` → `Promise<Blob>`
+
+Opens a file as a [file-backed Blob](https://nodejs.org/docs/latest-v24.x/api/fs.html#fsopenasblobpath-options)
+without loading its contents into memory. Pass the result to `FormData`
+or use `blob.stream()` to read it in chunks. The method follows symbolic
+links. A missing file raises `ENOENT` and a directory raises `EISDIR`.
+
+| `OpenBlobOptions` | Default | Meaning |
+| --- | --- | --- |
+| `type?: string` | `''` | MIME type for the Blob. The filename does not determine the type. |
+| `signal?: AbortSignal` | Omitted | Request cancellation while opening the file. Later reads use the Blob's own API. |
+
+Keep the file available and unchanged until all reads or uploads finish.
+Changing it can cause a later read to fail with a `DOMException`. When
+using a temporary context, finish consuming the Blob before the context
+goes out of scope.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function prepareReport() {
+  await using files = await createTempFs();
+  await files.write('report.txt', 'Ready');
+  const report = await files.openBlob('report.txt', { type: 'text/plain' });
+
+  const form = new FormData();
+  form.append('document', report, 'report.txt');
+  const part = form.get('document');
+  if (part instanceof File) {
+    console.log(part.name, part.type, await part.text()); // report.txt text/plain Ready
+  }
+}
+
+prepareReport().catch(console.error);
 ```
 
 #### `hash`
@@ -1149,8 +1188,8 @@ can each be visited. Following a dangling link normally raises `ENOENT`.
   already made can remain on disk.
 
 `readLines`, `walk` and `glob` accept `signal` without a concurrency setting.
-`read`, `readIfExists`, `readBuffer`, `hash`, `equals`, `write`, `writeJson`,
-`update` and `updateJson` also accept a signal.
+`read`, `readIfExists`, `readBuffer`, `openBlob`, `hash`, `equals`, `write`,
+`writeJson`, `update` and `updateJson` also accept a signal.
 A synchronous call can check a signal that has already been aborted, but
 cannot process a timer while it blocks the event loop.
 
@@ -1163,6 +1202,7 @@ expected cases. For an iterator, surround the loop with `try` and `catch`.
 | Error | Typical cause |
 | --- | --- |
 | `ENOENT` | A path component or a followed link target is missing. |
+| `EISDIR` | A file operation such as `openBlob` received a directory. |
 | `EEXIST` | A copy destination exists, a link name is taken, or exclusive creation failed. |
 | `ENOTDIR` | A directory was required, for example at the root of `emptyDir`. |
 | `ENOTEMPTY` | A directory still has children and removal was requested without `recursive: true`. |
