@@ -112,8 +112,20 @@ export type Decoder<T> = (value: unknown) => T;
 export type SyncDecoder<T> = Decoder<T>
   & (Extract<T, PromiseLike<unknown>> extends never ? unknown : never);
 
+/** Transform the current contents into the replacement value. */
+export type Updater<T> = (current: T) => T | PromiseLike<T>;
+
+/** A blocking transformation must return its replacement immediately. */
+export type SyncUpdater<T> = (current: T) => T;
+
 /** Outcome of a text, binary or JSON write. */
 export type WriteResult = 'written' | 'unchanged';
+
+/** Read and replace existing text using the same encoding in both directions. */
+export type UpdateOptions = Pick<WriteOptions, 'encoding' | 'atomic' | 'ifChanged' | 'signal'>;
+
+/** Read existing UTF-8 JSON and serialize the replacement with optional indentation. */
+export type JsonUpdateOptions = Pick<JsonWriteOptions, 'spaces' | 'atomic' | 'ifChanged' | 'signal'>;
 
 /** Serialize UTF-8 JSON using the same replacement options as write. */
 export interface JsonWriteOptions extends Omit<WriteOptions, 'encoding' | 'flag'> {
@@ -293,6 +305,9 @@ export interface FileSystem extends FileSystemPaths {
   /** Write text or bytes. Return 'unchanged' only when ifChanged skips an identical file. */
   write(path: string, data: string | Uint8Array, options?: WriteOptions): Promise<WriteResult>;
 
+  /** Transform an existing text file. Async updates of the same resolved path run in order. */
+  update(path: string, transform: Updater<string>, options?: UpdateOptions): Promise<WriteResult>;
+
   /** Parse UTF-8 JSON. Narrow the result before use. Invalid JSON raises SyntaxError. */
   readJson(path: string): Promise<unknown>;
 
@@ -307,6 +322,14 @@ export interface FileSystem extends FileSystemPaths {
 
   /** Serialize a value before opening the file and write the result as UTF-8. */
   writeJson(path: string, value: unknown, options?: JsonWriteOptions): Promise<WriteResult>;
+
+  /** Decode existing JSON and await the transformation before serializing its result. */
+  updateJson<T>(
+    path: string,
+    decode: Decoder<T>,
+    transform: Updater<Awaited<T>>,
+    options?: JsonUpdateOptions
+  ): Promise<WriteResult>;
 
   /** List immediate entry names in pwd or the specified directory. Defaults to UTF-8. */
   readdir(path?: string, options?: { encoding?: BufferEncoding }): Promise<string[]>;
@@ -421,6 +444,9 @@ export interface FileSystemSync extends FileSystemPaths {
   /** Write text or bytes. Return 'unchanged' only when ifChanged skips an identical file. */
   write(path: string, data: string | Uint8Array, options?: WriteOptions): WriteResult;
 
+  /** Transform existing text synchronously. A pending update raises ERR_FS_UPDATE_BUSY. */
+  update(path: string, transform: SyncUpdater<string>, options?: UpdateOptions): WriteResult;
+
   /** Parse UTF-8 JSON. Narrow the result before use. Invalid JSON raises SyntaxError. */
   readJson(path: string): unknown;
 
@@ -435,6 +461,14 @@ export interface FileSystemSync extends FileSystemPaths {
 
   /** Serialize a value before opening the file and write the result as UTF-8. */
   writeJson(path: string, value: unknown, options?: JsonWriteOptions): WriteResult;
+
+  /** Decode and transform existing JSON synchronously before serializing the result. */
+  updateJson<T>(
+    path: string,
+    decode: SyncDecoder<T>,
+    transform: SyncUpdater<T>,
+    options?: JsonUpdateOptions
+  ): WriteResult;
 
   /** List immediate entry names in pwd or the specified directory. Defaults to UTF-8. */
   readdir(path?: string, options?: { encoding?: BufferEncoding }): string[];

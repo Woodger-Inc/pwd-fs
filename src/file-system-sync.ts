@@ -17,6 +17,7 @@ import { chmodSync, chownSync } from './operations/permissions';
 import { readLinesSync, textOptions } from './operations/read';
 import { removeSync } from './operations/remove';
 import { symlinkSync } from './operations/symlink';
+import { updateJsonSync, updateSync } from './operations/update';
 import { walkSync } from './operations/walk';
 import { writeSync } from './operations/write';
 import type { FileSystemSync, ReadOptions, TemporaryFileSystemSync } from './types';
@@ -111,11 +112,17 @@ export function createSync(pwd: string): FileSystemSync {
     },
     /** Pass the final path to the writer so temporary files share its parent. */
     write: (file, data, options) => writeSync(resolve(file), data, options),
+    /** Check for a pending update before reading the resolved file. */
+    update: (file, transform, options) => updateSync(resolve(file), transform, options),
     readJson: jsonReaderSync(read),
     readJsonIfExists: jsonReaderSync(readIfExists),
     /** Serialize before the writer can create parents or replace an existing file. */
     writeJson(file, value, { spaces, ...options } = {}) {
       return writeSync(resolve(file), serialize(value, spaces), options);
+    },
+    /** Keep decoding and replacement in the same synchronous operation. */
+    updateJson(file, decode, transform, options) {
+      return updateJsonSync(resolve(file), decode, transform, options);
     },
     readdir,
     /** Keep the iteration root separate from the base for returned paths. */

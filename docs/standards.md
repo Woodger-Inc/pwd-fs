@@ -70,9 +70,14 @@ See [Node.js file modes](https://nodejs.org/docs/latest-v24.x/api/fs.html#file-m
 On filesystems with [atomic rename](https://man7.org/linux/man-pages/man3/rename.3p.html),
 opening an existing destination during an atomic replacement yields either
 the old file or the new one. Existing open handles and other hard links
-continue to reference the old file. There is no writer lock. The library
+continue to reference the old file. There is no filesystem lock. The library
 does not [sync the file and parent directory](https://man7.org/linux/man-pages/man2/fsync.2.html),
 so a successful replacement carries no guarantee after power loss.
+
+[`update` and `updateJson`](../readme.md#update-ordering) share a queue for
+each resolved path string within one module instance. The queue covers the
+read, callbacks and write. Direct writes, aliases of the same file and
+updates in other workers or processes can still race with an update.
 
 Filesystem failures retain their [Node.js error codes](../readme.md#error-handling).
 Only `ENOENT` from the filesystem counts as missing for `*IfExists`
@@ -124,6 +129,7 @@ test suite on Linux, macOS and Windows with Node.js 24.8.0 and the latest
 | --- | --- |
 | Paths, spelling and link resolution | [Contexts](../src/file-system.test.ts), [realpath](../src/operations/realpath.test.ts) |
 | Line endings, decoding and file handle closure | [readLines](../src/operations/read.test.ts) |
+| Update ordering, callback failures and cancellation | [update and updateJson](../src/operations/update.test.ts) |
 | Creation masks, copying and replacement | [mkdir](../src/operations/mkdir.test.ts), [copy](../src/operations/copy.test.ts), [write](../src/operations/write.test.ts) |
 | Links, patterns and deletion | [walk](../src/operations/walk.test.ts), [glob](../src/operations/glob.test.ts), [remove](../src/operations/remove.test.ts) |
 | JSON and disposal | [JSON](../src/operations/json.test.ts), [temporary contexts](../src/temp-dir.test.ts) |

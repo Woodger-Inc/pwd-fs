@@ -99,8 +99,8 @@ with `import type`.
 | --- | --- |
 | Set the working directory | [`createFs`](#createfs), [`pwd`](#pwd), [`at`](#at), [`resolve`](#resolve), [`sync`](#sync) |
 | Create temporary directories | [`createTempFs`](#createtempfs), [`tempDir`](#tempdir) |
-| Read and write files | [`read`](#read), [`readLines`](#readlines), [`readIfExists`](#readifexists), [`readBuffer`](#readbuffer), [`write`](#write) |
-| Parse and serialize JSON | [`readJson`](#readjson), [`readJsonIfExists`](#readjsonifexists), [`writeJson`](#writejson) |
+| Read and write files | [`read`](#read), [`readLines`](#readlines), [`readIfExists`](#readifexists), [`readBuffer`](#readbuffer), [`write`](#write), [`update`](#update) |
+| Parse and serialize JSON | [`readJson`](#readjson), [`readJsonIfExists`](#readjsonifexists), [`writeJson`](#writejson), [`updateJson`](#updatejson) |
 | Work with directories | [`mkdir`](#mkdir), [`readdir`](#readdir), [`walk`](#walk), [`glob`](#glob) |
 | Copy or move entries | [`copyInto`](#copyinto), [`copyTo`](#copyto), [`rename`](#rename) |
 | Delete entries | [`remove`](#remove), [`emptyDir`](#emptydir) |
@@ -387,6 +387,40 @@ destination. The caller needs permission to create and rename entries there.
   library attempts to clean up the temporary file. The operation makes
   no guarantee of durability after power loss.
 
+#### `update`
+
+`update(path: string, transform: Updater<string>, options?: UpdateOptions)`
+→ `Promise<WriteResult>`
+
+`sync.update(path: string, transform: SyncUpdater<string>, options?: UpdateOptions)`
+→ `WriteResult`
+
+Reads an existing file as text and passes the entire string to `transform`.
+Return the replacement string or, on the async interface, a promise for it.
+A missing file raises `ENOENT` without running the callback. If the callback
+fails or returns a non-string value, the operation skips the write.
+
+`UpdateOptions` accepts `encoding` for both reading and writing (default
+`'utf8'`), `atomic`, `ifChanged` and `signal`. The [write options](#write)
+and [update ordering](#update-ordering) apply. Both `atomic` and `ifChanged`
+default to `false`.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function migrateLinks() {
+  await using files = await createTempFs();
+  await files.write('readme.md', 'See /v3/api');
+  const migrate = (text: string) => text.replaceAll('/v3/', '/v4/');
+  const options = { atomic: true, ifChanged: true };
+
+  console.log(await files.update('readme.md', migrate, options)); // written
+  console.log(files.sync.update('readme.md', migrate, options));  // unchanged
+}
+
+migrateLinks().catch(console.error);
+```
+
 #### `readJson`
 
 `readJson(path: string)` → `Promise<unknown>` or `unknown` with `sync`
@@ -458,6 +492,67 @@ async function loadConfig() {
 
 loadConfig().catch(console.error);
 ```
+
+#### `updateJson`
+
+`updateJson<T>(path: string, decode: Decoder<T>, transform: Updater<Awaited<T>>, options?: JsonUpdateOptions)`
+→ `Promise<WriteResult>`
+
+`sync.updateJson<T>(path: string, decode: SyncDecoder<T>, transform: SyncUpdater<T>, options?: JsonUpdateOptions)`
+→ `WriteResult`
+
+Reads existing UTF-8 JSON and passes the parsed value to the required
+[decoder](#readjson). The decoder determines the type that `transform`
+receives and returns. The async interface awaits both callbacks. The sync
+interface rejects a promise from either callback with `TypeError`.
+
+`JsonUpdateOptions` accepts `spaces`, `atomic`, `ifChanged` and `signal`
+with the same defaults as [`writeJson`](#writejson). Only the transformed
+value is serialized, so preserve any fields you want to keep. With
+`ifChanged: true`, changes in formatting count as changes to the file.
+Read, parse, callback and serialization errors all stop the update before
+the write.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+function decodeCount(value: unknown) {
+  if (typeof value !== 'number') throw new TypeError('Expected a number');
+  return value;
+}
+
+async function countBuilds() {
+  await using files = await createTempFs();
+  await files.writeJson('builds.json', 0);
+  const increment = () => files.updateJson(
+    'builds.json', decodeCount, count => count + 1, { atomic: true }
+  );
+
+  await Promise.all([increment(), increment()]);
+  console.log(files.sync.readJson('builds.json', decodeCount)); // 2
+}
+
+countBuilds().catch(console.error);
+```
+
+#### Update Ordering
+
+Async `update` and `updateJson` calls for the same resolved path run in
+call order across contexts sharing one loaded copy of `pwd-fs`. Each call
+reads the file after the preceding call finishes, even if that call failed.
+Different paths can proceed in parallel. A synchronous update or an update
+started inside an update callback raises `ERR_FS_UPDATE_BUSY` if the target
+path is busy.
+
+The queue compares absolute path strings. Other spellings of the same file,
+hard links, symbolic links, direct writes and other processes can bypass it.
+[Atomic replacement](#atomic-writes) controls when readers see the new file.
+It provides no protection against these competing writes.
+
+Aborting `signal` removes a waiting call from the queue. Once a callback
+starts, cancellation waits for it to settle. A cancellation before writing
+leaves the file untouched. An ordinary write interrupted in progress can
+leave partial data.
 
 ### Directories and Copies
 
@@ -1005,7 +1100,8 @@ can each be visited. Following a dangling link normally raises `ENOENT`.
   already made can remain on disk.
 
 `readLines`, `walk` and `glob` accept `signal` without a concurrency setting.
-`read`, `readIfExists`, `readBuffer`, `write` and `writeJson` also accept a signal.
+`read`, `readIfExists`, `readBuffer`, `write`, `writeJson`, `update` and
+`updateJson` also accept a signal.
 A synchronous call can check a signal that has already been aborted, but
 cannot process a timer while it blocks the event loop.
 
@@ -1026,6 +1122,7 @@ expected cases. For an iterator, surround the loop with `try` and `catch`.
 | `ERR_FS_PATH_OVERLAP` | The copy source and final destination overlap. The error includes `path` and `dest`. |
 | `ERR_FS_PROTECTED_PATH` | Removal or replacement would delete a protected directory. The error includes `path`. |
 | `ERR_FS_ATOMIC_TARGET` | The atomic write target exists and is not a regular file. The error includes `path`. |
+| `ERR_FS_UPDATE_BUSY` | A synchronous or nested update would have to wait for an active update. The error includes `path`. |
 
 This example treats only a missing configuration as optional. Invalid JSON
 and permission errors still reach the caller.

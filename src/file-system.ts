@@ -20,6 +20,7 @@ import { chmod, chown } from './operations/permissions';
 import { readLines, textOptions } from './operations/read';
 import { remove } from './operations/remove';
 import { symlink } from './operations/symlink';
+import { update, updateJson } from './operations/update';
 import { walk } from './operations/walk';
 import { write } from './operations/write';
 import type { FileSystem, ReadOptions, TemporaryFileSystem } from './types';
@@ -142,11 +143,19 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     async write(file, data, options) {
       return write(resolve(file), data, options);
     },
+    /** Resolve before queuing so relative and absolute spellings share a turn. */
+    async update(file, transform, options) {
+      return update(resolve(file), transform, options);
+    },
     readJson: jsonReader(read),
     readJsonIfExists: jsonReader(readIfExists),
     /** Serialize before the writer can create parents or replace an existing file. */
     async writeJson(file, value, { spaces, ...options } = {}) {
       return write(resolve(file), serialize(value, spaces), options);
+    },
+    /** Share the text update queue for the entire JSON transformation. */
+    async updateJson(file, decode, transform, options) {
+      return updateJson(resolve(file), decode, transform, options);
     },
     readdir,
     /** Keep the iteration root separate from the base for returned paths. */

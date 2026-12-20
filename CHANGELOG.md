@@ -16,6 +16,10 @@ dates correspond to the commits referenced by those tags.
 - Added `readLines()` and `sync.readLines()` to read text one line at a time.
   Both support LF, CRLF, custom encodings and cancellation. Leaving the
   loop early closes the file.
+- Added `update()` and `updateJson()` with synchronous counterparts to
+  transform existing text and JSON files. Async updates to the same resolved
+  path run in call order. A synchronous or nested update of a busy path
+  raises `ERR_FS_UPDATE_BUSY`.
 
 ## [4.0.0] - 2026-12-18
 
