@@ -1,76 +1,72 @@
-# pwd-fs 4.0.0
+# pwd-fs 4.1.0
 
-**Requires Node.js 24.8.0 or later.** If you use 3.x, start with the
-[migration guide](https://github.com/Woodger-Inc/pwd-fs/blob/ff32315772c632354dfd8c9c18628d196a513b4a/docs/migration-3-to-4.md).
-
-Version 4.0 replaces the shared `pfs` instance with immutable directory
-contexts. Use `createFs()` to capture the current working directory and
-`at()` to work in a subdirectory without calling `process.chdir()`.
-
-This example builds a sorted list of TypeScript files under `src/` and
-updates `dist/files.json` only when the list changes.
-
-```ts
-import { createFs } from 'pwd-fs';
-
-const project = createFs();
-const src = project.at('src');
-const files = src.sync.glob('**/*.ts', { type: 'file' });
-
-const result = project.sync.writeJson('dist/files.json', files.sort(), {
-  parents: true,
-  atomic: true,
-  ifChanged: true
-});
-
-console.log(result); // 'written' or 'unchanged'
-```
+Version 4.1 adds line-by-line reads, ordered updates to text and JSON files,
+file hashing, byte comparisons and file-backed Blobs. The minimum Node.js
+version remains **24.8.0**.
 
 ## What's new
 
-- Use `walk()` to inspect entries by `type` or `glob()` to find matching
-  paths. Both support exclusions and report paths relative to the context.
-- Pass a decoder to `readJson()` to validate data and infer its TypeScript
-  type. Use `readJsonIfExists()` to handle missing files while keeping parse
-  and permission errors visible.
-- Enable atomic replacement, skip identical writes or create missing parent
-  directories with `write()` and `writeJson()`.
-- Create temporary directories with `createTempFs()` or `tempDir()` and
-  clean them up automatically with `await using` or `using`.
-- Set a concurrency limit for recursive operations and pass an
-  `AbortSignal` to request cancellation.
+- Read a log with `readLines()`. The iterator closes the file when you
+  finish reading or leave the loop early.
+- Transform an existing file with `update()` or `updateJson()`. Use
+  `atomic: true` to replace the file in one rename and `ifChanged: true`
+  to skip a write when the bytes match.
+- Compute a digest with `hash()` or compare files byte for byte with
+  `equals()`. Both read in blocks. The default digest is SHA-256 in hex.
+- Pass a file to `FormData` with `openBlob()`. Keep the file available
+  and unchanged until the upload finishes.
 
-## Breaking changes
+All six methods accept an `AbortSignal`. Every method except `openBlob()`
+also has a synchronous counterpart under `fs.sync`. If you maintain a
+mock or custom implementation of `FileSystem` or `FileSystemSync`, add
+the corresponding methods.
 
-| In 3.x | In 4.0 |
-| --- | --- |
-| Default export, `PoweredFileSystem` or `pfs` | Import `createFs` by name and call `createFs(path)` or `createFs()`. |
-| `{ sync: true }` | Call the matching method on `fs.sync`. |
-| `read(path, { encoding: null })` | Use `readBuffer(path)`. |
-| `test(path)` | Use `exists(path)` for existence or `access(path, flag)` to check permissions. |
-| `copy(src, dir)` | Use `copyInto(src, dir)` for an existing directory or `copyTo(src, dest)` for an exact path. |
-| `append(path, data)` | Use `write(path, data, { flag: 'a' })`. |
-| `write()` returning `void` | Expect a `WriteResult` of `'written'` or `'unchanged'`. |
+## Example
 
-### Changes to defaults
+This example counts errors in a build log and adds them to a running
+total without loading the whole log into memory.
 
-- **Symbolic links.** `stat()` follows links. Use `lstat()` to inspect the link
-  itself. Copies preserve links by default. Pass `symlinks: 'follow'` to
-  retain the 3.x copy behavior.
-- **Recursion.** Pass `recursive: true` to remove a non-empty directory or
-  apply `chmod()` or `chown()` to a directory tree.
-- **Permissions.** New entries respect the process umask by default. Use
-  `mode` when creating a file with `write()`. On POSIX, copies never grant
-  more rwx bits than the source entry has.
+```ts
+import { createTempFs } from 'pwd-fs';
+
+function decodeCount(value: unknown) {
+  if (typeof value !== 'number') throw new TypeError('Expected a number');
+  return value;
+}
+
+async function countErrors() {
+  await using files = await createTempFs();
+  await files.write('build.log', 'Started\nERROR missing input\nFinished\n');
+  await files.writeJson('total.json', 2);
+
+  let errors = 0;
+  for await (const line of files.readLines('build.log')) {
+    if (line.startsWith('ERROR ')) errors++;
+  }
+
+  await files.updateJson('total.json', decodeCount, total => total + errors, {
+    atomic: true,
+    ifChanged: true
+  });
+  console.log(await files.readJson('total.json', decodeCount)); // 3
+}
+
+countErrors().catch(console.error);
+```
+
+## Update ordering
+
+Async updates to the same resolved path run in call order across contexts
+that share one loaded copy of `pwd-fs`. A synchronous or nested update of
+a busy path raises `ERR_FS_UPDATE_BUSY`. Direct writes, aliases of the same
+file and other processes can still change the file independently.
 
 ## Fixes
 
-- Copy operations reject overlapping paths with `ERR_FS_PATH_OVERLAP`,
-  including overlaps through directory links.
-- Traversal preserves full directory IDs to avoid false `ELOOP` errors.
-- Recursive ownership changes preserve each entry's user or group ID
-  when the caller omits it.
+Synchronous JSON reads and updates throw `TypeError` when a callback returns
+a promise. A rejected promise from another JavaScript context no longer
+triggers an additional unhandled rejection.
 
-[API reference](https://github.com/Woodger-Inc/pwd-fs/blob/ff32315772c632354dfd8c9c18628d196a513b4a/readme.md#api-reference)
-· [Full changelog](https://github.com/Woodger-Inc/pwd-fs/blob/ff32315772c632354dfd8c9c18628d196a513b4a/CHANGELOG.md#400---2026-12-18)
-· [Compare with v3.5.10](https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.10...ff32315772c632354dfd8c9c18628d196a513b4a)
+[API reference](https://github.com/Woodger-Inc/pwd-fs/blob/8e3a5669613610eb2ad79ee14f79c16f58043bee/readme.md#api-reference)
+· [Full changelog](https://github.com/Woodger-Inc/pwd-fs/blob/8e3a5669613610eb2ad79ee14f79c16f58043bee/CHANGELOG.md#410---2026-12-20)
+· [Compare with v4.0.0](https://github.com/Woodger-Inc/pwd-fs/compare/v4.0.0...8e3a5669613610eb2ad79ee14f79c16f58043bee)
