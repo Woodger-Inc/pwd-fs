@@ -511,7 +511,7 @@ describe('FileSystem', () => {
       files.sync.mkdir('out');
       files.sync.write('out/file', 'original');
       files.sync.symlink('out/file', 'src/link');
-      const options = { overwrite: true, symlinks: 'follow' } as const;
+      const options = { overwrite: true, symlinks: 'follow', recursive: false } as const;
 
       await assert.rejects(files.copyTo('src', 'out', options), { code: 'ERR_FS_PATH_OVERLAP' });
       assert.throws(
@@ -619,24 +619,29 @@ describe('FileSystem', () => {
       }
     });
 
-    it('leaves an existing destination intact when a nested filter fails', async (t) => {
+    it('checks nested filters before replacement even with shared options', async (t) => {
       const files = createFs(createTmpDir());
       t.after(() => removeFixtureTree(files.pwd));
       files.sync.mkdir('src');
       files.sync.write('src/file', 'original');
-      files.sync.write('dest', 'keep');
+      files.sync.write('dest/src/old', 'keep', { parents: true });
       const failure = new Error('nested filter failed');
       const options = {
         overwrite: true,
+        // An unrelated removal setting must not disable recursive copy checks.
+        recursive: false,
         filter(source: string) {
           if (source.endsWith('file')) throw failure;
           return true;
         }
       };
 
-      await assert.rejects(files.copyTo('src', 'dest', options), reason => reason === failure);
-      assert.throws(() => files.sync.copyTo('src', 'dest', options), reason => reason === failure);
-      assert.strictEqual(await files.read('dest'), 'keep');
+      for (const method of ['copyTo', 'copyInto'] as const) {
+        const dest = method === 'copyTo' ? 'dest/src' : 'dest';
+        await assert.rejects(files[method]('src', dest, options), reason => reason === failure);
+        assert.throws(() => files.sync[method]('src', dest, options), reason => reason === failure);
+        assert.strictEqual(await files.read('dest/src/old'), 'keep');
+      }
     });
 
     it('creates missing parents only when requested for an exact destination', async (t) => {

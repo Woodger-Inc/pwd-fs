@@ -880,7 +880,9 @@ the source is a directory.
 
 #### Copy Options
 
-Both methods recurse into directories. They share `CopyOptions`.
+Both methods recurse into directories and share `CopyOptions`. An extra
+`recursive` field in a shared options object cannot disable traversal or
+the checks before replacement.
 
 | Option | Default | Meaning |
 | --- | --- | --- |

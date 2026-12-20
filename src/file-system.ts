@@ -189,11 +189,11 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     async copyInto(source, directory, options) {
       const src = resolve(source);
 
-      await copy(pwd, src, targetIn(src, directory, resolve), { ...options, parents: false });
+      await copy(pwd, src, targetIn(src, directory, resolve), options);
     },
     /** Treat the second path as the exact destination of the copied entry. */
     async copyTo(source, destination, options) {
-      await copy(pwd, resolve(source), resolve(destination), options);
+      await copy(pwd, resolve(source), resolve(destination), options, options?.parents);
     },
     /** Resolve both endpoints against the same directory and retain native rename semantics. */
     async rename(source, destination) {

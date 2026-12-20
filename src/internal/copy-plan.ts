@@ -1,0 +1,148 @@
+/**
+ * Prepare one set of paths, filters and traversal rules for both passes of a
+ * copy. Check the selected tree before the caller can replace the destination.
+ */
+
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import type { CopyOptions } from '../types';
+import { checkOverlap, checkParents } from './copy-paths';
+import { exclusions } from './exclude';
+import { normalizeError } from './normalize-error';
+import { ifPresentSync, ignoreMissing, realpathWithMissing, realpathWithMissingSync } from './paths';
+import {
+  statEntry,
+  statEntrySync,
+  traversalOptions,
+  traverse,
+  traverseSync,
+  type Entry
+} from './traversal';
+
+/** Only copyTo can opt into creating missing parents. Both methods always recurse. */
+export function planCopy(src: string, dest: string, options: CopyOptions, parents: boolean) {
+  const controls = traversalOptions(options);
+  controls.signal?.throwIfAborted();
+  const { exclude, filter, overwrite, symlinks = 'preserve', umask } = options;
+  const excluded = exclusions(src, exclude);
+  if (excluded(src)) return undefined;
+
+  const tree = { ...controls, recursive: true, symlinks };
+  const replacement = overwrite ? { ...controls, recursive: true, force: true } : undefined;
+  const preflight = Boolean(
+    (overwrite && (filter || exclude?.length))
+    || ((overwrite || parents) && symlinks === 'follow')
+  );
+  const decisions = preflight && filter ? new Map<string, boolean>() : undefined;
+
+  /** Use the same final path for the filter, entry creation and permission changes. */
+  const destination = (file: string) => path.join(dest, path.relative(src, file));
+
+  /** Check cancellation even when the filter skips the entry. */
+  function include(file: string) {
+    try {
+      const keep = filter?.call(options, file, destination(file)) !== false;
+      controls.signal?.throwIfAborted();
+      return keep;
+    }
+    catch (reason) {
+      throw normalizeError(reason);
+    }
+  }
+
+  /** Check the root after stat, before resolving a destination the filter might skip. */
+  function includeRoot() {
+    if (!include(src)) return false;
+    checkOverlap(src, dest);
+    return true;
+  }
+
+  /** Never call a user filter twice or follow a link in an excluded subtree. */
+  function includeChild(file: string) {
+    if (excluded(file)) return false;
+    if (!filter) return true;
+
+    const known = decisions?.get(file);
+    if (known !== undefined) return known;
+
+    const result = include(file);
+    decisions?.set(file, result);
+    return result;
+  }
+
+  return {
+    src, dest, parent: path.dirname(dest), parents, umask, tree, replacement,
+    preflight, refreshRoot: Boolean(filter), includeRoot, includeChild, destination
+  };
+}
+
+type CopyPlan = NonNullable<ReturnType<typeof planCopy>>;
+
+// The filter can replace the root directory. Use its current identity for cycle
+// checks and retain only permissions allowed before and after the filter ran.
+function refreshDirectory(entry: Entry, current: fs.BigIntStats) {
+  if (!current.isDirectory()) {
+    throw Object.assign(new Error('Expected a directory: ' + entry.path), {
+      code: 'ENOTDIR', path: entry.path
+    });
+  }
+
+  current.mode &= entry.stats.mode;
+  entry.stats = current;
+}
+
+/** Resolve parent aliases and check every followed source before replacement. */
+export async function checkDestination(plan: CopyPlan, root: Entry) {
+  const { src, dest, parent, parents, tree, includeChild } = plan;
+  const resolved = parents ? await realpathWithMissing(parent) : await fsp.realpath(parent);
+  const target = checkParents(src, dest, await fsp.realpath(path.dirname(src)), resolved);
+
+  if (plan.preflight) {
+    await traverse(src, tree, {
+      includeChild,
+      /** A nested link can lead into the tree about to be removed. */
+      async enter(child) {
+        if (tree.symlinks === 'follow') checkOverlap(await fsp.realpath(child.path), target);
+      }
+    });
+  }
+
+  if (plan.refreshRoot && root.stats.isDirectory()) {
+    refreshDirectory(root, await statEntry(src, tree.symlinks));
+  }
+  // Replacing a preserved link's own target would break the source link.
+  if (plan.replacement && root.stats.isSymbolicLink()) {
+    tree.signal?.throwIfAborted();
+    const referent = await fsp.realpath(src).catch(ignoreMissing);
+    if (referent) checkOverlap(referent, target);
+  }
+  return target;
+}
+
+/** Run the same checks serially without scheduling asynchronous work. */
+export function checkDestinationSync(plan: CopyPlan, root: Entry) {
+  const { src, dest, parent, parents, tree, includeChild } = plan;
+  const resolved = parents ? realpathWithMissingSync(parent) : fs.realpathSync(parent);
+  const target = checkParents(src, dest, fs.realpathSync(path.dirname(src)), resolved);
+
+  if (plan.preflight) {
+    traverseSync(src, tree, {
+      includeChild,
+      /** Protect followed targets during the replacement check. */
+      enter(child) {
+        if (tree.symlinks === 'follow') checkOverlap(fs.realpathSync(child.path), target);
+      }
+    });
+  }
+
+  if (plan.refreshRoot && root.stats.isDirectory()) {
+    refreshDirectory(root, statEntrySync(src, tree.symlinks));
+  }
+  if (plan.replacement && root.stats.isSymbolicLink()) {
+    tree.signal?.throwIfAborted();
+    const referent = ifPresentSync(() => fs.realpathSync(src));
+    if (referent) checkOverlap(referent, target);
+  }
+  return target;
+}

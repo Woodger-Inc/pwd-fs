@@ -142,10 +142,12 @@ export function createSync(pwd: string): FileSystemSync {
     copyInto(source, directory, options) {
       const src = resolve(source);
 
-      copySync(pwd, src, targetIn(src, directory, resolve), { ...options, parents: false });
+      copySync(pwd, src, targetIn(src, directory, resolve), options);
     },
     /** Treat the second path as the exact destination of the copied entry. */
-    copyTo: (source, dest, options) => copySync(pwd, resolve(source), resolve(dest), options),
+    copyTo(source, dest, options) {
+      copySync(pwd, resolve(source), resolve(dest), options, options?.parents);
+    },
     /** Resolve both endpoints against the same directory and retain native rename semantics. */
     rename: (source, dest) => fs.renameSync(resolve(source), resolve(dest)),
     /** Supply the working directory separately so removal can protect it and its ancestors. */

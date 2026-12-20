@@ -27,6 +27,9 @@ dates correspond to the commits referenced by those tags.
 
 - `writeJson()` and `sync.writeJson()` now ignore `encoding` and `flag` from
   shared options, so they always replace the contents with UTF-8 JSON.
+- `copyTo()` and `copyInto()` check nested filters before replacing a target
+  even when a shared options object includes `recursive: false`. This applies
+  to both interfaces.
 
 ## [4.1.0] - 2026-12-20
 
