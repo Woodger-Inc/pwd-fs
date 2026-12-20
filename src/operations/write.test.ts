@@ -361,7 +361,7 @@ describe('FileSystem', () => {
 
       it('handles Readable errors while the destination is opening', async () => {
         const files = pfs.at(tmpDir);
-        const source = fs.createReadStream(files.resolve('missing'));
+        const source = files.createReadStream('missing');
         const options = { parents: true, atomic: true };
         await assert.rejects(files.write('out/file', source, options), {
           code: 'ENOENT', path: files.resolve('missing')

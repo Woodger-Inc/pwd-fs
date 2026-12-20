@@ -6,10 +6,17 @@ since 4.0.0. For upgrades from 3.x, start with the
 
 ## Implemented for 4.2
 
-The [unreleased changes](../CHANGELOG.md#unreleased) add
-[streaming writes](../readme.md#streaming-writes) to the async interface.
-Pass an iterable, an async iterable or a Node.js `Readable` directly to
-`write()`. The synchronous interface still accepts a single string or byte array.
+The [unreleased changes](../CHANGELOG.md#unreleased) add two ways to
+work with streams on the async interface.
+
+- [`createReadStream()`](../readme.md#createreadstream) returns a Node.js
+  file stream for a whole file or a byte range.
+- [`write()`](../readme.md#streaming-writes) accepts an iterable, an async
+  iterable or a Node.js `Readable`. The synchronous interface still accepts
+  a single string or byte array.
+
+See [stream pipelines](../readme.md#stream-pipelines) for a complete
+example that reads a log, compresses it and publishes the archive atomically.
 
 ## Implemented in 4.1
 
@@ -37,13 +44,45 @@ for passing a file-backed `Blob` to `FormData` and other Web APIs.
   [release notes](../CHANGELOG.md) against the [API reference](../readme.md#api-reference)
   before publishing.
 
+## Proposed for 4.3
+
+### Conditional Streaming Writes
+
+Today, `write()` rejects streaming sources with `ifChanged: true` before
+iteration. A one-shot source cannot be replayed after comparing it with
+the destination. For atomic writes, we could stage the bytes once and
+compare the closed temporary file with the destination in blocks.
+
+```text
+           Iterable / AsyncIterable
+                      |
+                      v
+               Temporary file
+                      |
+                      v
+           Compare with destination
+                      |
+            +---------+---------+
+            |                   |
+            v                   v
+        Identical      Different or missing
+            |                   |
+            v                   v
+     Remove temporary    Rename temporary
+            |                   |
+            v                   v
+       'unchanged'          'written'
+```
+
+This would preserve the original file and its modification time on a match.
+Even an unchanged write would need disk space for the full output. On error
+or cancellation before the rename, the writer would remove the temporary
+file. The comparison would provide no lock against concurrent writers.
+
 ## Deferred Design Work
 
 These proposals need separate design decisions and have no target release.
 
-- **Conditional streaming writes.** Evaluate staging a one-shot source in
-  a temporary file and comparing it with the destination before replacement.
-  Today, `ifChanged: true` rejects streaming inputs before iteration.
 - **File watching with `watch()`.** Define how to report changes across
   platforms, handle renames and stop watching when the caller cancels.
 - **Moving between filesystems with `move()`.** When [`rename()`](../readme.md#rename)

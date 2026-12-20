@@ -106,9 +106,13 @@ Use `/` in patterns on all platforms. The matching base depends on the operation
 
 ## JavaScript and JSON
 
-- Asynchronous I/O uses [ECMAScript](https://262.ecma-international.org/)
+- Most asynchronous I/O uses [ECMAScript](https://262.ecma-international.org/)
   promises and async iterators. `sync.readLines` and `sync.walk` return
   iterators. `sync.glob` returns an array.
+- [`createReadStream`](../readme.md#createreadstream) returns a native
+  [Node.js file stream](https://nodejs.org/docs/latest-v24.x/api/fs.html#fscreatereadstreampath-options).
+  Both byte offsets are inclusive. The stream opens the resolved path for
+  reading and closes its own file descriptor.
 - [`openBlob`](../readme.md#openblob) uses [Node.js `fs.openAsBlob`](https://nodejs.org/docs/latest-v24.x/api/fs.html#fsopenasblobpath-options).
   This API returns a promise. Node.js checks file metadata synchronously
   when creating the Blob and before each read to detect changes.
@@ -132,7 +136,7 @@ test suite on Linux, macOS and Windows with Node.js 24.8.0 and the latest
 | Behavior | Tests |
 | --- | --- |
 | Paths, spelling and link resolution | [Contexts](../src/file-system.test.ts), [realpath](../src/operations/realpath.test.ts) |
-| Line endings, decoding, file handle closure and file-backed Blobs | [readLines and openBlob](../src/operations/read.test.ts) |
+| Line endings, decoding, file handle closure, byte ranges, stream pipelines and file-backed Blobs | [readLines, createReadStream and openBlob](../src/operations/read.test.ts) |
 | File digests, short reads and byte comparisons | [hash and equals](../src/operations/content.test.ts) |
 | Update ordering, callback failures and cancellation | [update and updateJson](../src/operations/update.test.ts) |
 | Creation masks, copying, streaming writes and replacement | [mkdir](../src/operations/mkdir.test.ts), [copy](../src/operations/copy.test.ts), [write](../src/operations/write.test.ts) |

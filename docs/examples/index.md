@@ -4,6 +4,8 @@
   derive a working directory and resolve paths.
 - [File Workflows](./file-workflows.md) finds files by pattern, skips unchanged
   output, copies assets and stages a manifest in a temporary directory.
+- [Stream Pipelines](../../readme.md#stream-pipelines) connects `createReadStream()`
+  to gzip and writes the compressed file atomically.
 - [Sync Mode and Errors](./sync-mode-and-errors.md) covers synchronous I/O,
   missing paths and cancellation.
 

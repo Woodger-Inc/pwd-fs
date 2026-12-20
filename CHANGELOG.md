@@ -13,6 +13,9 @@ dates correspond to the commits referenced by those tags.
 
 ### Added
 
+- Added `FileSystem.createReadStream()` and the `ReadStreamOptions` type.
+  The method returns a Node.js `ReadStream` immediately and supports byte
+  ranges, text decoding, a buffer threshold and cancellation.
 - Async `write()` now accepts iterables, async iterables and Node.js
   `Readable` streams of strings or byte arrays. Streaming writes support
   `parents`, `atomic` and `signal`. They reject `ifChanged: true` before

@@ -4,7 +4,7 @@
  * the runtime defaults, validation and platform-specific behavior.
  */
 
-import type { Stats } from 'node:fs';
+import type { ReadStream, Stats } from 'node:fs';
 
 /** Check for existence (`e`), read (`r`), write (`w`) or execute (`x`) access. */
 export type AccessMode = 'e' | 'r' | 'w' | 'x';
@@ -102,6 +102,24 @@ export interface ReadOptions {
    * Request cancellation. Synchronous reads check before opening the file.
    * Both line iterators also check between blocks and lines.
    */
+  signal?: AbortSignal;
+}
+
+/** Options for a read-only Node.js file stream. Offsets are measured in bytes. */
+export interface ReadStreamOptions {
+  /** First byte to read, counting from zero. Defaults to the beginning of the file. */
+  start?: number;
+
+  /** Last byte to read, inclusive. Omit to read through the end of the file. */
+  end?: number;
+
+  /** Decode chunks as text. Omit to receive Buffer chunks. */
+  encoding?: BufferEncoding;
+
+  /** Positive buffer threshold in bytes. Defaults to 64 KiB. */
+  highWaterMark?: number;
+
+  /** Destroy the stream with an AbortError when cancelled. */
   signal?: AbortSignal;
 }
 
@@ -279,7 +297,7 @@ export interface FileSystemPaths {
 /** A destination directory path or a context whose pwd supplies the destination. */
 export type Directory = string | FileSystemPaths;
 
-/** An immutable directory context with promise-based I/O and a synchronous view. */
+/** An immutable directory context with asynchronous I/O and a synchronous view. */
 export interface FileSystem extends FileSystemPaths {
   /** Synchronous view of this working directory. */
   readonly sync: FileSystemSync;
@@ -334,6 +352,9 @@ export interface FileSystem extends FileSystemPaths {
 
   /** Read the entire file as raw bytes. */
   readBuffer(path: string, options?: Omit<ReadOptions, 'encoding'>): Promise<Buffer>;
+
+  /** Return a native file stream immediately. Open and read errors surface on the stream. */
+  createReadStream(path: string, options?: BufferEncoding | ReadStreamOptions): ReadStream;
 
   /** Open a file-backed Blob. Keep the file available and unchanged until reading finishes. */
   openBlob(path: string, options?: OpenBlobOptions): Promise<Blob>;

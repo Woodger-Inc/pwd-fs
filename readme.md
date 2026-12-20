@@ -80,7 +80,7 @@ Reading and writing    Traversal and search     Copying and removal
          +-----------------------+.......................+
          v                       v                       v
  node:fs/promises             node:fs          In-memory filesystem
-      (async)           (sync and openAsBlob)   (proposed adapter)
+      (async)         (sync, streams, Blobs)    (proposed adapter)
 ```
 
 Both interfaces call Node.js directly. The proposed internal adapter
@@ -108,6 +108,7 @@ with `import type`.
 | Set the working directory | [`createFs`](#createfs), [`pwd`](#pwd), [`at`](#at), [`resolve`](#resolve), [`sync`](#sync) |
 | Create temporary directories | [`createTempFs`](#createtempfs), [`tempDir`](#tempdir) |
 | Read and write files | [`read`](#read), [`readLines`](#readlines), [`readIfExists`](#readifexists), [`readBuffer`](#readbuffer), [`openBlob`](#openblob), [`write`](#write), [`update`](#update) |
+| Stream files | [`createReadStream`](#createreadstream), [streaming writes](#streaming-writes), [stream pipelines](#stream-pipelines) |
 | Hash and compare files | [`hash`](#hash), [`equals`](#equals) |
 | Parse and serialize JSON | [`readJson`](#readjson), [`readJsonIfExists`](#readjsonifexists), [`writeJson`](#writejson), [`updateJson`](#updatejson) |
 | Work with directories | [`mkdir`](#mkdir), [`readdir`](#readdir), [`walk`](#walk), [`glob`](#glob) |
@@ -124,12 +125,13 @@ See also [copy options](#copy-options), [link policies](#symbolic-link-policies)
 
 ### Calling Conventions
 
-- `fs` denotes a `FileSystem` returned by `createFs()`. Its I/O methods return
-  promises or async iterators. Use `await` for a promise and `for await...of`
-  for an async iterator.
+- `fs` denotes a `FileSystem` returned by `createFs()`. Use `await` for a
+  promise and `for await...of` for an async iterator. [`createReadStream`](#createreadstream)
+  returns a Node.js stream immediately.
 - `fs.sync` is a `FileSystemSync`. It returns values directly and throws
   on failure. Synchronous I/O blocks the event loop. Only the async
-  interface supports [`openBlob`](#openblob) and [streaming writes](#streaming-writes).
+  interface supports `createReadStream`, [`openBlob`](#openblob) and
+  [streaming writes](#streaming-writes).
 - `at` and `resolve` return immediately on either interface. `readLines`, `walk`
   and asynchronous `glob` return lazy iterators. I/O errors surface
   as you consume them. `sync.glob` returns an array.
@@ -337,6 +339,46 @@ async function readSample() {
 readSample().catch(console.error);
 ```
 
+#### `createReadStream`
+
+`createReadStream(path: string, options?: BufferEncoding | ReadStreamOptions)`
+→ `ReadStream`
+
+Returns a native [Node.js file stream](https://nodejs.org/docs/latest-v24.x/api/fs.html#fscreatereadstreampath-options)
+for the path resolved against `pwd`. Pass it directly to [`write()`](#streaming-writes)
+or [`pipeline()`](#stream-pipelines), or read chunks with `for await...of`.
+The stream yields `Buffer` chunks by default. Pass `'utf8'` or
+`{ encoding: 'utf8' }` for strings.
+
+| `ReadStreamOptions` | Default | Meaning |
+| --- | --- | --- |
+| `start?: number` | `0` | First byte to read, counting from zero. |
+| `end?: number` | End of file | Last byte to read, inclusive. |
+| `encoding?: BufferEncoding` | Omitted | Decode bytes into strings across chunk boundaries. |
+| `highWaterMark?: number` | `65536` | Buffer threshold in bytes. Must be a positive safe integer. |
+| `signal?: AbortSignal` | Omitted | Destroy the stream with an `AbortError` on cancellation. |
+
+For a file containing `ABCDEFGH`, the range `{ start: 2, end: 5 }` reads
+four bytes. Offsets refer to bytes even when decoding text, so a range
+can split a multibyte character.
+
+```text
+                    start        end
+                      |           |
+                      v           v
+Byte offset   0   1   2   3   4   5   6   7
+File          A   B   C   D   E   F   G   H
+                      +-----------+
+                            |
+                            v
+                          CDEF
+```
+
+An invalid range or buffer threshold throws immediately. Opening the file
+happens asynchronously. Start consuming the stream right away or attach an
+`error` listener to handle failures such as `ENOENT`. The stream closes its
+file on completion or error. Call `stream.destroy()` if you abandon it.
+
 #### `openBlob`
 
 `openBlob(path: string, options?: OpenBlobOptions)` → `Promise<Blob>`
@@ -510,7 +552,8 @@ default flag creates or truncates the file.
 
 - A successful streaming write returns `'written'`. With `ifChanged: true`,
   `write()` rejects with `TypeError` before creating directories, opening
-  the destination or starting iteration.
+  the destination or starting iteration. The roadmap sketches a
+  [proposed comparison algorithm](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/roadmap.md#conditional-streaming-writes).
 - An ordinary write with the default flag truncates the destination before
   reading the source. Use a separate output path when transforming a file.
 - An ordinary write makes data visible as it arrives. A source error or
@@ -520,6 +563,62 @@ default flag creates or truncates the file.
 - Cancellation destroys an active Node.js `Readable`. For a custom async
   iterator, a pending `next()` can delay cancellation. Pass the same signal
   to the producer and use it to cancel any pending reads.
+
+#### Stream Pipelines
+
+Use [`pipeline()`](https://nodejs.org/docs/latest-v24.x/api/stream.html#streampipelinesource-transforms-destination-options)
+to connect a source, a transform and a destination. The last function
+passes the transformed chunks to `write()` and returns its result.
+
+```text
++-------------------------- pipeline() --------------------------+
+
+      pwd-fs                  Node.js                 pwd-fs
++----------------+      +----------------+      +----------------+
+|                |      |                |      |                |
+|     Source     | ---> |   Transform    | ---> |  Destination   |
+|                |      |                |      |                |
++----------------+      +----------------+      +----------------+
+createReadStream()      Transform               write()
+readLines()             AsyncGenerator          atomic
+openBlob()                                      parents
+  -> blob.stream()                              signal
+```
+
+This example compresses a log without loading the entire file into memory.
+The same signal cancels the pipeline and the write. The archive appears
+at its final path only after gzip finishes and the temporary file closes.
+
+```ts
+import { pipeline } from 'node:stream/promises';
+import { createGzip } from 'node:zlib';
+import { createTempFs } from 'pwd-fs';
+
+async function compress() {
+  await using files = await createTempFs();
+  await files.write('app.log', 'started\nfinished\n');
+  const signal = AbortSignal.timeout(30_000);
+
+  const result = await pipeline(
+    files.createReadStream('app.log', { signal }),
+    createGzip(),
+    source => files.write('backup/app.log.gz', source, {
+      atomic: true,
+      parents: true,
+      signal
+    }),
+    { signal }
+  );
+
+  console.log(result); // written
+}
+
+compress().catch(console.error);
+```
+
+For line-by-line transforms, [`readLines()`](#readlines) removes line
+endings. Yield each output line with its own `\n` to keep records separate.
+For a Web stream, call `blob.stream()` on the result of [`openBlob()`](#openblob).
 
 #### Atomic Writes
 
@@ -1250,7 +1349,8 @@ can each be visited. Following a dangling link normally raises `ENOENT`.
   branches and waits for active branches to settle before rejecting. Changes
   already made can remain on disk.
 
-`readLines`, `walk` and `glob` accept `signal` without a concurrency setting.
+`createReadStream`, `readLines`, `walk` and `glob` accept `signal` without
+a concurrency setting.
 `read`, `readIfExists`, `readBuffer`, `openBlob`, `hash`, `equals`, `write`,
 `writeJson`, `update` and `updateJson` also accept a signal.
 A synchronous call can check a signal that has already been aborted, but
