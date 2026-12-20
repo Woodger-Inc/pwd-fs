@@ -145,6 +145,12 @@ export type Updater<T> = (current: T) => T | PromiseLike<T>;
 /** A blocking transformation must return its replacement immediately. */
 export type SyncUpdater<T> = (current: T) => T;
 
+/** One string or byte sequence, including a Node.js Buffer. */
+export type WriteChunk = string | Uint8Array;
+
+/** Async writes accept a single chunk or a source consumed once in order. */
+export type WriteData = WriteChunk | Iterable<WriteChunk> | AsyncIterable<WriteChunk>;
+
 /** Outcome of a text, binary or JSON write. */
 export type WriteResult = 'written' | 'unchanged';
 
@@ -165,7 +171,7 @@ export interface WriteOptions {
   /** Create missing parent directories using the process umask. Defaults to false. */
   parents?: boolean;
 
-  /** Skip writing identical bytes and return 'unchanged'. Defaults to false. Requires flag 'w'. */
+  /** Skip identical bytes. Requires flag 'w' and a single chunk. Defaults to false. */
   ifChanged?: boolean;
 
   /**
@@ -338,8 +344,8 @@ export interface FileSystem extends FileSystemPaths {
   /** Compare file contents byte for byte. A missing file raises ENOENT. */
   equals(left: string, right: string, options?: EqualsOptions): Promise<boolean>;
 
-  /** Write text or bytes. Return 'unchanged' only when ifChanged skips an identical file. */
-  write(path: string, data: string | Uint8Array, options?: WriteOptions): Promise<WriteResult>;
+  /** Write text, bytes or successive chunks without inserting separators. */
+  write(path: string, data: WriteData, options?: WriteOptions): Promise<WriteResult>;
 
   /** Transform an existing text file. Async updates of the same resolved path run in order. */
   update(path: string, transform: Updater<string>, options?: UpdateOptions): Promise<WriteResult>;
@@ -484,7 +490,7 @@ export interface FileSystemSync extends FileSystemPaths {
   equals(left: string, right: string, options?: EqualsOptions): boolean;
 
   /** Write text or bytes. Return 'unchanged' only when ifChanged skips an identical file. */
-  write(path: string, data: string | Uint8Array, options?: WriteOptions): WriteResult;
+  write(path: string, data: WriteChunk, options?: WriteOptions): WriteResult;
 
   /** Transform existing text synchronously. A pending update raises ERR_FS_UPDATE_BUSY. */
   update(path: string, transform: SyncUpdater<string>, options?: UpdateOptions): WriteResult;

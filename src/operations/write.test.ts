@@ -1,8 +1,9 @@
 import { strict as assert } from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { createFs } from '../index';
+import { createFs, type WriteChunk, type WriteData, type WriteResult } from '../index';
 import { createTmpDir, fileSystemCases, removeFixtureTree } from '../test-utils';
 
 const pfs = createFs();
@@ -224,6 +225,161 @@ describe('FileSystem', () => {
 
       assert.strictEqual(files.sync.write('out/file', 'x', options), 'written');
       await assert.rejects(files.write('out/file', 'x', options), { code: 'EEXIST' });
+    });
+
+    describe('iterable sources', { timeout: 5000 }, () => {
+      it('writes each JSONL event before requesting the next one', async () => {
+        const files = pfs.at(tmpDir);
+        const file = 'recordings/events.jsonl';
+        const first = '{"id":1}\n';
+        const second = '{"id":2}\n';
+
+        async function* events(): AsyncIterable<string> {
+          yield first;
+          assert.strictEqual(files.sync.read(file), first);
+          yield second;
+        }
+
+        const result: WriteResult = await files.write(file, events(), { parents: true });
+        assert.strictEqual(result, 'written');
+        assert.strictEqual(files.sync.read(file), first + second);
+      });
+
+      it('encodes only strings and appends mixed chunks without separators', async () => {
+        const files = pfs.at(tmpDir);
+        const parts: Iterable<WriteChunk> = ['é', Uint8Array.of(0, 255), '', Buffer.from('!')];
+        files.sync.write('data', 'A');
+
+        await files.write('data', parts, { flag: 'a', encoding: 'latin1' });
+        assert.deepStrictEqual(files.sync.readBuffer('data'), Buffer.from([65, 233, 0, 255, 33]));
+        assert.strictEqual(await files.write('data', []), 'written');
+        assert.strictEqual(files.sync.read('data'), '');
+      });
+
+      it('accepts a Node.js Readable as the source of an atomic write', async () => {
+        const files = pfs.at(tmpDir);
+        files.sync.write('data', 'old');
+        const source: WriteData = Readable.from(['new', Buffer.from(' data')]);
+
+        assert.strictEqual(await files.write('data', source, { atomic: true }), 'written');
+        assert.strictEqual(files.sync.read('data'), 'new data');
+      });
+
+      it('checks ifChanged and cancellation before creating parents or iterating', async () => {
+        const files = pfs.at(tmpDir);
+        const source: AsyncIterable<string> = {
+          [Symbol.asyncIterator]() {
+            return assert.fail('Unexpected iterator request');
+          }
+        };
+        const options = { parents: true, ifChanged: true };
+
+        await assert.rejects(files.write('out/file', source, options), /ifChanged/);
+        await assert.rejects(files.write('out/file', ['a'], { ...options, atomic: true }), TypeError);
+        await assert.rejects(files.write('out/file', source, {
+          parents: true, signal: AbortSignal.abort()
+        }), { name: 'AbortError' });
+        assert.strictEqual(files.sync.exists('out'), false);
+      });
+
+      it('keeps synchronous writes limited to a single chunk', () => {
+        const files = pfs.at(tmpDir);
+        // @ts-expect-error Blocking writes accept only a single chunk.
+        assert.throws(() => files.sync.write('data', ['a']), TypeError);
+        assert.strictEqual(files.sync.exists('data'), false);
+      });
+
+      it('propagates source errors and removes incomplete atomic output', async () => {
+        const files = pfs.at(tmpDir);
+        const failure = new Error('source failed');
+        files.sync.write('data', 'old');
+
+        async function* broken() {
+          yield 'partial';
+          assert.strictEqual(files.sync.read('data'), 'old');
+          throw failure;
+        }
+
+        await assert.rejects(files.write('data', broken(), { atomic: true }), e => e === failure);
+        assert.strictEqual(files.sync.read('data'), 'old');
+        assert.deepStrictEqual(files.sync.readdir(), ['data']);
+      });
+
+      it('closes the source on cancellation and keeps only ordinary partial writes', async () => {
+        const files = pfs.at(tmpDir);
+        for (const atomic of [false, true]) {
+          files.sync.write('data', 'old');
+          const controller = new AbortController();
+          let closed = false;
+          async function* events() {
+            try {
+              yield 'first';
+              controller.abort();
+              yield 'second';
+              assert.fail('Read past cancellation');
+            }
+            finally {
+              closed = true;
+            }
+          }
+
+          await assert.rejects(files.write('data', events(), {
+            atomic, signal: controller.signal
+          }), { name: 'AbortError' });
+          assert(closed);
+          assert.strictEqual(files.sync.read('data'), atomic ? 'old' : 'first');
+          assert.deepStrictEqual(files.sync.readdir(), ['data']);
+        }
+      });
+
+      it('closes the iterator when the destination rejects a write', async () => {
+        const files = pfs.at(tmpDir);
+        files.sync.write('data', 'original');
+        let closed = false;
+        function* chunks() {
+          try {
+            yield 'first';
+            assert.fail('Read past a write error');
+          }
+          finally {
+            closed = true;
+          }
+        }
+
+        await assert.rejects(files.write('data', chunks(), { flag: 'r' }), { code: 'EBADF' });
+        assert(closed);
+        assert.strictEqual(files.sync.read('data'), 'original');
+      });
+
+      it('rejects invalid object-mode chunks and destroys the stream', async () => {
+        const files = pfs.at(tmpDir);
+        const source = Readable.from([{ type: 'Buffer', data: [42] }]);
+        await assert.rejects(files.write('data', source, { atomic: true }), TypeError);
+        assert(source.destroyed);
+        assert.deepStrictEqual(files.sync.readdir(), []);
+      });
+
+      it('handles Readable errors while the destination is opening', async () => {
+        const files = pfs.at(tmpDir);
+        const source = fs.createReadStream(files.resolve('missing'));
+        const options = { parents: true, atomic: true };
+        await assert.rejects(files.write('out/file', source, options), {
+          code: 'ENOENT', path: files.resolve('missing')
+        });
+        assert(source.destroyed);
+        assert.strictEqual(files.sync.exists('out/file'), false);
+      });
+
+      it('cancels a Readable waiting for its first chunk', async () => {
+        const files = pfs.at(tmpDir);
+        const controller = new AbortController();
+        const source = new Readable({ read() { controller.abort(); } });
+        await assert.rejects(files.write('data', source, {
+          atomic: true, signal: controller.signal
+        }), { name: 'AbortError' });
+        assert(source.destroyed);
+        assert.deepStrictEqual(files.sync.readdir(), []);
+      });
     });
 
     it('rejects atomic writes through links even for identical bytes', async () => {

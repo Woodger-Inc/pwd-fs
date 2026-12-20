@@ -127,9 +127,9 @@ See also [copy options](#copy-options), [link policies](#symbolic-link-policies)
 - `fs` denotes a `FileSystem` returned by `createFs()`. Its I/O methods return
   promises or async iterators. Use `await` for a promise and `for await...of`
   for an async iterator.
-- `fs.sync` is a `FileSystemSync`. It accepts the same arguments, returns
-  values directly and throws on failure. Synchronous I/O blocks the event loop.
-  [`openBlob`](#openblob) is available only on the async interface.
+- `fs.sync` is a `FileSystemSync`. It returns values directly and throws
+  on failure. Synchronous I/O blocks the event loop. Only the async
+  interface supports [`openBlob`](#openblob) and [streaming writes](#streaming-writes).
 - `at` and `resolve` return immediately on either interface. `readLines`, `walk`
   and asynchronous `glob` return lazy iterators. I/O errors surface
   as you consume them. `sync.glob` returns an array.
@@ -425,12 +425,19 @@ checkCopy().catch(console.error);
 
 #### `write`
 
-`write(path: string, data: string | Uint8Array, options?: WriteOptions)`
-→ `Promise<WriteResult>` or `WriteResult` with `sync`
+`write(path: string, data: WriteData, options?: WriteOptions)`
+→ `Promise<WriteResult>`
+
+`sync.write(path: string, data: WriteChunk, options?: WriteOptions)`
+→ `WriteResult`
 
 Creates a file or replaces its contents. The parent directory must exist
-unless `parents` is enabled. `data` may be a Node.js `Buffer`. An ordinary write through a
+unless `parents` is enabled. An ordinary write through a
 symbolic link addresses the link's target.
+
+`WriteChunk` is `string | Uint8Array`, including Node.js `Buffer` values.
+`WriteData` accepts a single chunk, an `Iterable<WriteChunk>` or an
+`AsyncIterable<WriteChunk>`. See [streaming writes](#streaming-writes).
 
 | `WriteOptions` | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -438,7 +445,7 @@ symbolic link addresses the link's target.
 | `flag` | `string` | `'w'` | Replace contents with `'w'`, append with `'a'` or create exclusively with `'wx'`. |
 | `mode` | `number` | `0o666` | Creation permissions subject to the process umask. Existing rwx permissions are preserved. |
 | `parents` | `boolean` | `false` | Create missing parent directories using the process umask. |
-| `ifChanged` | `boolean` | `false` | Compare the encoded bytes with the existing file and skip an identical write. |
+| `ifChanged` | `boolean` | `false` | Compare a single string or byte array with the existing file and skip an identical write. |
 | `atomic` | `boolean` | `false` | Write a temporary file and rename it over the destination. See [atomic writes](#atomic-writes). |
 | `signal` | `AbortSignal` | Omitted | Request cancellation. An interrupted ordinary write can leave partial data. |
 
@@ -465,6 +472,54 @@ async function logBuild() {
 
 logBuild().catch(console.error);
 ```
+
+#### Streaming Writes
+
+Pass a generator, an array of chunks or a Node.js `Readable` that yields
+strings or byte arrays to `write()`. The writer consumes the source once,
+in order. It encodes each string separately and writes bytes as supplied.
+It adds no separators. For JSON Lines (JSONL), include the newline in each
+record if the source does not already supply it.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function* events(signal: AbortSignal): AsyncIterable<string> {
+  for (const sequence of [1, 2]) {
+    signal.throwIfAborted();
+    yield JSON.stringify({ sequence }) + '\n';
+  }
+}
+
+async function record() {
+  await using files = await createTempFs();
+  const file = 'recordings/events.jsonl';
+  const signal = AbortSignal.timeout(30_000);
+
+  await files.write(file, events(signal), { parents: true, signal });
+  for await (const line of files.readLines(file)) console.log(line);
+}
+
+record().catch(console.error);
+```
+
+The writer waits for each chunk to finish writing before asking for the
+next one. This provides backpressure without buffering the whole input.
+The source can still buffer data internally. An empty source with the
+default flag creates or truncates the file.
+
+- A successful streaming write returns `'written'`. With `ifChanged: true`,
+  `write()` rejects with `TypeError` before creating directories, opening
+  the destination or starting iteration.
+- An ordinary write with the default flag truncates the destination before
+  reading the source. Use a separate output path when transforming a file.
+- An ordinary write makes data visible as it arrives. A source error or
+  cancellation can leave a partial file, including an incomplete last record.
+  Use [atomic writes](#atomic-writes) to publish only a completed file.
+  A continuous stream must finish before atomic replacement can occur.
+- Cancellation destroys an active Node.js `Readable`. For a custom async
+  iterator, a pending `next()` can delay cancellation. Pass the same signal
+  to the producer and use it to cancel any pending reads.
 
 #### Atomic Writes
 

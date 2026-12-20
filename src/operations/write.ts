@@ -8,8 +8,33 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { isUint8Array } from 'node:util/types';
 import { ifPresentSync, ignoreMissing } from '../internal/paths';
-import type { WriteOptions, WriteResult } from '../types';
+import type { WriteChunk, WriteData, WriteOptions, WriteResult } from '../types';
+
+/** Strings and byte arrays are iterable but represent a single write. */
+function isChunk(value: unknown): value is WriteChunk {
+  return typeof value === 'string' || isUint8Array(value);
+}
+
+/** Check the iterator methods without starting a one-shot source. */
+function isIterable(value: unknown) {
+  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return false;
+  return (Symbol.asyncIterator in value && typeof value[Symbol.asyncIterator] === 'function')
+    || (Symbol.iterator in value && typeof value[Symbol.iterator] === 'function');
+}
+
+/** Validate each chunk as the file writer requests it, including object-mode streams. */
+async function* chunks(source: Iterable<unknown> | AsyncIterable<unknown>, signal?: AbortSignal) {
+  for await (const chunk of source) {
+    signal?.throwIfAborted();
+    if (!isChunk(chunk)) throw new TypeError('Write chunks must be strings or Uint8Arrays');
+    yield chunk;
+  }
+  signal?.throwIfAborted();
+}
 
 /** Reject incompatible flags and check cancellation before creating parent directories. */
 function settings({ atomic, parents, ifChanged, ...native }: WriteOptions) {
@@ -29,7 +54,7 @@ function temporaryName(file: string) {
 /** Avoid reading the target when its type or byte length rules out equality. */
 function comparisonBytes(
   stats: fs.Stats | undefined,
-  data: string | Uint8Array,
+  data: WriteChunk,
   encoding?: BufferEncoding
 ) {
   if (!stats?.isFile()) return undefined;
@@ -55,7 +80,7 @@ function existingMode(file: string, stats: fs.Stats | undefined) {
 /** Finish the temporary file and close its handle before the caller renames or removes it. */
 async function writeAndClose(
   handle: fsp.FileHandle,
-  data: string | Uint8Array,
+  data: WriteData,
   previous: number | undefined,
   { encoding, signal }: WriteOptions
 ) {
@@ -71,7 +96,7 @@ async function writeAndClose(
 /** Restore the target mode on the temporary file and close the descriptor even on failure. */
 function writeAndCloseSync(
   fd: number,
-  data: string | Uint8Array,
+  data: WriteChunk,
   previous: number | undefined,
   encoding?: BufferEncoding
 ) {
@@ -84,13 +109,33 @@ function writeAndCloseSync(
   }
 }
 
-/** Compare encoded content on request and publish atomic writes only after closing the file. */
+/** Reject incompatible sources before opening a file or requesting the first chunk. */
 export async function write(
   file: string,
-  data: string | Uint8Array,
+  data: WriteData,
   options: WriteOptions = {}
 ): Promise<WriteResult> {
-  const { atomic, parents, ifChanged, native } = settings(options);
+  const config = settings(options);
+  if (isChunk(data)) return writeFile(file, data, config);
+  if (config.ifChanged) throw new TypeError('ifChanged requires a string or Uint8Array');
+  if (!isIterable(data)) {
+    throw new TypeError('Expected a string, Uint8Array or iterable of write chunks');
+  }
+
+  const { signal } = config.native;
+  const consume = (source: Iterable<unknown> | AsyncIterable<unknown>) =>
+    writeFile(file, chunks(source, signal), config);
+
+  // Listen for stream errors while the destination is opening and destroy on cancellation.
+  return data instanceof Readable ? pipeline(data, consume, { signal }) : consume(data);
+}
+
+/** Compare encoded content on request and publish atomic writes only after closing the file. */
+async function writeFile(
+  file: string,
+  data: WriteData,
+  { atomic, parents, ifChanged, native }: ReturnType<typeof settings>
+): Promise<WriteResult> {
   const { mode, signal, encoding } = native;
 
   if (parents) await fsp.mkdir(path.dirname(file), { recursive: true });
@@ -100,7 +145,7 @@ export async function write(
     const stats = await (atomic ? fsp.lstat(file) : fsp.stat(file)).catch(ignoreMissing);
     if (atomic) previous = existingMode(file, stats);
 
-    const bytes = ifChanged && comparisonBytes(stats, data, encoding);
+    const bytes = ifChanged && isChunk(data) && comparisonBytes(stats, data, encoding);
     if (bytes) {
       const current = await fsp.readFile(file, { signal }).catch(ignoreMissing);
       if (current?.equals(bytes)) return 'unchanged';
@@ -132,7 +177,7 @@ export async function write(
 /** Perform the same byte comparison and replacement steps with synchronous filesystem calls. */
 export function writeSync(
   file: string,
-  data: string | Uint8Array,
+  data: WriteChunk,
   options: WriteOptions = {}
 ): WriteResult {
   const { atomic, parents, ifChanged, native } = settings(options);

@@ -4,6 +4,13 @@ The [4.1.0 release notes](../CHANGELOG.md#410---2026-12-20) cover the changes
 since 4.0.0. For upgrades from 3.x, start with the
 [4.0 migration guide](./migration-3-to-4.md).
 
+## Implemented for 4.2
+
+The [unreleased changes](../CHANGELOG.md#unreleased) add
+[streaming writes](../readme.md#streaming-writes) to the async interface.
+Pass an iterable, an async iterable or a Node.js `Readable` directly to
+`write()`. The synchronous interface still accepts a single string or byte array.
+
 ## Implemented in 4.1
 
 Five methods are available on both the asynchronous and synchronous interfaces.
@@ -34,6 +41,9 @@ for passing a file-backed `Blob` to `FormData` and other Web APIs.
 
 These proposals need separate design decisions and have no target release.
 
+- **Conditional streaming writes.** Evaluate staging a one-shot source in
+  a temporary file and comparing it with the destination before replacement.
+  Today, `ifChanged: true` rejects streaming inputs before iteration.
 - **File watching with `watch()`.** Define how to report changes across
   platforms, handle renames and stop watching when the caller cancels.
 - **Moving between filesystems with `move()`.** When [`rename()`](../readme.md#rename)

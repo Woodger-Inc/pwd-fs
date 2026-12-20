@@ -11,6 +11,14 @@ dates correspond to the commits referenced by those tags.
 
 ## [Unreleased]
 
+### Added
+
+- Async `write()` now accepts iterables, async iterables and Node.js
+  `Readable` streams of strings or byte arrays. Streaming writes support
+  `parents`, `atomic` and `signal`. They reject `ifChanged: true` before
+  consuming the source. The package exports `WriteChunk` and `WriteData`
+  as TypeScript types. `sync.write()` still accepts a single chunk.
+
 ## [4.1.0] - 2026-12-20
 
 The minimum Node.js version remains 24.8.0. If you implement `FileSystem`
