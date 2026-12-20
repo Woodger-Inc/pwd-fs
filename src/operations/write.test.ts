@@ -121,6 +121,19 @@ describe('FileSystem', () => {
       assert.strictEqual(files.sync.read('file'), 'original');
     });
 
+    it('removes the completed temporary file when the final rename fails', async (t) => {
+      const files = pfs.at(tmpDir);
+      files.sync.write('file', 'original');
+      const failure = new Error('rename failed');
+      t.mock.method(fs.promises, 'rename', async () => { throw failure; });
+      t.mock.method(fs, 'renameSync', () => { throw failure; });
+
+      await assert.rejects(files.write('file', ['new'], { atomic: true }), e => e === failure);
+      assert.throws(() => files.sync.write('file', 'new', { atomic: true }), e => e === failure);
+      assert.deepStrictEqual(files.sync.readdir(), ['file']);
+      assert.strictEqual(files.sync.read('file'), 'original');
+    });
+
     it('leaves the link and its target intact on atomic replacement failure', async () => {
       const files = pfs.at(tmpDir);
       files.sync.write('original', 'hello');
