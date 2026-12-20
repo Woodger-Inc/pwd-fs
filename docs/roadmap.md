@@ -1,10 +1,23 @@
 # Roadmap
 
-The [4.0.0 release notes](../CHANGELOG.md#400---2026-12-18) cover the changes
-since 3.5.10. The [migration guide](./migration-3-to-4.md) explains how to
-move an application from 3.x to 4.0.
+The [4.1.0 release notes](../CHANGELOG.md#410---2026-12-20) cover the changes
+since 4.0.0. For upgrades from 3.x, start with the
+[4.0 migration guide](./migration-3-to-4.md).
 
-## Preparing 4.0 for Release
+## Implemented in 4.1
+
+Five methods are available on both the asynchronous and synchronous interfaces.
+
+- [`readLines()`](../readme.md#readlines) reads text one line at a time.
+- [`update()`](../readme.md#update) and [`updateJson()`](../readme.md#updatejson)
+  transform existing files.
+- [`hash()`](../readme.md#hash) computes a file digest and
+  [`equals()`](../readme.md#equals) compares two files byte for byte.
+
+The async interface also provides [`openBlob()`](../readme.md#openblob)
+for passing a file-backed `Blob` to `FormData` and other Web APIs.
+
+## Release Checks
 
 - Verify the release candidate across the [CI matrix](../.github/workflows/ci.yml).
   Check path casing, symbolic links and atomic replacement on Linux, macOS
@@ -13,21 +26,9 @@ move an application from 3.x to 4.0.
   in a clean TypeScript project on Node.js 24.8.0. Confirm that the example
   compiles against the packaged declarations and prints `Hello world`.
 - Update the version in [package.json](../package.json) and the
-  [lockfile](../package-lock.json) together. Cross-check the 4.0 release
-  notes against the migration guide before publishing.
-
-## Proposals for 4.1
-
-These methods are candidates for 4.1. The [API reference](../readme.md#api-reference)
-describes what callers can use today.
-
-- `readLines()` would let callers iterate over a text file one line at a time
-  without loading the entire file into memory.
-- `openBlob()` would return a file-backed `Blob` for use with APIs that accept blobs.
-- `update()` and `updateJson()` would read a file, apply a caller-provided
-  transformation to its contents or parsed JSON value, and write the result.
-- `hash()` would compute a digest of a file's contents. `equals()` would
-  compare two files byte for byte.
+  [lockfile](../package-lock.json) together. Cross-check the
+  [release notes](../CHANGELOG.md) against the [API reference](../readme.md#api-reference)
+  before publishing.
 
 ## Deferred Design Work
 

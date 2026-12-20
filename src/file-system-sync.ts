@@ -9,14 +9,16 @@ import path from 'node:path';
 import { targetIn } from './internal/copy-paths';
 import { ifPresentSync, isMissing, temporaryPrefix } from './internal/paths';
 import { accessMode } from './operations/access';
+import { equalsSync, hashSync } from './operations/content';
 import { copySync } from './operations/copy';
 import { globSync } from './operations/glob';
 import { jsonReaderSync, serialize } from './operations/json';
 import { mkdirSync } from './operations/mkdir';
 import { chmodSync, chownSync } from './operations/permissions';
-import { textOptions } from './operations/read';
+import { readLinesSync, textOptions } from './operations/read';
 import { removeSync } from './operations/remove';
 import { symlinkSync } from './operations/symlink';
+import { updateJsonSync, updateSync } from './operations/update';
 import { walkSync } from './operations/walk';
 import { writeSync } from './operations/write';
 import type { FileSystemSync, ReadOptions, TemporaryFileSystemSync } from './types';
@@ -101,19 +103,31 @@ export function createSync(pwd: string): FileSystemSync {
     /** Inspect the last entry even when a link target is missing. */
     lstat: file => fs.lstatSync(resolve(file)),
     read,
+    /** Let the iterator open and close the file as the caller consumes lines. */
+    readLines: (file, options) => readLinesSync(resolve(file), options),
     readIfExists,
     /** Force a binary result regardless of text defaults. */
     readBuffer(file, options) {
       options?.signal?.throwIfAborted();
       return fs.readFileSync(resolve(file), { ...options, encoding: null });
     },
+    /** Hash the bytes of the resolved file without decoding its contents. */
+    hash: (file, options) => hashSync(resolve(file), options),
+    /** Resolve both files against this working directory. */
+    equals: (left, right, options) => equalsSync(resolve(left), resolve(right), options),
     /** Pass the final path to the writer so temporary files share its parent. */
     write: (file, data, options) => writeSync(resolve(file), data, options),
+    /** Check for a pending update before reading the resolved file. */
+    update: (file, transform, options) => updateSync(resolve(file), transform, options),
     readJson: jsonReaderSync(read),
     readJsonIfExists: jsonReaderSync(readIfExists),
     /** Serialize before the writer can create parents or replace an existing file. */
     writeJson(file, value, { spaces, ...options } = {}) {
       return writeSync(resolve(file), serialize(value, spaces), options);
+    },
+    /** Keep decoding and replacement in the same synchronous operation. */
+    updateJson(file, decode, transform, options) {
+      return updateJsonSync(resolve(file), decode, transform, options);
     },
     readdir,
     /** Keep the iteration root separate from the base for returned paths. */

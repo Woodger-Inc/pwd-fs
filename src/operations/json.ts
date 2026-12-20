@@ -4,6 +4,7 @@
  * Filesystem error handling stays outside parsing and user decoders.
  */
 
+import { syncResult } from '../internal/sync-result';
 import type { Decoder, SyncDecoder } from '../types';
 
 /** Validate indentation and serialization before the caller creates a destination. */
@@ -52,16 +53,7 @@ export function jsonReaderSync<R extends string | undefined>(read: (file: string
     if (text === undefined) return undefined;
 
     const value: unknown = JSON.parse(text);
-    const result = decode ? decode(value) : value;
-
-    if (result !== null && (typeof result === 'object' || typeof result === 'function')
-      && 'then' in result && typeof result.then === 'function') {
-      // A rejected decoder promise must not also cause an unhandled rejection.
-      if (result instanceof Promise) void result.catch(() => undefined);
-      throw new TypeError('A synchronous JSON decoder cannot return a promise');
-    }
-
-    return result;
+    return syncResult(decode ? decode(value) : value, 'JSON decoder');
   }
 
   return readJson;

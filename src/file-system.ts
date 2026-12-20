@@ -12,14 +12,16 @@ import { createSync } from './file-system-sync';
 import { targetIn } from './internal/copy-paths';
 import { ignoreMissing, isMissing, temporaryPrefix } from './internal/paths';
 import { accessMode } from './operations/access';
+import { equals, hash } from './operations/content';
 import { copy } from './operations/copy';
 import { glob } from './operations/glob';
 import { jsonReader, serialize } from './operations/json';
 import { mkdir } from './operations/mkdir';
 import { chmod, chown } from './operations/permissions';
-import { textOptions } from './operations/read';
+import { openBlob, readLines, textOptions } from './operations/read';
 import { remove } from './operations/remove';
 import { symlink } from './operations/symlink';
+import { update, updateJson } from './operations/update';
 import { walk } from './operations/walk';
 import { write } from './operations/write';
 import type { FileSystem, ReadOptions, TemporaryFileSystem } from './types';
@@ -41,7 +43,7 @@ export async function createTempFs(prefix?: string): Promise<TemporaryFileSystem
  *
  * @param directory A path string or a file: URL for the working directory.
  * Defaults to `process.cwd()` when called.
- * @returns A context with promise-based I/O and a matching `sync` interface.
+ * @returns A context with promise-based I/O and a `sync` view for blocking operations.
  * @example
  * const project = createFs('./project');
  * const output = project.at('dist');
@@ -131,20 +133,42 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
       return fs.lstat(resolve(file));
     },
     read,
+    /** Let the iterator open and close the file as the caller consumes lines. */
+    readLines: (file, options) => readLines(resolve(file), options),
     readIfExists,
     /** Force a binary result regardless of text defaults. */
     async readBuffer(file, options) {
       return fs.readFile(resolve(file), { ...options, encoding: null });
     },
+    /** Bind the Blob to the resolved path without reading the file into memory. */
+    async openBlob(file, options) {
+      return openBlob(resolve(file), options);
+    },
+    /** Hash the bytes of the resolved file without decoding its contents. */
+    async hash(file, options) {
+      return hash(resolve(file), options);
+    },
+    /** Resolve both files against this working directory. */
+    async equals(left, right, options) {
+      return equals(resolve(left), resolve(right), options);
+    },
     /** Pass the final path to the writer so temporary files share its parent. */
     async write(file, data, options) {
       return write(resolve(file), data, options);
+    },
+    /** Resolve before queuing so relative and absolute spellings share a turn. */
+    async update(file, transform, options) {
+      return update(resolve(file), transform, options);
     },
     readJson: jsonReader(read),
     readJsonIfExists: jsonReader(readIfExists),
     /** Serialize before the writer can create parents or replace an existing file. */
     async writeJson(file, value, { spaces, ...options } = {}) {
       return write(resolve(file), serialize(value, spaces), options);
+    },
+    /** Share the text update queue for the entire JSON transformation. */
+    async updateJson(file, decode, transform, options) {
+      return updateJson(resolve(file), decode, transform, options);
     },
     readdir,
     /** Keep the iteration root separate from the base for returned paths. */

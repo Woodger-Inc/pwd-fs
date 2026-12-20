@@ -11,6 +11,33 @@ dates correspond to the commits referenced by those tags.
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-20
+
+The minimum Node.js version remains 24.8.0. If you implement `FileSystem`
+or `FileSystemSync` in your own code or tests, add the new methods below.
+Only `FileSystem` includes `openBlob()`.
+
+### Added
+
+- Added `readLines()` and `sync.readLines()` to read text one line at a time.
+  Both support LF, CRLF, custom encodings and cancellation. Leaving the
+  loop early closes the file.
+- Added `update()` and `updateJson()` with synchronous counterparts to
+  transform existing text and JSON files. Async updates to the same resolved
+  path run in call order. A synchronous or nested update of a busy path
+  raises `ERR_FS_UPDATE_BUSY`.
+- Added `hash()` and `equals()` with synchronous counterparts. Both process
+  files in blocks and accept an `AbortSignal`. Hashing defaults to SHA-256
+  in hex. Equality compares the actual file bytes.
+- Added async `openBlob()` for opening a file-backed `Blob` with an optional
+  MIME type. An `AbortSignal` can cancel opening the file.
+
+### Fixed
+
+- Synchronous JSON reads and file updates now throw `TypeError` without
+  triggering an unhandled rejection when a callback returns a rejected
+  promise from another JavaScript context.
+
 ## [4.0.0] - 2026-12-18
 
 Version 4.0 requires Node.js 24.8.0 or later. Replace the default class
@@ -573,7 +600,8 @@ for API replacements and changes to file permissions and recursive operations.
 - Added promise-based file operations and recursive helpers for permissions,
   copying, removal, and directory creation.
 
-[Unreleased]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.0.0...HEAD
+[Unreleased]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.1.0...HEAD
+[4.1.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.10...v4.0.0
 [3.5.10]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.9...v3.5.10
 [3.5.9]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.8...v3.5.9

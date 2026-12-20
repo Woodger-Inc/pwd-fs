@@ -5,9 +5,17 @@
 [![TypeScript types](https://img.shields.io/npm/types/pwd-fs.svg?logo=typescript&logoColor=white&color=3178C6)](https://www.npmjs.com/package/pwd-fs)
 [![CI on develop](https://img.shields.io/github/actions/workflow/status/Woodger-Inc/pwd-fs/ci.yml.svg?branch=develop&label=CI&logo=githubactions&logoColor=white)](https://github.com/Woodger-Inc/pwd-fs/actions/workflows/ci.yml?query=branch%3Adevelop)
 
-`pwd-fs` gives each part of a Node.js application its own working directory.
-Pass a directory to a function, derive a child directory, and work with
-relative paths without changing the working directory of the process.
+`pwd-fs` is a cross-platform filesystem library for Node.js. Each part of
+your application can use its own working directory without calling
+`process.chdir()`. Use relative paths to find files, copy directory trees
+and manage permissions.
+
+The [platform guarantees](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/standards.md)
+explain which behaviors are portable and where native filesystem rules apply.
+For example, you can use `fs.glob('src/**/*.ts')` on Linux, macOS and Windows.
+The returned paths use each system's native separators.
+The [CI workflow](https://github.com/Woodger-Inc/pwd-fs/blob/main/.github/workflows/ci.yml)
+runs the test suite on all three platforms.
 
 ## Installation
 
@@ -72,7 +80,7 @@ Reading and writing    Traversal and search     Copying and removal
          +-----------------------+.......................+
          v                       v                       v
  node:fs/promises             node:fs          In-memory filesystem
-      (async)                 (sync)            (proposed adapter)
+      (async)           (sync and openAsBlob)   (proposed adapter)
 ```
 
 Both interfaces call Node.js directly. The proposed internal adapter
@@ -99,8 +107,9 @@ with `import type`.
 | --- | --- |
 | Set the working directory | [`createFs`](#createfs), [`pwd`](#pwd), [`at`](#at), [`resolve`](#resolve), [`sync`](#sync) |
 | Create temporary directories | [`createTempFs`](#createtempfs), [`tempDir`](#tempdir) |
-| Read and write files | [`read`](#read), [`readIfExists`](#readifexists), [`readBuffer`](#readbuffer), [`write`](#write) |
-| Parse and serialize JSON | [`readJson`](#readjson), [`readJsonIfExists`](#readjsonifexists), [`writeJson`](#writejson) |
+| Read and write files | [`read`](#read), [`readLines`](#readlines), [`readIfExists`](#readifexists), [`readBuffer`](#readbuffer), [`openBlob`](#openblob), [`write`](#write), [`update`](#update) |
+| Hash and compare files | [`hash`](#hash), [`equals`](#equals) |
+| Parse and serialize JSON | [`readJson`](#readjson), [`readJsonIfExists`](#readjsonifexists), [`writeJson`](#writejson), [`updateJson`](#updatejson) |
 | Work with directories | [`mkdir`](#mkdir), [`readdir`](#readdir), [`walk`](#walk), [`glob`](#glob) |
 | Copy or move entries | [`copyInto`](#copyinto), [`copyTo`](#copyto), [`rename`](#rename) |
 | Delete entries | [`remove`](#remove), [`emptyDir`](#emptydir) |
@@ -116,11 +125,13 @@ See also [copy options](#copy-options), [link policies](#symbolic-link-policies)
 ### Calling Conventions
 
 - `fs` denotes a `FileSystem` returned by `createFs()`. Its I/O methods return
-  promises. Use `await` to obtain the result or catch a rejection.
+  promises or async iterators. Use `await` for a promise and `for await...of`
+  for an async iterator.
 - `fs.sync` is a `FileSystemSync`. It accepts the same arguments, returns
   values directly and throws on failure. Synchronous I/O blocks the event loop.
-- `at` and `resolve` return immediately on either interface. `walk` and
-  asynchronous `glob` return lazy iterators. Errors during traversal surface
+  [`openBlob`](#openblob) is available only on the async interface.
+- `at` and `resolve` return immediately on either interface. `readLines`, `walk`
+  and asynchronous `glob` return lazy iterators. I/O errors surface
   as you consume them. `sync.glob` returns an array.
 - Context methods take string paths. Each relative path, including both arguments of
   a two-path operation, resolves against the calling context's `pwd`.
@@ -259,6 +270,41 @@ containing the Base64 representation of the file.
 | `flag` | `string` | `'r'` | How to open the file. See [Node.js file flags](https://nodejs.org/docs/latest-v24.x/api/fs.html#file-system-flags). |
 | `signal` | `AbortSignal` | Omitted | Requests cancellation of the read. |
 
+#### `readLines`
+
+`readLines(path: string, options?: BufferEncoding | ReadOptions)`
+→ `AsyncIterableIterator<string>` or `IterableIterator<string>` with `sync`
+
+Reads text in blocks using the same options as [`read`](#read). UTF-8 is
+the default. Each iteration yields one line without its LF or CRLF ending.
+Blank lines yield `''`. A lone CR stays in the text. An empty file yields
+no lines, and a final newline adds no extra line.
+
+The iterator opens the file on the first `next()` and buffers up to one
+unfinished line between reads. It checks `signal` before opening, between
+reads and between lines. Finishing the loop, leaving it early or encountering
+an error closes the file. If you call `next()` manually and stop early,
+use `await iterator.return?.()` or `iterator.return?.()` with `sync`.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function scanLog() {
+  await using files = await createTempFs();
+  await files.write('app.log', 'Ready\r\nERROR timeout\nDone');
+
+  for await (const line of files.readLines('app.log')) {
+    if (!line.startsWith('ERROR')) continue;
+    console.log(line); // ERROR timeout
+    break;
+  }
+}
+
+scanLog().catch(console.error);
+```
+
+For synchronous iteration, use `for (const line of files.sync.readLines('app.log'))`.
+
 #### `readIfExists`
 
 `readIfExists(path: string, options?: BufferEncoding | ReadOptions)`
@@ -289,6 +335,92 @@ async function readSample() {
 }
 
 readSample().catch(console.error);
+```
+
+#### `openBlob`
+
+`openBlob(path: string, options?: OpenBlobOptions)` → `Promise<Blob>`
+
+Opens a file as a [file-backed Blob](https://nodejs.org/docs/latest-v24.x/api/fs.html#fsopenasblobpath-options)
+without loading its contents into memory. Pass the result to `FormData`
+or use `blob.stream()` to read it in chunks. The method follows symbolic
+links. A missing file raises `ENOENT` and a directory raises `EISDIR`.
+
+| `OpenBlobOptions` | Default | Meaning |
+| --- | --- | --- |
+| `type?: string` | `''` | MIME type for the Blob. The filename does not determine the type. |
+| `signal?: AbortSignal` | Omitted | Request cancellation while opening the file. Later reads use the Blob's own API. |
+
+Keep the file available and unchanged until all reads or uploads finish.
+Changing it can cause a later read to fail with a `DOMException`. When
+using a temporary context, finish consuming the Blob before the context
+goes out of scope.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function prepareReport() {
+  await using files = await createTempFs();
+  await files.write('report.txt', 'Ready');
+  const report = await files.openBlob('report.txt', { type: 'text/plain' });
+
+  const form = new FormData();
+  form.append('document', report, 'report.txt');
+  const part = form.get('document');
+  if (part instanceof File) {
+    console.log(part.name, part.type, await part.text()); // report.txt text/plain Ready
+  }
+}
+
+prepareReport().catch(console.error);
+```
+
+#### `hash`
+
+`hash(path: string, options?: string | HashOptions)`
+→ `Promise<string>` or `string` with `sync`
+
+Computes a digest of the raw file bytes. By default, `hash('archive.zip')`
+returns a lowercase SHA-256 hex string. Pass an algorithm name directly,
+as in `hash('archive.zip', 'sha512')`, or supply `HashOptions`.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `algorithm?: string` | `'sha256'` | An algorithm accepted by `createHash` in the running Node.js build. Unsupported names raise an error. |
+| `encoding?: 'hex' \| 'base64' \| 'base64url'` | `'hex'` | How to encode the digest. The input bytes are never decoded as text. |
+| `signal?: AbortSignal` | Omitted | Request cancellation before opening the file or between reads. |
+
+#### `equals`
+
+`equals(left: string, right: string, options?: EqualsOptions)`
+→ `Promise<boolean>` or `boolean` with `sync`
+
+Resolves both paths against `pwd` and compares the file contents byte for
+byte. For regular files, different sizes immediately give `false`. Otherwise
+the comparison stops at the first differing block or when both files end.
+`EqualsOptions` accepts `signal` for cancellation.
+
+Both methods follow symbolic links and read in blocks of 64 KiB per file.
+A missing file raises `ENOENT`, even when both paths are the same. Neither
+method takes a snapshot, so concurrent writes can affect the result.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function checkCopy() {
+  await using files = await createTempFs();
+  await files.write('original.bin', Uint8Array.of(0, 255, 16));
+  await files.copyTo('original.bin', 'copy.bin');
+
+  const checksum = await files.hash('original.bin', 'sha256');
+  console.log(checksum.length); // 64
+  console.log(await files.equals('original.bin', 'copy.bin')); // true
+
+  files.sync.write('copy.bin', Uint8Array.of(0, 255, 17));
+  console.log(files.sync.equals('original.bin', 'copy.bin')); // false
+}
+
+checkCopy().catch(console.error);
 ```
 
 #### `write`
@@ -350,6 +482,40 @@ destination. The caller needs permission to create and rename entries there.
 - A failure before the rename leaves the original entry in place. The
   library attempts to clean up the temporary file. The operation makes
   no guarantee of durability after power loss.
+
+#### `update`
+
+`update(path: string, transform: Updater<string>, options?: UpdateOptions)`
+→ `Promise<WriteResult>`
+
+`sync.update(path: string, transform: SyncUpdater<string>, options?: UpdateOptions)`
+→ `WriteResult`
+
+Reads an existing file as text and passes the entire string to `transform`.
+Return the replacement string or, on the async interface, a promise for it.
+A missing file raises `ENOENT` without running the callback. If the callback
+fails or returns a non-string value, the operation skips the write.
+
+`UpdateOptions` accepts `encoding` for both reading and writing (default
+`'utf8'`), `atomic`, `ifChanged` and `signal`. The [write options](#write)
+and [update ordering](#update-ordering) apply. Both `atomic` and `ifChanged`
+default to `false`.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function migrateLinks() {
+  await using files = await createTempFs();
+  await files.write('readme.md', 'See /v3/api');
+  const migrate = (text: string) => text.replaceAll('/v3/', '/v4/');
+  const options = { atomic: true, ifChanged: true };
+
+  console.log(await files.update('readme.md', migrate, options)); // written
+  console.log(files.sync.update('readme.md', migrate, options));  // unchanged
+}
+
+migrateLinks().catch(console.error);
+```
 
 #### `readJson`
 
@@ -422,6 +588,67 @@ async function loadConfig() {
 
 loadConfig().catch(console.error);
 ```
+
+#### `updateJson`
+
+`updateJson<T>(path: string, decode: Decoder<T>, transform: Updater<Awaited<T>>, options?: JsonUpdateOptions)`
+→ `Promise<WriteResult>`
+
+`sync.updateJson<T>(path: string, decode: SyncDecoder<T>, transform: SyncUpdater<T>, options?: JsonUpdateOptions)`
+→ `WriteResult`
+
+Reads existing UTF-8 JSON and passes the parsed value to the required
+[decoder](#readjson). The decoder determines the type that `transform`
+receives and returns. The async interface awaits both callbacks. The sync
+interface rejects a promise from either callback with `TypeError`.
+
+`JsonUpdateOptions` accepts `spaces`, `atomic`, `ifChanged` and `signal`
+with the same defaults as [`writeJson`](#writejson). Only the transformed
+value is serialized, so preserve any fields you want to keep. With
+`ifChanged: true`, changes in formatting count as changes to the file.
+Read, parse, callback and serialization errors all stop the update before
+the write.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+function decodeCount(value: unknown) {
+  if (typeof value !== 'number') throw new TypeError('Expected a number');
+  return value;
+}
+
+async function countBuilds() {
+  await using files = await createTempFs();
+  await files.writeJson('builds.json', 0);
+  const increment = () => files.updateJson(
+    'builds.json', decodeCount, count => count + 1, { atomic: true }
+  );
+
+  await Promise.all([increment(), increment()]);
+  console.log(files.sync.readJson('builds.json', decodeCount)); // 2
+}
+
+countBuilds().catch(console.error);
+```
+
+#### Update Ordering
+
+Async `update` and `updateJson` calls for the same resolved path run in
+call order across contexts sharing one loaded copy of `pwd-fs`. Each call
+reads the file after the preceding call finishes, even if that call failed.
+Different paths can proceed in parallel. A synchronous update or an update
+started inside an update callback raises `ERR_FS_UPDATE_BUSY` if the target
+path is busy.
+
+The queue compares absolute path strings. Other spellings of the same file,
+hard links, symbolic links, direct writes and other processes can bypass it.
+[Atomic replacement](#atomic-writes) controls when readers see the new file.
+It provides no protection against these competing writes.
+
+Aborting `signal` removes a waiting call from the queue. Once a callback
+starts, cancellation waits for it to settle. A cancellation before writing
+leaves the file untouched. An ordinary write interrupted in progress can
+leave partial data.
 
 ### Directories and Copies
 
@@ -968,8 +1195,9 @@ can each be visited. Following a dangling link normally raises `ENOENT`.
   branches and waits for active branches to settle before rejecting. Changes
   already made can remain on disk.
 
-`walk` and `glob` accept `signal` without a concurrency setting.
-`read`, `readIfExists`, `readBuffer`, `write` and `writeJson` also accept a signal.
+`readLines`, `walk` and `glob` accept `signal` without a concurrency setting.
+`read`, `readIfExists`, `readBuffer`, `openBlob`, `hash`, `equals`, `write`,
+`writeJson`, `update` and `updateJson` also accept a signal.
 A synchronous call can check a signal that has already been aborted, but
 cannot process a timer while it blocks the event loop.
 
@@ -982,6 +1210,7 @@ expected cases. For an iterator, surround the loop with `try` and `catch`.
 | Error | Typical cause |
 | --- | --- |
 | `ENOENT` | A path component or a followed link target is missing. |
+| `EISDIR` | A file operation such as `openBlob` received a directory. |
 | `EEXIST` | A copy destination exists, a link name is taken, or exclusive creation failed. |
 | `ENOTDIR` | A directory was required, for example at the root of `emptyDir`. |
 | `ENOTEMPTY` | A directory still has children and removal was requested without `recursive: true`. |
@@ -990,6 +1219,7 @@ expected cases. For an iterator, surround the loop with `try` and `catch`.
 | `ERR_FS_PATH_OVERLAP` | The copy source and final destination overlap. The error includes `path` and `dest`. |
 | `ERR_FS_PROTECTED_PATH` | Removal or replacement would delete a protected directory. The error includes `path`. |
 | `ERR_FS_ATOMIC_TARGET` | The atomic write target exists and is not a regular file. The error includes `path`. |
+| `ERR_FS_UPDATE_BUSY` | A synchronous or nested update would have to wait for an active update. The error includes `path`. |
 
 This example treats only a missing configuration as optional. Invalid JSON
 and permission errors still reach the caller.
