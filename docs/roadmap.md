@@ -1,25 +1,12 @@
 # Roadmap
 
-The [4.0.0 release notes](../CHANGELOG.md#400---2026-12-18) cover the changes
-since 3.5.10. The [migration guide](./migration-3-to-4.md) explains how to
-move an application from 3.x to 4.0.
+The [4.1.0 release notes](../CHANGELOG.md#410---2026-12-20) cover the changes
+since 4.0.0. For upgrades from 3.x, start with the
+[4.0 migration guide](./migration-3-to-4.md).
 
-## Preparing 4.0 for Release
+## Implemented in 4.1
 
-- Verify the release candidate across the [CI matrix](../.github/workflows/ci.yml).
-  Check path casing, symbolic links and atomic replacement on Linux, macOS
-  and Windows, plus creation masks and executable bits on POSIX.
-- Build the npm archive and run the [Quick Start](../readme.md#quick-start)
-  in a clean TypeScript project on Node.js 24.8.0. Confirm that the example
-  compiles against the packaged declarations and prints `Hello world`.
-- Update the version in [package.json](../package.json) and the
-  [lockfile](../package-lock.json) together. Cross-check the 4.0 release
-  notes against the migration guide before publishing.
-
-## Implemented for 4.1
-
-The [unreleased changes](../CHANGELOG.md#unreleased) include five methods
-with asynchronous and synchronous interfaces.
+Five methods are available on both the asynchronous and synchronous interfaces.
 
 - [`readLines()`](../readme.md#readlines) reads text one line at a time.
 - [`update()`](../readme.md#update) and [`updateJson()`](../readme.md#updatejson)
@@ -29,6 +16,19 @@ with asynchronous and synchronous interfaces.
 
 The async interface also provides [`openBlob()`](../readme.md#openblob)
 for passing a file-backed `Blob` to `FormData` and other Web APIs.
+
+## Release Checks
+
+- Verify the release candidate across the [CI matrix](../.github/workflows/ci.yml).
+  Check path casing, symbolic links and atomic replacement on Linux, macOS
+  and Windows, plus creation masks and executable bits on POSIX.
+- Build the npm archive and run the [Quick Start](../readme.md#quick-start)
+  in a clean TypeScript project on Node.js 24.8.0. Confirm that the example
+  compiles against the packaged declarations and prints `Hello world`.
+- Update the version in [package.json](../package.json) and the
+  [lockfile](../package-lock.json) together. Cross-check the
+  [release notes](../CHANGELOG.md) against the [API reference](../readme.md#api-reference)
+  before publishing.
 
 ## Deferred Design Work
 
