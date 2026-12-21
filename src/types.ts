@@ -11,5 +11,6 @@ export type * from './types/file-system-sync';
 export type * from './types/json';
 export type * from './types/read';
 export type * from './types/snapshot';
+export type * from './types/sync';
 export type * from './types/traversal';
 export type * from './types/write';

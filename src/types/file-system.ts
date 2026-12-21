@@ -19,6 +19,7 @@ import type {
   SnapshotOptions,
   VerificationResult
 } from './snapshot';
+import type { SyncOptions, SyncPlan, SyncResult } from './sync';
 import type {
   ChownOptions,
   GlobOptions,
@@ -71,6 +72,12 @@ export interface FileSystem extends FileSystemPaths {
 
   /** Validate an expected manifest and report missing, unexpected and modified paths. */
   verify(expected: unknown, path?: string, options?: ScanOptions): Promise<VerificationResult>;
+
+  /** Preview changes to another directory without writing to disk. */
+  planChanges(destination: Directory, options?: SyncOptions): Promise<SyncPlan>;
+
+  /** Copy changed entries into another directory. Pruning is opt-in. */
+  syncTo(destination: Directory, options?: SyncOptions): Promise<SyncResult>;
 
   /** Search from pwd through stopAt inclusively. Return an absolute path or undefined. */
   findUp(name: string, options?: FindUpOptions): Promise<string | undefined>;

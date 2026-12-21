@@ -31,6 +31,7 @@ import { walk } from './operations/walk';
 import { write } from './operations/write';
 import { manifest, verify } from './operations/manifest';
 import { diff, snapshot } from './operations/snapshot';
+import { planChanges, syncTo } from './operations/sync';
 import type { FileSystem, ReadOptions, TemporaryFileSystem } from './types';
 
 /**
@@ -124,6 +125,10 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     async verify(expected, dir = '.', options) {
       return verify(expected, resolve(dir), options);
     },
+    /** Bind both endpoints and capture a one-use preview. */
+    planChanges: (dest, options) => planChanges(pwd, dest, options),
+    /** Apply changes immediately without retaining a deferred preview. */
+    syncTo: (dest, options) => syncTo(pwd, dest, options),
     /** Search the context and its ancestors for a project marker. */
     findUp: (name, options) => findUp(pwd, name, options),
     /** Inspect the filesystem containing this directory or a selected path. */
