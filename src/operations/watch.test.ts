@@ -42,6 +42,27 @@ describe('FileSystem.watch', { timeout: 5000 }, () => {
     assert.strictEqual(close.mock.callCount(), 1);
   });
 
+  it('requests a rescan when a directory reports its own name before a child change', async t => {
+    await using root = await createTempFs();
+    root.sync.mkdir('nested');
+    const { events } = simulate(t);
+    const watcher = root.watch('nested');
+    try {
+      const first = watcher.next();
+      events.emit('change', 'rename', 'nested');
+      events.emit('change', 'change', 'file');
+      assert.deepStrictEqual((await first).value, {
+        type: 'rescan', path: 'nested', reason: 'unknown'
+      });
+      assert.deepStrictEqual((await watcher.next()).value, {
+        type: 'change', path: path.join('nested', 'file')
+      });
+    }
+    finally {
+      await watcher.return?.();
+    }
+  });
+
   it('handles file paths and closes the watcher when iteration stops early', async t => {
     await using root = await createTempFs();
     root.sync.write('file', '');

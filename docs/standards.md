@@ -113,8 +113,9 @@ separators to `/`. Verification compares entries by name without resolving
 paths from the input document.
 
 [Watch notifications](../readme.md#watch) inherit [native limitations](https://nodejs.org/docs/latest-v24.x/api/fs.html#caveats).
-A queue overflow or missing filename requests a rescan. The host can
-also miss events silently. One notification cannot establish a rename.
+A queue overflow, a missing filename or a notification naming the watched
+directory itself requests a rescan. The host can also miss events silently.
+One notification cannot establish a rename.
 
 [Portability checks](../readme.md#checkportability) apply the same
 [Windows filename rules](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions)

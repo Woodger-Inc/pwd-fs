@@ -1809,8 +1809,9 @@ A `'change'` event has a `path` relative to `pwd`. The entry may have
 appeared, changed or disappeared. Node.js can supply a single name for
 a rename, so the library does not infer a pair of paths. A `'rescan'`
 event points to the watched path. Its `reason` is `'unknown'` when a
-name is unavailable or unreliable, or `'overflow'` when the bounded
-queue discards notifications.
+name is missing or ambiguous. For example, the watched directory and
+a child can share the same name. The reason is `'overflow'` when the
+bounded queue discards notifications.
 
 ```text
     Native notification
