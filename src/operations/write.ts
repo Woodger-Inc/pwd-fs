@@ -13,6 +13,7 @@ import { ifPresentSync, ignoreMissing } from '../internal/paths';
 import { writeOptions } from '../internal/write-options';
 import { isChunk, writeSource } from '../internal/write-source';
 import type { WriteChunk, WriteData, WriteOptions, WriteResult } from '../types';
+import { equals } from './content';
 
 /** Avoid reading the target when its type or byte length rules out equality. */
 function comparisonBytes(
@@ -24,6 +25,15 @@ function comparisonBytes(
 
   const bytes = typeof data === 'string' ? Buffer.from(data, encoding) : data;
   return stats.size === bytes.byteLength ? bytes : undefined;
+}
+
+/** A producer may replace the destination while streaming. Check its type again before reading. */
+async function matchesTarget(file: string, temporary: string, signal?: AbortSignal) {
+  const stats = await fsp.lstat(file).catch(ignoreMissing);
+  if (!stats) return false;
+
+  atomicTargetMode(file, stats);
+  return equals(file, temporary, signal ? { signal } : {});
 }
 
 /** Attach error handling to a Readable before validation can reject the write. */
@@ -50,7 +60,11 @@ async function writeFile(
 ): Promise<WriteResult> {
   const { atomic, parents, ifChanged, native } = writeOptions(options);
   const { signal, encoding } = native;
-  const data = writeSource(input, ifChanged, signal);
+  const compareStream = ifChanged && !isChunk(input);
+  if (compareStream && !atomic) {
+    throw new TypeError('Streaming writes with ifChanged require atomic: true');
+  }
+  const data = writeSource(input, signal);
 
   if (parents) await fsp.mkdir(path.dirname(file), { recursive: true });
 
@@ -67,8 +81,14 @@ async function writeFile(
   }
 
   signal?.throwIfAborted();
-  if (atomic) await atomicWrite(file, data, previous, native);
-  else await fsp.writeFile(file, data, native);
+  if (atomic) {
+    const matches = compareStream
+      ? (temporary: string) => matchesTarget(file, temporary, signal)
+      : undefined;
+    return atomicWrite(file, data, previous, native, matches);
+  }
+
+  await fsp.writeFile(file, data, native);
   return 'written';
 }
 

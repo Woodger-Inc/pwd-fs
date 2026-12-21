@@ -27,7 +27,7 @@ export function createTmpDir() {
 }
 
 /** Require the async call to return a promise even when an argument is invalid. */
-async function assertRejection(call: () => unknown, expected: { code: string }) {
+async function assertRejection(call: () => unknown, expected: { code: string } | { name: string }) {
   const result = call();
   assert(result instanceof Promise);
   await assert.rejects(result, expected);

@@ -1,6 +1,7 @@
-import type { ReadStream, Stats } from 'node:fs';
-import type { CopyOptions, CopyToOptions } from './copy';
-import type { AccessMode, Directory, FileSystemPaths, MkdirOptions } from './directory';
+import type { ReadStream, Stats, StatsFs, TimeLike, WriteStream } from 'node:fs';
+import type { FileHandle } from 'node:fs/promises';
+import type { CopyOptions, CopyToOptions, MoveOptions } from './copy';
+import type { AccessMode, Directory, FileSystemPaths, FindUpOptions, MkdirOptions } from './directory';
 import type { FileSystemSync } from './file-system-sync';
 import type { Decoder, JsonUpdateOptions, JsonWriteOptions } from './json';
 import type {
@@ -11,6 +12,17 @@ import type {
   ReadStreamOptions
 } from './read';
 import type {
+  DirectorySnapshot,
+  Manifest,
+  ScanOptions,
+  SnapshotChange,
+  SnapshotOptions,
+  VerificationResult
+} from './snapshot';
+import type { SyncOptions, SyncPlan, SyncResult } from './sync';
+import type { WatchEvent, WatchOptions } from './watch';
+import type { PortabilityIssue } from './portability';
+import type {
   ChownOptions,
   GlobOptions,
   PermissionOptions,
@@ -19,7 +31,14 @@ import type {
   WalkEntry,
   WalkOptions
 } from './traversal';
-import type { UpdateOptions, Updater, WriteData, WriteOptions, WriteResult } from './write';
+import type {
+  UpdateOptions,
+  Updater,
+  WriteData,
+  WriteOptions,
+  WriteResult,
+  WriteStreamOptions
+} from './write';
 
 /** An immutable directory context with asynchronous I/O and a synchronous view. */
 export interface FileSystem extends FileSystemPaths {
@@ -35,11 +54,53 @@ export interface FileSystem extends FileSystemPaths {
    */
   tempDir(prefix?: string): Promise<TemporaryFileSystem>;
 
+  /** Create an exclusive child file. Use await using to close and remove it on scope exit. */
+  tempFile(prefix?: string): Promise<TemporaryFile>;
+
   /** Visit descendants depth first, excluding the starting directory. Defaults to `pwd`. */
   walk(path?: string, options?: WalkOptions): AsyncIterableIterator<WalkEntry>;
 
   /** Yield matching paths relative to pwd using Node.js glob patterns. */
   glob(pattern: string | readonly string[], options?: GlobOptions): AsyncIterableIterator<string>;
+
+  /** Capture sorted descendants relative to the selected directory, preserving links. */
+  snapshot(path?: string, options?: SnapshotOptions): Promise<DirectorySnapshot>;
+
+  /** Compare two captured listings immediately, without reading the filesystem. */
+  diff(before: DirectorySnapshot, after: DirectorySnapshot): readonly SnapshotChange[];
+
+  /** Generate a reproducible, JSON-compatible SHA-256 manifest. */
+  manifest(path?: string, options?: ScanOptions): Promise<Manifest>;
+
+  /** Validate an expected manifest and report missing, unexpected and modified paths. */
+  verify(expected: unknown, path?: string, options?: ScanOptions): Promise<VerificationResult>;
+
+  /** Preview changes to another directory without writing to disk. */
+  planChanges(destination: Directory, options?: SyncOptions): Promise<SyncPlan>;
+
+  /** Copy changed entries into another directory. Pruning is opt-in. */
+  syncTo(destination: Directory, options?: SyncOptions): Promise<SyncResult>;
+
+  /** Observe changes to a file or directory. Stop on iterator return or cancellation. */
+  watch(path?: string, options?: WatchOptions): AsyncIterableIterator<WatchEvent>;
+
+  /** Report portability issues in descendant names without modifying the tree. */
+  checkPortability(path?: string, options?: ScanOptions): Promise<readonly PortabilityIssue[]>;
+
+  /** Search from pwd through stopAt inclusively. Return an absolute path or undefined. */
+  findUp(name: string, options?: FindUpOptions): Promise<string | undefined>;
+
+  /** Read capacity and other statistics for the filesystem containing path. Defaults to pwd. */
+  statfs(path?: string): Promise<StatsFs>;
+
+  /** Create a hard link to an existing entry. Both paths resolve against pwd. */
+  link(existingPath: string, newPath: string): Promise<void>;
+
+  /** Set the file length in bytes. The default length is zero. */
+  truncate(path: string, length?: number): Promise<void>;
+
+  /** Set access and modification times using Dates or Unix seconds. */
+  utimes(path: string, atime: TimeLike, mtime: TimeLike): Promise<void>;
 
   /** Follow links and return false only for ENOENT. Other errors propagate. */
   exists(path: string): Promise<boolean>;
@@ -65,6 +126,9 @@ export interface FileSystem extends FileSystemPaths {
   /** Return metadata for the entry itself, including a dangling link. */
   lstat(path: string): Promise<Stats>;
 
+  /** Open a native file handle. Defaults to read-only. Close it explicitly or use await using. */
+  open(path: string, flags?: string | number, mode?: number): Promise<FileHandle>;
+
   /** Read the entire file as text. The default encoding is UTF-8. */
   read(path: string, options?: BufferEncoding | ReadOptions): Promise<string>;
 
@@ -79,6 +143,9 @@ export interface FileSystem extends FileSystemPaths {
 
   /** Return a native file stream immediately. Open and read errors surface on the stream. */
   createReadStream(path: string, options?: BufferEncoding | ReadStreamOptions): ReadStream;
+
+  /** Return a native write stream immediately. Direct writes may leave partial output. */
+  createWriteStream(path: string, options?: BufferEncoding | WriteStreamOptions): WriteStream;
 
   /** Open a file-backed Blob. Keep the file available and unchanged until reading finishes. */
   openBlob(path: string, options?: OpenBlobOptions): Promise<Blob>;
@@ -139,6 +206,9 @@ export interface FileSystem extends FileSystemPaths {
    */
   copyTo(source: string, destination: string, options?: CopyToOptions): Promise<void>;
 
+  /** Move an entry across filesystems. Existing destinations require overwrite. */
+  move(source: string, destination: string, options?: MoveOptions): Promise<void>;
+
   /** Move an entry to an exact destination path using the filesystem rename operation. */
   rename(source: string, destination: string): Promise<void>;
 
@@ -177,3 +247,12 @@ export interface FileSystem extends FileSystemPaths {
 
 /** A directory context that removes its own tree on asynchronous disposal. */
 export interface TemporaryFileSystem extends FileSystem, AsyncDisposable {}
+
+/** A temporary file that owns its open descriptor until asynchronous disposal. */
+export interface TemporaryFile extends AsyncDisposable {
+  /** Absolute path of the new file in the calling context. */
+  readonly path: string;
+
+  /** Write at the current position. Await each write before starting the next one. */
+  write(data: WriteData): Promise<void>;
+}

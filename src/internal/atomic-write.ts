@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import type { WriteChunk, WriteData } from '../types';
+import type { WriteChunk, WriteData, WriteResult } from '../types';
 import type { NativeWriteOptions } from './write-options';
 
 /** Choose a sibling path so replacement stays on the destination filesystem. */
@@ -61,26 +61,35 @@ function writeAndCloseSync(
   }
 }
 
-/** Publish only a completed write, including the last chunk of a streaming source. */
+/** Compare the closed file on request. Remove it on a match or any failure before publication. */
 export async function atomicWrite(
   file: string,
   data: WriteData,
   previous: number | undefined,
-  options: NativeWriteOptions
-) {
+  options: NativeWriteOptions,
+  matches?: (temporary: string) => Promise<boolean>
+): Promise<WriteResult> {
   const { mode, signal } = options;
   const temporary = temporaryName(file);
   const handle = await fsp.open(temporary, 'wx', previous ?? mode);
+  let published = false;
 
   try {
     await writeAndClose(handle, data, previous, options);
 
     signal?.throwIfAborted();
+    if (matches) {
+      const unchanged = await matches(temporary);
+      signal?.throwIfAborted();
+      if (unchanged) return 'unchanged';
+    }
+
     await fsp.rename(temporary, file);
+    published = true;
+    return 'written';
   }
-  catch (reason) {
-    await fsp.rm(temporary, { force: true });
-    throw reason;
+  finally {
+    if (!published) await fsp.rm(temporary, { force: true });
   }
 }
 

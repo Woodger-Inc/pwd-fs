@@ -12,16 +12,23 @@ import { jsonWriteOptions } from './internal/write-options';
 import { accessMode } from './operations/access';
 import { equalsSync, hashSync } from './operations/content';
 import { copySync } from './operations/copy';
+import { findUpSync } from './operations/find-up';
 import { globSync } from './operations/glob';
 import { jsonReaderSync, serialize } from './operations/json';
 import { mkdirSync } from './operations/mkdir';
+import { moveSync } from './operations/move';
 import { chmodSync, chownSync } from './operations/permissions';
 import { bufferOptions, readLinesSync, textOptions } from './operations/read';
 import { removeSync } from './operations/remove';
 import { symlinkSync } from './operations/symlink';
+import { tempFileSync } from './operations/temp-file';
 import { updateJsonSync, updateSync } from './operations/update';
 import { walkSync } from './operations/walk';
 import { writeSync } from './operations/write';
+import { manifestSync, verifySync } from './operations/manifest';
+import { diff, snapshotSync } from './operations/snapshot';
+import { planChangesSync, syncToSync } from './operations/sync';
+import { checkPortabilitySync } from './operations/portability';
 import type { FileSystemSync, ReadOptions, TemporaryFileSystemSync } from './types';
 
 /** Capture an absolute base for blocking calls without changing the process working directory. */
@@ -81,6 +88,31 @@ export function createSync(pwd: string): FileSystemSync {
         [Symbol.dispose]: () => dir.remove()
       });
     },
+    /** Allocate a disposable file directly in the working directory. */
+    tempFile: prefix => tempFileSync(temporaryPrefix(pwd, prefix, 'file')),
+    /** Capture stable path order independently of native readdir order. */
+    snapshot: (dir = '.', options) => snapshotSync(resolve(dir), options),
+    diff,
+    /** Produce the same manifest on both interfaces. */
+    manifest: (dir = '.', options) => manifestSync(resolve(dir), options),
+    /** Validate the manifest before reading the selected root. */
+    verify: (expected, dir = '.', options) => verifySync(expected, resolve(dir), options),
+    /** Bind both endpoints to a blocking synchronization preview. */
+    planChanges: (dest, options) => planChangesSync(pwd, dest, options),
+    /** Apply the blocking directory synchronization immediately. */
+    syncTo: (dest, options) => syncToSync(pwd, dest, options),
+    /** Check names without changing files or following links. */
+    checkPortability: (dir = '.', options) => checkPortabilitySync(resolve(dir), options),
+    /** Search the context and its ancestors for a project marker. */
+    findUp: (name, options) => findUpSync(pwd, name, options),
+    /** Inspect the filesystem containing this directory or a selected path. */
+    statfs: (file = '.') => fs.statfsSync(resolve(file)),
+    /** Keep both hard link endpoints relative to this context. */
+    link: (file, link) => fs.linkSync(resolve(file), resolve(link)),
+    /** Set the byte length through the native path operation. */
+    truncate: (file, length) => fs.truncateSync(resolve(file), length),
+    /** Apply both timestamps to the resolved path. */
+    utimes: (file, atime, mtime) => fs.utimesSync(resolve(file), atime, mtime),
     /** Distinguish a missing target from an access failure. */
     exists(file) {
       try {
@@ -149,6 +181,8 @@ export function createSync(pwd: string): FileSystemSync {
     copyTo(source, dest, options) {
       copySync(pwd, resolve(source), resolve(dest), options, options?.parents);
     },
+    /** Preserve the source until a cross-device copy has been published. */
+    move: (source, dest, options) => moveSync(pwd, resolve(source), resolve(dest), options),
     /** Resolve both endpoints against the same directory and retain native rename semantics. */
     rename: (source, dest) => fs.renameSync(resolve(source), resolve(dest)),
     /** Supply the working directory separately so removal can protect it and its ancestors. */

@@ -29,9 +29,8 @@ async function* chunks(source: Iterable<unknown> | AsyncIterable<unknown>, signa
 }
 
 /** Keep single chunks intact and defer iteration until the writer requests data. */
-export function writeSource(data: WriteData, ifChanged = false, signal?: AbortSignal) {
+export function writeSource(data: WriteData, signal?: AbortSignal) {
   if (isChunk(data)) return data;
-  if (ifChanged) throw new TypeError('ifChanged requires a string or Uint8Array');
   if (!isIterable(data)) {
     throw new TypeError('Expected a string, Uint8Array or iterable of write chunks');
   }

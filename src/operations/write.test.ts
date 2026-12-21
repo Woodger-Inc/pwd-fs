@@ -286,7 +286,7 @@ describe('FileSystem', () => {
         assert.strictEqual(files.sync.read('data'), 'new data');
       });
 
-      it('checks ifChanged and cancellation before creating parents or iterating', async () => {
+      it('rejects non-atomic comparisons and cancellation before starting the source', async () => {
         const files = pfs.at(tmpDir);
         const source: AsyncIterable<string> = {
           [Symbol.asyncIterator]() {
@@ -296,11 +296,85 @@ describe('FileSystem', () => {
         const options = { parents: true, ifChanged: true };
 
         await assert.rejects(files.write('out/file', source, options), /ifChanged/);
-        await assert.rejects(files.write('out/file', ['a'], { ...options, atomic: true }), TypeError);
+        await assert.rejects(files.write('out/file', ['a'], options), TypeError);
         await assert.rejects(files.write('out/file', source, {
-          parents: true, signal: AbortSignal.abort()
+          ...options, atomic: true, signal: AbortSignal.abort()
         }), { name: 'AbortError' });
         assert.strictEqual(files.sync.exists('out'), false);
+      });
+
+      it('compares encoded chunks once and leaves identical output untouched', async () => {
+        const files = pfs.at(tmpDir);
+        const file = 'out/data';
+        const options = { parents: true, atomic: true, ifChanged: true, encoding: 'latin1' } as const;
+        const block = Buffer.alloc(64 * 1024, 42);
+        let starts = 0;
+        const source = {
+          async *[Symbol.asyncIterator]() {
+            assert.strictEqual(++starts, 1);
+            yield block;
+            yield 'é';
+          }
+        };
+
+        assert.strictEqual(await files.write(file, [block, Uint8Array.of(233)], options), 'written');
+        fs.utimesSync(files.resolve(file), 1, 1);
+        const before = files.sync.stat(file);
+
+        assert.strictEqual(await files.write(file, source, options), 'unchanged');
+        assert.strictEqual(starts, 1);
+        const after = files.sync.stat(file);
+        assert.strictEqual(after.ino, before.ino);
+        assert.strictEqual(after.mtimeMs, before.mtimeMs);
+        assert.deepStrictEqual(files.sync.readdir('out'), ['data']);
+
+        const stream = Readable.from([block, Uint8Array.of(234)]);
+        assert.strictEqual(await files.write(file, stream, options), 'written');
+        assert.deepStrictEqual(files.sync.readBuffer(file), Buffer.concat([block, Buffer.of(234)]));
+      });
+
+      it('distinguishes a missing destination from an identical empty stream', async () => {
+        const files = pfs.at(tmpDir);
+        const options = { atomic: true, ifChanged: true };
+
+        assert.strictEqual(await files.write('empty', [], options), 'written');
+        assert.strictEqual(await files.write('empty', Readable.from([]), options), 'unchanged');
+        assert.deepStrictEqual(files.sync.readdir(), ['empty']);
+      });
+
+      it('rejects a link introduced while producing conditional output', async () => {
+        const files = pfs.at(tmpDir);
+        files.sync.write('target', 'keep');
+        function* source() {
+          yield 'keep';
+          files.sync.symlink('target', 'out');
+        }
+
+        await assert.rejects(
+          files.write('out', source(), { atomic: true, ifChanged: true }),
+          { code: 'ERR_FS_ATOMIC_TARGET' }
+        );
+        assert(files.sync.lstat('out').isSymbolicLink());
+        assert.strictEqual(files.sync.read('target'), 'keep');
+        assert.strictEqual(files.sync.readdir().length, 2);
+      });
+
+      it('cleans up if comparison is cancelled after the source finishes', async (t) => {
+        const files = pfs.at(tmpDir);
+        files.sync.write('file', 'old');
+        const controller = new AbortController();
+        const open = fs.promises.open;
+        t.mock.method(fs.promises, 'open', async (...args: Parameters<typeof open>) => {
+          const handle = await open(...args);
+          if (args[0] === files.resolve('file')) controller.abort();
+          return handle;
+        });
+
+        await assert.rejects(files.write('file', ['new'], {
+          atomic: true, ifChanged: true, signal: controller.signal
+        }), { name: 'AbortError' });
+        assert.strictEqual(files.sync.read('file'), 'old');
+        assert.deepStrictEqual(files.sync.readdir(), ['file']);
       });
 
       it('keeps synchronous writes limited to a single chunk', () => {

@@ -1,12 +1,12 @@
 /**
- * Shares text options and incremental line decoding and opens streams and file-backed Blobs.
+ * Shares text options and incremental line decoding and opens file-backed Blobs.
  * Directory contexts resolve paths and handle whole-file reads.
  */
 
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
-import type { OpenBlobOptions, ReadOptions, ReadStreamOptions } from '../types';
+import type { OpenBlobOptions, ReadOptions } from '../types';
 
 /** Pass only file opening and cancellation settings to a byte reader. */
 export function bufferOptions({ flag, signal }: Omit<ReadOptions, 'encoding'> = {}) {
@@ -17,19 +17,6 @@ export function bufferOptions({ flag, signal }: Omit<ReadOptions, 'encoding'> = 
 export function textOptions(options: BufferEncoding | ReadOptions = 'utf8') {
   const { encoding, flag, signal } = typeof options === 'string' ? { encoding: options } : options;
   return { encoding: encoding ?? 'utf8', flag, signal };
-}
-
-/** Open the resolved path read-only and let the stream own its file descriptor. */
-export function createReadStream(file: string, options: BufferEncoding | ReadStreamOptions = {}) {
-  const { start, end, encoding, highWaterMark, signal } =
-    typeof options === 'string' ? { encoding: options } : options;
-
-  // A zero threshold can stall async iteration on Node.js 24.
-  if (highWaterMark !== undefined && (!Number.isSafeInteger(highWaterMark) || highWaterMark < 1)) {
-    throw new RangeError('highWaterMark must be a positive safe integer');
-  }
-
-  return fs.createReadStream(file, { start, end, encoding, highWaterMark, signal });
 }
 
 /** Node.js 24.8 accepts directories and masks stat errors as ERR_INVALID_ARG_VALUE. */

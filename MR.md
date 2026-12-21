@@ -1,79 +1,91 @@
-# pwd-fs 4.2.0
+# pwd-fs 4.3.0
 
-Version 4.2 adds streaming reads and writes to directory contexts.
-You can now transform a file or save a sequence of records without
-collecting the entire input in memory. The minimum Node.js version
-remains **24.8.0**.
+Version 4.3 brings directory comparison, incremental synchronization and
+cross-filesystem moves to `pwd-fs`. It also completes the streaming workflow
+introduced in 4.2. The minimum Node.js version remains **24.8.0**.
 
-## What's new
+## Preview a deployment
 
-- `createReadStream()` returns a native Node.js `ReadStream` immediately.
-  Read a whole file or an inclusive byte range. Choose a text encoding,
-  set `highWaterMark` or cancel with an `AbortSignal`.
-- Async `write()` accepts an `Iterable`, an `AsyncIterable` or a Node.js
-  `Readable` of strings or byte arrays. It writes chunks in order, waits
-  for each write before requesting the next chunk and adds no separators.
-- Streaming writes support `parents`, `atomic` and `signal`. With
-  `atomic: true`, the destination changes only after the source finishes
-  and the temporary file closes.
-
-## Example
-
-Write a log from a sequence of strings, then compress it with Node.js
-and publish the archive atomically.
+A build script can check filenames, review what would change and publish
+only changed files. By default, destination-only files stay in place.
 
 ```text
-+-------------------------- pipeline() ---------------------------+
-
-+--------------------+    +--------------+    +-------------------+
-| createReadStream() | -> | createGzip() | -> | write()           |
-| app.log            |    |              |    | backup/app.log.gz |
-+--------------------+    +--------------+    +-------------------+
+     Source tree             Destination tree
+          |                         |
+          +------------+------------+
+                       |
+                 planChanges()
+                       |
+                Inspect changes
+                       |
+                  plan.apply()
+                       |
+              Verify the result
 ```
 
 ```ts
-import { pipeline } from 'node:stream/promises';
-import { createGzip } from 'node:zlib';
 import { createTempFs } from 'pwd-fs';
 
-async function archiveLog() {
-  await using files = await createTempFs();
-  await files.write('app.log', ['started\n', 'finished\n']);
+async function deploy() {
+  await using project = await createTempFs();
+  const source = project.at('build');
+  const target = project.at('site');
+  await source.mkdir();
+  await source.write('index.html', '<h1>Hello</h1>');
 
-  const result = await pipeline(
-    files.createReadStream('app.log'),
-    createGzip(),
-    source => files.write('backup/app.log.gz', source, {
-      parents: true,
-      atomic: true
-    })
-  );
+  const issues = await source.checkPortability();
+  if (issues.length) throw new Error(JSON.stringify(issues));
 
-  console.log(result); // written
+  const expected = await source.manifest();
+  const plan = await source.planChanges(target);
+  console.log(plan.changes.map(change => change.path)); // ['.', 'index.html']
+  await plan.apply();
+
+  console.log((await target.verify(expected)).valid); // true
+  console.log((await source.syncTo(target)).applied.length); // 0
 }
 
-archiveLog().catch(console.error);
+deploy().catch(console.error);
 ```
 
-## Upgrading from 4.1
+## What's new
 
-Existing calls that write a string or a byte array still work. If you
-implement or mock `FileSystem`, add `createReadStream()` and widen the
-input of `write()` to `WriteData`. The package exports `ReadStreamOptions`,
-`WriteChunk` and `WriteData` as TypeScript types. `FileSystemSync` is unchanged.
+- `snapshot()` and `diff()` compare directory trees. Optional content hashes
+  catch edits even when size and modification time stay the same. `manifest()`
+  and `verify()` support reproducible SHA-256 listings across build directories.
+- `planChanges()` returns a one-use preview. `syncTo()` applies changes
+  immediately. Both preserve excluded entries. Removing destination-only
+  entries and replacing a different entry type require `prune: true`.
+- `move()` handles `EXDEV` by staging a copy beside the destination. It
+  publishes the copy before deleting source entries. `rename()` retains
+  its existing native behavior.
+- `watch()` reports context-relative changes. It requests a rescan when
+  the queue overflows or a filename is missing or ambiguous, including
+  when the watched directory and a child share a name.
+- `checkPortability()` identifies case collisions and Windows filename
+  issues on every platform.
+- `findUp()` locates project markers. `link()`, `truncate()`, `utimes()`
+  and `statfs()` cover hard links, file length, timestamps and capacity.
+- `open()` returns a native file handle. `createWriteStream()` provides
+  direct output for Node.js pipelines. `tempFile()` supports automatic
+  cleanup on scope exit.
+- Async `write()` accepts `ifChanged: true` for atomic streaming writes.
+  It consumes the source once, compares the staged output in blocks and
+  leaves identical files untouched. Allow disk space for the full output.
 
-Streaming writes return `'written'` on success. Passing `ifChanged: true`
-with a streaming source raises `TypeError` before iteration. An ordinary
-write can leave partial output on failure or cancellation. Cancelling a
-write destroys its Node.js `Readable`, even before the first read.
+## Upgrading from 4.2
 
-## Fixes
+Existing factory calls and single-chunk writes keep their behavior.
+Streaming writes with `ifChanged: true` still require `atomic: true`.
+If you implement or mock `FileSystem` or `FileSystemSync`, add the new
+methods above. Only `FileSystem` needs `open()`, `createWriteStream()`
+and `watch()`. The synchronous view remains available through `fs.sync`.
 
-- `writeJson()` ignores unrelated `encoding` and `flag` fields in shared
-  options, so a text append setting cannot corrupt a JSON file.
-- `copyTo()` and `copyInto()` check nested filters before replacing an
-  existing destination even if shared options include `recursive: false`.
+Cross-filesystem moves and directory synchronization can finish partially.
+On `ERR_FS_MOVE_INCOMPLETE` the destination is already published. Inspect
+the source before retrying. On `ERR_FS_SYNC_INCOMPLETE` inspect `applied`
+and `cause`, then create a fresh preview.
 
-[API reference](https://github.com/Woodger-Inc/pwd-fs/blob/d0cf7c73895263dc2abb8398d357e10d5bded8ac/readme.md#api-reference)
-· [Full changelog](https://github.com/Woodger-Inc/pwd-fs/blob/d0cf7c73895263dc2abb8398d357e10d5bded8ac/CHANGELOG.md#420---2026-12-20)
-· [Compare with v4.1.0](https://github.com/Woodger-Inc/pwd-fs/compare/v4.1.0...d0cf7c73895263dc2abb8398d357e10d5bded8ac)
+[API reference](https://github.com/Woodger-Inc/pwd-fs/blob/04a92e59021fe5250a3e804bde1ad4aab48b7ddb/readme.md#api-reference)
+· [Full changelog](https://github.com/Woodger-Inc/pwd-fs/blob/04a92e59021fe5250a3e804bde1ad4aab48b7ddb/CHANGELOG.md#430---2026-12-21)
+· [Compare with v4.2.0](https://github.com/Woodger-Inc/pwd-fs/compare/v4.2.0...04a92e59021fe5250a3e804bde1ad4aab48b7ddb)

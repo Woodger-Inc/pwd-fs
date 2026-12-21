@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert';
 import fs from 'node:fs';
+import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, it } from 'node:test';
@@ -36,6 +37,41 @@ describe('createFs', () => {
 });
 
 describe('FileSystem', () => {
+  describe('#open', () => {
+    it('opens a file in a derived context and closes the handle on scope exit', async () => {
+      await using files = await createTempFs();
+      const output = files.at('output');
+      await output.mkdir();
+      let handle: FileHandle;
+      {
+        await using file = await output.open('data', 'wx+', 0o600);
+        handle = file;
+        await file.write('abcdef');
+        await file.truncate(4);
+        await file.sync();
+
+        const buffer = Buffer.alloc(2);
+        await file.read(buffer, 0, 2, 1);
+        assert.strictEqual(buffer.toString(), 'bc');
+      }
+
+      await assert.rejects(handle.stat(), { code: 'EBADF' });
+      assert.strictEqual(files.sync.read('output/data'), 'abcd');
+    });
+
+    it('uses read-only access by default and preserves native open errors', async () => {
+      await using files = await createTempFs();
+      await assert.rejects(files.open('missing'), { code: 'ENOENT', path: files.resolve('missing') });
+      files.sync.write('data', 'value');
+      const flags = fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY;
+      await assert.rejects(files.open('data', flags), { code: 'EEXIST' });
+
+      await using file = await files.at('nested').open(files.resolve('data'));
+      await assert.rejects(file.write('bad'), { code: 'EBADF' });
+      assert.strictEqual(await file.readFile('utf8'), 'value');
+    });
+  });
+
   it('reads only supported properties of a shared options object', async () => {
     await using files = await createTempFs();
     const options = {

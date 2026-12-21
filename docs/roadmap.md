@@ -1,98 +1,124 @@
 # Roadmap
 
-The [4.2.0 release notes](../CHANGELOG.md#420---2026-12-20) cover the changes
-since 4.1.0. For upgrades from 3.x, start with the
+The [4.3.0 release notes](../CHANGELOG.md#430---2026-12-21) cover the changes
+since 4.2.0. For upgrades from 3.x, start with the
 [4.0 migration guide](./migration-3-to-4.md).
 
-## Implemented in 4.2
+## Implemented in 4.3
 
-The async interface supports streaming reads and writes.
-
-- [`createReadStream()`](../readme.md#createreadstream) returns a Node.js
-  file stream for a whole file or a byte range.
-- [`write()`](../readme.md#streaming-writes) accepts an iterable, an async
-  iterable or a Node.js `Readable`. The synchronous interface still accepts
-  a single string or byte array.
-
-See [stream pipelines](../readme.md#stream-pipelines) for a complete
-example that reads a log, compresses it and publishes the archive atomically.
-
-## Implemented in 4.1
-
-Five methods are available on both the asynchronous and synchronous interfaces.
-
-- [`readLines()`](../readme.md#readlines) reads text one line at a time.
-- [`update()`](../readme.md#update) and [`updateJson()`](../readme.md#updatejson)
-  transform existing files.
-- [`hash()`](../readme.md#hash) computes a file digest and
-  [`equals()`](../readme.md#equals) compares two files byte for byte.
-
-The async interface also provides [`openBlob()`](../readme.md#openblob)
-for passing a file-backed `Blob` to `FormData` and other Web APIs.
-
-## Release Checks
-
-- Verify the release candidate across the [CI matrix](../.github/workflows/ci.yml).
-  Check path casing, symbolic links and atomic replacement on Linux, macOS
-  and Windows, plus creation masks and executable bits on POSIX.
-- Build the npm archive and run the [Quick Start](../readme.md#quick-start)
-  in a clean TypeScript project on Node.js 24.8.0. Confirm that the example
-  compiles against the packaged declarations and prints `Hello world`.
-- Update the version in [package.json](../package.json) and the
-  [lockfile](../package-lock.json) together. Cross-check the
-  [release notes](../CHANGELOG.md) against the [API reference](../readme.md#api-reference)
-  before publishing.
-
-## Proposed for 4.3
+Version 4.3 brings together the remaining 4.x features in one release.
 
 ### Conditional Streaming Writes
 
-Today, `write()` rejects streaming sources with `ifChanged: true` before
-iteration. A one-shot source cannot be replayed after comparing it with
-the destination. For atomic writes, we could stage the bytes once and
-compare the closed temporary file with the destination in blocks.
+[`write()`](../readme.md#conditional-streaming-writes) now supports
+`ifChanged: true` for atomic streaming writes. It consumes the source once
+and compares the closed temporary file in blocks before replacing the
+destination. The API guide includes the algorithm and disk space requirements.
+
+### File Handles, Write Streams and Temporary Files
+
+- [`open()`](../readme.md#open) returns a native Node.js `FileHandle`
+  for positional I/O, truncation and synchronization. The caller owns
+  the handle and can close it with `await using`.
+- [`createWriteStream()`](../readme.md#createwritestream) provides a native
+  destination for `pipeline()`. Choose it for direct output or use
+  [`write()`](../readme.md#stream-pipelines) for atomic publication.
+- [`tempFile()`](../readme.md#tempfile) creates a unique working file in
+  the calling directory. Use `await using` or `using` to close and remove
+  the file on scope exit.
+
+### File Operations and Project Discovery
+
+- [`move()`](../readme.md#move) falls back to a staged copy on `EXDEV`.
+  [`rename()`](../readme.md#rename) retains native filesystem behavior.
+- [`link()`](../readme.md#link), [`truncate()`](../readme.md#truncate),
+  [`utimes()`](../readme.md#utimes) and [`statfs()`](../readme.md#statfs)
+  cover hard links, file length, timestamps and filesystem capacity.
+- [`findUp()`](../readme.md#findup) searches for a named entry from the
+  current context through an optional ancestor.
+
+### Directory Snapshots and Verification
+
+[`snapshot()`](../readme.md#snapshot) records relative paths, entry types
+and optional file hashes. [`diff()`](../readme.md#diff) identifies added,
+removed and modified entries and changes in type. A reproducible
+[`manifest()`](../readme.md#manifest) lets [`verify()`](../readme.md#verify)
+check a build artifact against a saved listing.
+
+The same comparison can drive a preview or an incremental copy. A watcher
+can request a fresh snapshot after it misses events.
 
 ```text
-           Iterable / AsyncIterable
-                      |
-                      v
-               Temporary file
-                      |
-                      v
-           Compare with destination
-                      |
-            +---------+---------+
-            |                   |
-            v                   v
-        Identical      Different or missing
-            |                   |
-            v                   v
-     Remove temporary    Rename temporary
-            |                   |
-            v                   v
-       'unchanged'          'written'
+   Source tree        Destination tree
+        |                     |
+        v                     v
+    snapshot()            snapshot() <--- watch() requests a rescan
+        |                     |
+        +----------+----------+
+                   |
+                   v
+                 diff()
+                   |
+                   v
+             planChanges()
+                   |
+          +--------+--------+
+          |                 |
+          v                 v
+    Preview changes    Apply changes
 ```
 
-This would preserve the original file and its modification time on a match.
-Even an unchanged write would need disk space for the full output. On error
-or cancellation before the rename, the writer would remove the temporary
-file. The comparison would provide no lock against concurrent writers.
+### Incremental Directory Synchronization
+
+[`planChanges()`](../readme.md#planchanges) previews a one-way directory
+sync and rechecks both trees before applying it. [`syncTo()`](../readme.md#syncto)
+copies changed entries immediately. Both preserve destination-only entries
+by default. Explicit pruning protects excluded paths. A new plan can resume
+work after a partial failure.
+
+### File Watching and Portability
+
+- [`watch()`](../readme.md#watch) provides a cancellable async iterator.
+  An overflow or an unidentified path requests a fresh scan.
+- [`checkPortability()`](../readme.md#checkportability) reports sibling
+  case collisions, Windows device names, invalid characters and names
+  ending with dots or spaces.
+
+## Proposed for 5.0
+
+### Filesystem Adapters and Batches
+
+- Separate the directory context from the storage implementation. Add an
+  in-memory filesystem for tests and run the shared contract suite against
+  both adapters. Define which path, link and error semantics carry over
+  and how to expose features specific to native handles.
+- Support `batch()` for related operations. Specify how a preview sees
+  earlier changes in the same batch and how to report a partial failure
+  during application. Per-file atomic replacement does not guarantee
+  atomicity across a whole tree.
+
+## Runtime Dependencies
+
+A runtime dependency should solve a fundamental, well-defined problem.
+For example, a mature streaming codec can provide a compression format
+that Node.js lacks. Evaluate its correctness, maintenance, platform
+coverage and transitive dependencies. Keep path resolution, error
+handling, cancellation and resource ownership consistent in `pwd-fs`.
 
 ## Deferred Design Work
 
 These proposals need separate design decisions and have no target release.
 
-- **File watching with `watch()`.** Define how to report changes across
-  platforms, handle renames and stop watching when the caller cancels.
-- **Moving between filesystems with `move()`.** When [`rename()`](../readme.md#rename)
-  fails with `EXDEV`, decide when it is safe to remove the source and how to
-  report a successful copy followed by a failed removal.
-- **Change preview.** Let callers see which paths an operation would create,
-  modify or remove without writing to disk. Decide how later operations in a
-  preview should see earlier changes.
-- **In-memory filesystem.** Let tests use the same `FileSystem` interface
-  without touching disk. Define which path, link and error semantics the
-  implementation must reproduce.
+### Other Operations Under Consideration
+
+- Evaluate `opendir()`, `lutimes()` and `lchown()` for callers that need
+  direct access to directory handles and symbolic link metadata.
+- Consider `readJsonLines()`, `writeJsonLines()`, `readRange()` and `tail()`
+  for processing large files. Define how to handle incomplete records.
+- Evaluate helpers such as `touch()`, `size()` and `append()` against the
+  existing API. [`write()`](../readme.md#write) already supports `flag: 'a'`.
+- Specify how `deduplicate()` would verify identical content and how
+  `lock()` would handle abandoned locks on each supported platform.
 
 ### Restricting Paths to a Directory
 
@@ -132,3 +158,42 @@ await fs.writeJson('config.json', config, {
 Define the synchronization steps for `write` and `writeJson` on each supported
 platform. Specify how callers can distinguish a failure before replacement
 from a sync failure after the new file is already visible.
+
+## Implemented in 4.2
+
+The async interface supports streaming reads and writes.
+
+- [`createReadStream()`](../readme.md#createreadstream) returns a Node.js
+  file stream for a whole file or a byte range.
+- [`write()`](../readme.md#streaming-writes) accepts an iterable, an async
+  iterable or a Node.js `Readable`. The synchronous interface still accepts
+  a single string or byte array.
+
+See [stream pipelines](../readme.md#stream-pipelines) for a complete
+example that reads a log, compresses it and publishes the archive atomically.
+
+## Implemented in 4.1
+
+Five methods are available on both the asynchronous and synchronous interfaces.
+
+- [`readLines()`](../readme.md#readlines) reads text one line at a time.
+- [`update()`](../readme.md#update) and [`updateJson()`](../readme.md#updatejson)
+  transform existing files.
+- [`hash()`](../readme.md#hash) computes a file digest and
+  [`equals()`](../readme.md#equals) compares two files byte for byte.
+
+The async interface also provides [`openBlob()`](../readme.md#openblob)
+for passing a file-backed `Blob` to `FormData` and other Web APIs.
+
+## Release Checks
+
+- Verify the release candidate across the [CI matrix](../.github/workflows/ci.yml).
+  Check path casing, symbolic links and atomic replacement on Linux, macOS
+  and Windows, plus creation masks and executable bits on POSIX.
+- Build the npm archive and run the [Quick Start](../readme.md#quick-start)
+  in a clean TypeScript project on Node.js 24.8.0. Confirm that the example
+  compiles against the packaged declarations and prints `Hello world`.
+- Update the version in [package.json](../package.json) and the
+  [lockfile](../package-lock.json) together. Cross-check the
+  [release notes](../CHANGELOG.md) against the [API reference](../readme.md#api-reference)
+  before publishing.

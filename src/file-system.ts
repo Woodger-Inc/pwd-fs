@@ -15,16 +15,25 @@ import { jsonWriteOptions } from './internal/write-options';
 import { accessMode } from './operations/access';
 import { equals, hash } from './operations/content';
 import { copy } from './operations/copy';
+import { findUp } from './operations/find-up';
 import { glob } from './operations/glob';
 import { jsonReader, serialize } from './operations/json';
 import { mkdir } from './operations/mkdir';
+import { move } from './operations/move';
 import { chmod, chown } from './operations/permissions';
-import { bufferOptions, createReadStream, openBlob, readLines, textOptions } from './operations/read';
+import { bufferOptions, openBlob, readLines, textOptions } from './operations/read';
 import { remove } from './operations/remove';
+import { createReadStream, createWriteStream } from './operations/streams';
 import { symlink } from './operations/symlink';
+import { tempFile } from './operations/temp-file';
 import { update, updateJson } from './operations/update';
 import { walk } from './operations/walk';
 import { write } from './operations/write';
+import { manifest, verify } from './operations/manifest';
+import { diff, snapshot } from './operations/snapshot';
+import { planChanges, syncTo } from './operations/sync';
+import { watch } from './operations/watch';
+import { checkPortability } from './operations/portability';
 import type { FileSystem, ReadOptions, TemporaryFileSystem } from './types';
 
 /**
@@ -101,6 +110,51 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
         [Symbol.asyncDispose]: () => dir.remove()
       });
     },
+    /** Allocate a disposable file directly in the working directory. */
+    async tempFile(prefix) {
+      return tempFile(temporaryPrefix(pwd, prefix, 'file'));
+    },
+    /** Resolve the starting directory while keeping listing paths relative to it. */
+    async snapshot(dir = '.', options) {
+      return snapshot(resolve(dir), options);
+    },
+    diff,
+    /** Produce a content listing without timestamps or root path. */
+    async manifest(dir = '.', options) {
+      return manifest(resolve(dir), options);
+    },
+    /** Scan a caller-selected directory independently of the input manifest. */
+    async verify(expected, dir = '.', options) {
+      return verify(expected, resolve(dir), options);
+    },
+    /** Bind both endpoints and capture a one-use preview. */
+    planChanges: (dest, options) => planChanges(pwd, dest, options),
+    /** Apply changes immediately without retaining a deferred preview. */
+    syncTo: (dest, options) => syncTo(pwd, dest, options),
+    /** Register the watcher on first iteration and report paths relative to pwd. */
+    watch: (dir = '.', options) => watch(pwd, resolve(dir), options),
+    /** Scan names using the selected directory as the base for issue paths. */
+    async checkPortability(dir = '.', options) {
+      return checkPortability(resolve(dir), options);
+    },
+    /** Search the context and its ancestors for a project marker. */
+    findUp: (name, options) => findUp(pwd, name, options),
+    /** Inspect the filesystem containing this directory or a selected path. */
+    async statfs(file = '.') {
+      return fs.statfs(resolve(file));
+    },
+    /** Keep both hard link endpoints relative to this context. */
+    async link(file, link) {
+      await fs.link(resolve(file), resolve(link));
+    },
+    /** Set the byte length through the native path operation. */
+    async truncate(file, length) {
+      await fs.truncate(resolve(file), length);
+    },
+    /** Apply both timestamps to the resolved path. */
+    async utimes(file, atime, mtime) {
+      await fs.utimes(resolve(file), atime, mtime);
+    },
     /** Distinguish a missing target from an access failure. */
     async exists(file) {
       try {
@@ -133,6 +187,10 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     async lstat(file) {
       return fs.lstat(resolve(file));
     },
+    /** Resolve the path once and transfer ownership of the native handle to the caller. */
+    async open(file, flags, mode) {
+      return fs.open(resolve(file), flags, mode);
+    },
     read,
     /** Let the iterator open and close the file as the caller consumes lines. */
     readLines: (file, options) => readLines(resolve(file), options),
@@ -143,6 +201,8 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     },
     /** Return the stream immediately so the caller can attach an error handler. */
     createReadStream: (file, options) => createReadStream(resolve(file), options),
+    /** Let the native stream own the destination descriptor and handle backpressure. */
+    createWriteStream: (file, options) => createWriteStream(resolve(file), options),
     /** Bind the Blob to the resolved path without reading the file into memory. */
     async openBlob(file, options) {
       return openBlob(resolve(file), options);
@@ -194,6 +254,10 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     /** Treat the second path as the exact destination of the copied entry. */
     async copyTo(source, destination, options) {
       await copy(pwd, resolve(source), resolve(destination), options, options?.parents);
+    },
+    /** Preserve the source until a cross-device copy has been published. */
+    async move(source, dest, options) {
+      await move(pwd, resolve(source), resolve(dest), options);
     },
     /** Resolve both endpoints against the same directory and retain native rename semantics. */
     async rename(source, destination) {

@@ -1,8 +1,18 @@
-import type { Stats } from 'node:fs';
-import type { CopyOptions, CopyToOptions } from './copy';
-import type { AccessMode, Directory, FileSystemPaths, MkdirOptions } from './directory';
+import type { Stats, StatsFs, TimeLike } from 'node:fs';
+import type { CopyOptions, CopyToOptions, MoveOptions } from './copy';
+import type { AccessMode, Directory, FileSystemPaths, FindUpOptions, MkdirOptions } from './directory';
 import type { JsonUpdateOptions, JsonWriteOptions, SyncDecoder } from './json';
 import type { EqualsOptions, HashOptions, ReadOptions } from './read';
+import type {
+  DirectorySnapshot,
+  Manifest,
+  ScanOptions,
+  SnapshotChange,
+  SnapshotOptions,
+  VerificationResult
+} from './snapshot';
+import type { SyncOptions, SyncPlanSync, SyncResult } from './sync';
+import type { PortabilityIssue } from './portability';
 import type {
   ChownOptions,
   GlobOptions,
@@ -25,11 +35,50 @@ export interface FileSystemSync extends FileSystemPaths {
    */
   tempDir(prefix?: string): TemporaryFileSystemSync;
 
+  /** Create an exclusive child file. Use using to close and remove it on scope exit. */
+  tempFile(prefix?: string): TemporaryFileSync;
+
   /** Visit descendants depth first, excluding the starting directory. Defaults to `pwd`. */
   walk(path?: string, options?: WalkOptions): IterableIterator<WalkEntry>;
 
   /** Collect matching paths relative to pwd using Node.js glob patterns. */
   glob(pattern: string | readonly string[], options?: GlobOptions): string[];
+
+  /** Capture sorted descendants relative to the selected directory, preserving links. */
+  snapshot(path?: string, options?: SnapshotOptions): DirectorySnapshot;
+
+  /** Compare two captured listings immediately, without reading the filesystem. */
+  diff(before: DirectorySnapshot, after: DirectorySnapshot): readonly SnapshotChange[];
+
+  /** Generate a reproducible, JSON-compatible SHA-256 manifest. */
+  manifest(path?: string, options?: ScanOptions): Manifest;
+
+  /** Validate an expected manifest and report missing, unexpected and modified paths. */
+  verify(expected: unknown, path?: string, options?: ScanOptions): VerificationResult;
+
+  /** Preview changes to another directory without writing to disk. */
+  planChanges(destination: Directory, options?: SyncOptions): SyncPlanSync;
+
+  /** Copy changed entries into another directory. Pruning is opt-in. */
+  syncTo(destination: Directory, options?: SyncOptions): SyncResult;
+
+  /** Report portability issues in descendant names without modifying the tree. */
+  checkPortability(path?: string, options?: ScanOptions): readonly PortabilityIssue[];
+
+  /** Search from pwd through stopAt inclusively. Return an absolute path or undefined. */
+  findUp(name: string, options?: FindUpOptions): string | undefined;
+
+  /** Read capacity and other statistics for the filesystem containing path. Defaults to pwd. */
+  statfs(path?: string): StatsFs;
+
+  /** Create a hard link to an existing entry. Both paths resolve against pwd. */
+  link(existingPath: string, newPath: string): void;
+
+  /** Set the file length in bytes. The default length is zero. */
+  truncate(path: string, length?: number): void;
+
+  /** Set access and modification times using Dates or Unix seconds. */
+  utimes(path: string, atime: TimeLike, mtime: TimeLike): void;
 
   /** Follow links and return false only for ENOENT. Other errors propagate. */
   exists(path: string): boolean;
@@ -123,6 +172,9 @@ export interface FileSystemSync extends FileSystemPaths {
    */
   copyTo(source: string, destination: string, options?: CopyToOptions): void;
 
+  /** Move an entry across filesystems. Existing destinations require overwrite. */
+  move(source: string, destination: string, options?: MoveOptions): void;
+
   /** Move an entry to an exact destination path using the filesystem rename operation. */
   rename(source: string, destination: string): void;
 
@@ -161,3 +213,12 @@ export interface FileSystemSync extends FileSystemPaths {
 
 /** A synchronous directory context that removes its own tree on disposal. */
 export interface TemporaryFileSystemSync extends FileSystemSync, Disposable {}
+
+/** A temporary file that owns its open descriptor until synchronous disposal. */
+export interface TemporaryFileSync extends Disposable {
+  /** Absolute path of the new file in the calling context. */
+  readonly path: string;
+
+  /** Write one chunk at the current position. */
+  write(data: WriteChunk): void;
+}

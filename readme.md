@@ -106,13 +106,18 @@ with `import type`.
 | Task | API |
 | --- | --- |
 | Set the working directory | [`createFs`](#createfs), [`pwd`](#pwd), [`at`](#at), [`resolve`](#resolve), [`sync`](#sync) |
-| Create temporary directories | [`createTempFs`](#createtempfs), [`tempDir`](#tempdir) |
+| Create temporary directories and files | [`createTempFs`](#createtempfs), [`tempDir`](#tempdir), [`tempFile`](#tempfile) |
+| Work with a native file handle | [`open`](#open) |
 | Read and write files | [`read`](#read), [`readLines`](#readlines), [`readIfExists`](#readifexists), [`readBuffer`](#readbuffer), [`openBlob`](#openblob), [`write`](#write), [`update`](#update) |
-| Stream files | [`createReadStream`](#createreadstream), [streaming writes](#streaming-writes), [stream pipelines](#stream-pipelines) |
+| Stream files | [`createReadStream`](#createreadstream), [`createWriteStream`](#createwritestream), [streaming writes](#streaming-writes), [stream pipelines](#stream-pipelines) |
 | Hash and compare files | [`hash`](#hash), [`equals`](#equals) |
 | Parse and serialize JSON | [`readJson`](#readjson), [`readJsonIfExists`](#readjsonifexists), [`writeJson`](#writejson), [`updateJson`](#updatejson) |
-| Work with directories | [`mkdir`](#mkdir), [`readdir`](#readdir), [`walk`](#walk), [`glob`](#glob) |
-| Copy or move entries | [`copyInto`](#copyinto), [`copyTo`](#copyto), [`rename`](#rename) |
+| Work with directories | [`findUp`](#findup), [`mkdir`](#mkdir), [`readdir`](#readdir), [`walk`](#walk), [`glob`](#glob) |
+| Copy or move entries | [`copyInto`](#copyinto), [`copyTo`](#copyto), [`rename`](#rename), [`move`](#move) |
+| Compare or verify trees | [`snapshot`](#snapshot), [`diff`](#diff), [`manifest`](#manifest), [`verify`](#verify) |
+| Synchronize directories | [`planChanges`](#planchanges), [`syncTo`](#syncto) |
+| Monitor changes and check filenames | [`watch`](#watch), [`checkPortability`](#checkportability) |
+| Manage file length, timestamps, hard links and capacity | [`truncate`](#truncate), [`utimes`](#utimes), [`link`](#link), [`statfs`](#statfs) |
 | Delete entries | [`remove`](#remove), [`emptyDir`](#emptydir) |
 | Check access and metadata | [`exists`](#exists), [`access`](#access), [`stat`](#stat), [`statIfExists`](#statifexists), [`lstat`](#lstat) |
 | Identify a file or directory | [`isFile`](#isfile), [`isDirectory`](#isdirectory) |
@@ -127,17 +132,17 @@ See also [copy options](#copy-options), [link policies](#symbolic-link-policies)
 
 - `fs` denotes a `FileSystem` returned by `createFs()`. Use `await` for a
   promise and `for await...of` for an async iterator. [`createReadStream`](#createreadstream)
-  returns a Node.js stream immediately.
+  and [`createWriteStream`](#createwritestream) return Node.js streams immediately.
 - `fs.sync` is a `FileSystemSync`. It returns values directly and throws
   on failure. Synchronous I/O blocks the event loop. Only the async
-  interface supports `createReadStream`, [`openBlob`](#openblob) and
-  [streaming writes](#streaming-writes).
-- `at` and `resolve` return immediately on either interface. `readLines`, `walk`
-  and asynchronous `glob` return lazy iterators. I/O errors surface
+  interface supports [`open`](#open), `createReadStream`, `createWriteStream`,
+  [`watch`](#watch), [`openBlob`](#openblob) and [streaming writes](#streaming-writes).
+- `at`, `resolve` and `diff` return immediately on either interface. `readLines`,
+  `walk`, `watch` and asynchronous `glob` return lazy iterators. I/O errors surface
   as you consume them. `sync.glob` returns an array.
 - Context methods take string paths. Each relative path, including both arguments of
   a two-path operation, resolves against the calling context's `pwd`.
-  `copyInto` also accepts another context as its destination directory.
+  `copyInto`, `planChanges` and `syncTo` also accept a destination context.
 - A successful `void` operation returns `undefined`. A successful
   `Promise<void>` resolves to `undefined`.
 
@@ -214,6 +219,46 @@ explicit disposal through `[Symbol.asyncDispose]()` or `[Symbol.dispose]()`.
 Cleanup errors propagate. Keep the original directory at its path until
 disposal. The usual [`remove('.')` protection](#remove) still applies.
 
+#### `tempFile`
+
+`tempFile(prefix?: string)` → `Promise<TemporaryFile>` or `TemporaryFileSync` with `sync`
+
+Creates an empty file exclusively in the existing `pwd` and returns its
+absolute `path` and a `write` method. The prefix defaults to `'pwd-fs-'`.
+The same rules as [`tempDir`](#tempdir) apply, and a file prefix cannot
+contain a colon. On POSIX, the creation mode is `0o600` before the umask.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function preview() {
+  await using files = await createTempFs();
+  let path: string;
+  {
+    await using file = await files.tempFile('export-');
+    path = file.path;
+    await file.write('id,name\n');
+    await file.write(['1,Ada\n', '2,Lin\n']);
+    console.log(await files.read(path));
+  }
+  console.log(await files.exists(path)); // false
+}
+
+preview().catch(console.error);
+```
+
+`TemporaryFile.write(data: WriteData)` returns `Promise<void>` and accepts
+[streaming sources](#streaming-writes). Await each write before starting
+the next one. With `using file = fs.sync.tempFile()`, pass a string or
+`Uint8Array` to `file.write(data)`. Both forms continue at the current
+file position and encode strings as UTF-8.
+
+On block exit, including on errors, disposal closes the file and removes
+its original path if it still refers to that file. The identity check and
+removal are separate operations. Avoid concurrent changes to that path.
+With a plain `const`, call `await file[Symbol.asyncDispose]()` or
+`file[Symbol.dispose]()` explicitly. Later writes fail with `EBADF`.
+
 #### `pwd`
 
 `readonly pwd: string`
@@ -256,6 +301,36 @@ console.log(output.read('message.txt')); // Ready
 ```
 
 ### Files
+
+#### `open`
+
+`open(path: string, flags?: string | number, mode?: number)` → `Promise<FileHandle>`
+
+Opens a file relative to `pwd` and returns a native
+[Node.js FileHandle](https://nodejs.org/docs/latest-v24.x/api/fs.html#class-filehandle).
+Use it for positional I/O, truncation or synchronization. The default flag
+is `'r'` for reading. Use `'r+'` to update an existing file or `'wx+'` to
+create one exclusively for reading and writing. Numeric flags also work.
+The creation mode defaults to `0o666` before the process umask. The parent
+must exist. Errors such as `ENOENT` and `EEXIST` retain their native codes.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function edit() {
+  await using files = await createTempFs();
+  await using file = await files.open('data.bin', 'wx+', 0o600);
+  await file.write('abcdef');
+  await file.truncate(4);
+  await file.sync();
+}
+
+edit().catch(console.error);
+```
+
+The caller owns the handle. `await using` closes it when the block exits.
+Otherwise call `await file.close()` in a `finally` block. Closing a handle
+leaves the file on disk. Writes through the handle take effect directly.
 
 #### `read`
 
@@ -379,6 +454,49 @@ happens asynchronously. Start consuming the stream right away or attach an
 `error` listener to handle failures such as `ENOENT`. The stream closes its
 file on completion or error. Call `stream.destroy()` if you abandon it.
 
+#### `createWriteStream`
+
+`createWriteStream(path: string, options?: BufferEncoding | WriteStreamOptions)`
+→ `WriteStream`
+
+Returns a native [Node.js write stream](https://nodejs.org/docs/latest-v24.x/api/fs.html#fscreatewritestreampath-options)
+for direct output under the usual context path rules. The parent must
+exist. Pass the stream to `pipeline()` or call `end()` and await
+`finished()` from `node:stream/promises`. The stream owns its descriptor
+and closes it on completion or error. Call `destroy()` if you abandon it.
+
+| `WriteStreamOptions` | Default | Meaning |
+| --- | --- | --- |
+| `flag?: string` | `'w'` | Truncate on open. Use `'a'` to append, `'wx'` for exclusive creation or `'r+'` to update an existing file. |
+| `mode?: number` | `0o666` | Permissions requested for a new file before the process umask. |
+| `start?: number` | Omitted | Byte offset for positional writes. Use with `'r+'` to preserve surrounding bytes. |
+| `encoding?: BufferEncoding` | `'utf8'` | Encode string chunks. A string option is shorthand for this field. |
+| `highWaterMark?: number` | Node.js default | Positive safe integer controlling the buffer threshold in bytes. |
+| `signal?: AbortSignal` | Omitted | Reject an already cancelled request synchronously. Later cancellation destroys the stream. |
+
+```ts
+import { pipeline } from 'node:stream/promises';
+import { createGzip } from 'node:zlib';
+import { createTempFs } from 'pwd-fs';
+
+async function compress() {
+  await using files = await createTempFs();
+  await files.write('app.log', 'started\nfinished\n');
+  await pipeline(
+    files.createReadStream('app.log'),
+    createGzip(),
+    files.createWriteStream('app.log.gz', { flag: 'wx' })
+  );
+}
+
+compress().catch(console.error);
+```
+
+An invalid offset or buffer threshold throws immediately. Opening errors
+such as `ENOENT` and `EEXIST` arrive through the stream. A direct write
+can leave a partial file on failure. For parent creation, atomic replacement
+or conditional output, pass the last stage to [`write()`](#stream-pipelines).
+
 #### `openBlob`
 
 `openBlob(path: string, options?: OpenBlobOptions)` → `Promise<Blob>`
@@ -487,15 +605,16 @@ symbolic link addresses the link's target.
 | `flag` | `string` | `'w'` | Replace contents with `'w'`, append with `'a'` or create exclusively with `'wx'`. |
 | `mode` | `number` | `0o666` | Creation permissions subject to the process umask. Existing rwx permissions are preserved. |
 | `parents` | `boolean` | `false` | Create missing parent directories using the process umask. |
-| `ifChanged` | `boolean` | `false` | Compare a single string or byte array with the existing file and skip an identical write. |
+| `ifChanged` | `boolean` | `false` | Skip identical bytes. [Streaming inputs](#conditional-streaming-writes) require `atomic: true` for this option. |
 | `atomic` | `boolean` | `false` | Write a temporary file and rename it over the destination. See [atomic writes](#atomic-writes). |
 | `signal` | `AbortSignal` | Omitted | Request cancellation. An interrupted ordinary write can leave partial data. |
 
 `WriteResult` is `'written' | 'unchanged'`. By default, every successful
 write returns `'written'`. With `ifChanged: true`, matching bytes return
 `'unchanged'` and preserve the file's identity and modification time, even
-with `atomic: true`. Comparison can require read access and memory for the
-existing file. Concurrent writers can still change it after comparison.
+with `atomic: true`. Comparison requires read access. For a single chunk,
+the writer may read the whole existing file into memory. Streaming writes
+compare in blocks. Concurrent writers can still change the destination.
 Only `'w'` or an omitted `flag` works with `ifChanged`. Other flags raise `TypeError`.
 
 Use `'wx'` to create a new file and fail with `EEXIST` if it already exists.
@@ -550,10 +669,8 @@ next one. This provides backpressure without buffering the whole input.
 The source can still buffer data internally. An empty source with the
 default flag creates or truncates the file.
 
-- A successful streaming write returns `'written'`. With `ifChanged: true`,
-  `write()` rejects with `TypeError` before creating directories, opening
-  the destination or starting iteration. The roadmap sketches a
-  [proposed comparison algorithm](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/roadmap.md#conditional-streaming-writes).
+- By default, a successful streaming write returns `'written'`. To skip
+  identical output, enable both `atomic` and `ifChanged`.
 - An ordinary write with the default flag truncates the destination before
   reading the source. Use a separate output path when transforming a file.
 - An ordinary write makes data visible as it arrives. A source error or
@@ -565,6 +682,55 @@ default flag creates or truncates the file.
   even if the signal was already aborted. For a custom async iterator, a
   pending `next()` can delay cancellation. Pass the same signal to the
   producer and use it to cancel any pending reads.
+
+#### Conditional Streaming Writes
+
+Use `{ atomic: true, ifChanged: true }` with a finite stream. The writer
+consumes the source once, closes the temporary file and compares its bytes
+with the destination using [`equals()`](#equals). The comparison works
+across chunk boundaries and stops at the first difference.
+
+```text
+           Iterable / AsyncIterable
+                      |
+                      v
+               Temporary file
+                      |
+                      v
+           Compare with destination
+                      |
+            +---------+---------+
+            |                   |
+            v                   v
+        Identical      Different or missing
+            |                   |
+            v                   v
+     Remove temporary    Rename temporary
+            |                   |
+            v                   v
+       'unchanged'          'written'
+```
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function generate() {
+  await using files = await createTempFs();
+  const options = { parents: true, atomic: true, ifChanged: true };
+  const path = 'dist/catalog.txt';
+
+  console.log(await files.write(path, ['one\n', 'two\n'], options)); // written
+  console.log(await files.write(path, ['one\ntwo\n'], options));     // unchanged
+}
+
+generate().catch(console.error);
+```
+
+Even an unchanged write needs disk space for the full output. On a match
+the destination keeps its identity and modification time. Cancellation
+or failure before replacement triggers cleanup of the temporary file.
+Without `atomic: true`, a streaming write with `ifChanged: true` raises
+`TypeError` before creating parents, opening the destination or iterating.
 
 #### Stream Pipelines
 
@@ -581,10 +747,10 @@ passes the transformed chunks to `write()` and returns its result.
 |     Source     | ---> |   Transform    | ---> |  Destination   |
 |                |      |                |      |                |
 +----------------+      +----------------+      +----------------+
-createReadStream()      Transform               write()
-readLines()             AsyncGenerator          atomic
-openBlob()                                      parents
-  -> blob.stream()                              signal
+createReadStream()      Transform               createWriteStream()
+readLines()             AsyncGenerator          write()
+openBlob()                                        atomic, ifChanged
+  -> blob.stream()                                parents, signal
 ```
 
 This example compresses a log without loading the entire file into memory.
@@ -810,6 +976,37 @@ leave partial data.
 
 ### Directories and Copies
 
+#### `findUp`
+
+`findUp(name: string, options?: FindUpOptions)`
+→ `Promise<string | undefined>` or `string | undefined` with `sync`
+
+Searches `pwd` and its ancestors for a single name such as `'package.json'`
+or `'.git'`. Returns the nearest matching absolute path. Only `ENOENT`
+counts as a missing candidate. A search without a match returns `undefined`.
+
+- `stopAt?: string` includes the last directory to check. It defaults to
+  the volume root. Pass an absolute path or an ancestor relative to `pwd`.
+  A boundary outside the ancestor chain raises `RangeError`.
+- `type?: EntryType` selects a file, directory, symlink or other entry.
+  The check inspects the link itself, including when its target is missing.
+- `signal?: AbortSignal` cancels the search between lookups.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function locate() {
+  await using project = await createTempFs();
+  await project.writeJson('package.json', { name: 'demo' });
+  const src = project.at('packages/app/src');
+  await src.mkdir();
+  const file = await src.findUp('package.json', { type: 'file', stopAt: project.pwd });
+  if (file) console.log(await src.readJson(file));
+}
+
+locate().catch(console.error);
+```
+
 #### `mkdir`
 
 `mkdir(path?: string, options?: MkdirOptions)`
@@ -976,7 +1173,66 @@ directories created with `parents: true`, including by `copyTo`. The copy
 Moves or renames an entry using the exact destination path. The destination
 parent must exist. The underlying filesystem determines whether an existing
 destination can be replaced. A move across filesystems can fail with
-`EXDEV`. The library does not fall back to copying and deleting the source.
+`EXDEV`. Use [`move`](#move) to support moves across filesystems.
+
+#### `move`
+
+`move(source: string, destination: string, options?: MoveOptions)`
+→ `Promise<void>` or `void` with `sync`
+
+Moves a file, directory or symbolic link to an exact destination path.
+Both endpoints are checked for overlap and [protected paths](#remove).
+The default requires an existing parent and an unused destination.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function archive() {
+  await using files = await createTempFs();
+  await files.write('log.txt', 'Complete');
+  await files.move('log.txt', 'archive/log.txt', { parents: true });
+  console.log(await files.read('archive/log.txt')); // Complete
+}
+
+archive().catch(console.error);
+```
+
+- `parents: true` creates missing destination parents. They can remain
+  after a failure.
+- `overwrite: true` permits replacement where native `rename` supports it.
+  Directories are never merged. Two names for the same file raise `EEXIST`.
+  The existence check and rename are separate, so coordinate concurrent writers.
+- `signal` and `concurrency` control the cross-device traversal. Cancellation
+  is checked before publication. After publication, source cleanup runs to
+  completion or reports its own failure.
+
+```text
+                        rename()
+                            |
+                     +------+------+
+                     |             |
+                  Success        EXDEV
+                     |             |
+                     v             v
+                    Done     Stage beside target
+                                   |
+                             Recheck source
+                                   |
+                             Publish by rename
+                                   |
+                             Remove copied entries
+```
+
+Only `EXDEV` starts the copy. The fallback needs space for the entire
+source on the destination filesystem. It preserves link text and POSIX
+rwx bits. It does not preserve hard link relationships, ownership, ACLs
+or timestamps. Special files are rejected. Keep the source stable during
+the move. A detected change before publication raises `ERR_FS_MOVE_CHANGED`.
+
+A cross-device move is not atomic as a whole. If cleanup fails after
+publication, `ERR_FS_MOVE_INCOMPLETE` includes `path`, `dest` and the
+original `cause`. The destination is complete and part or all of the
+source may remain. Inspect both paths before retrying.
 
 #### `remove`
 
@@ -1098,6 +1354,55 @@ Inspects the final directory entry itself. For a symbolic link,
 `stats.isSymbolicLink()` is `true` even if the link's target is missing.
 A missing entry still raises `ENOENT`.
 
+#### `statfs`
+
+`statfs(path?: string)` → `Promise<StatsFs>` or `StatsFs` with `sync`
+
+Returns native filesystem statistics for the selected path, defaulting
+to `pwd`. Multiply `bavail` by `bsize` to estimate available bytes for
+the caller. The result describes the filesystem containing the path.
+
+#### `link`
+
+`link(existingPath: string, newPath: string)` → `Promise<void>` or `void` with `sync`
+
+Creates a hard link on the same filesystem. The new name must be unused
+and its parent must exist. Direct changes to the file are visible through
+both names. [Atomic replacement](#atomic-writes) changes only the selected name.
+
+#### `truncate`
+
+`truncate(path: string, length?: number)` → `Promise<void>` or `void` with `sync`
+
+Sets the length of an existing file in bytes. Omitting `length` empties
+the file. Shortening discards trailing bytes and extending adds zero bytes.
+
+#### `utimes`
+
+`utimes(path: string, atime: TimeLike, mtime: TimeLike)`
+→ `Promise<void>` or `void` with `sync`
+
+Sets access and modification times. Each value accepts a `Date`, a number
+of seconds since the Unix epoch or a numeric string. Filesystem timestamp
+precision varies.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function editFile() {
+  await using files = await createTempFs();
+  await files.write('data', 'abcdef');
+  await files.link('data', 'alias');
+  await files.truncate('alias', 3);
+  await files.utimes('data', new Date(), new Date());
+  console.log(await files.read('data')); // abc
+  const { bavail, bsize } = await files.statfs();
+  console.log(bavail * bsize);
+}
+
+editFile().catch(console.error);
+```
+
 #### `symlink`
 
 `symlink(target: string, path: string)`
@@ -1205,6 +1510,184 @@ console.log(bitmask(0o100640).toString(8)); // 640
 console.log(bitmask(fs.sync.stat('.').mode).toString(8));
 ```
 
+### Directory Snapshots and Synchronization
+
+Use a directory context as the root for these operations. They record
+links themselves and require real directories at the roots. A source
+and destination must be separate trees. By default, the directory
+argument for a scan is `'.'`.
+
+```text
+    Source tree          Destination tree
+         |                       |
+         v                       v
+     snapshot()              snapshot()
+         |                       |
+         +-----------+-----------+
+                     |
+                     v
+                   diff()
+                     |
+          +----------+----------+
+          |                     |
+          v                     v
+     planChanges()           syncTo()
+     Inspect changes     Apply immediately
+          |
+          v
+      plan.apply()
+    Recheck and apply
+```
+
+`ScanOptions` accepts `exclude` patterns relative to the selected root
+and the [traversal controls](#concurrency-and-cancellation) `signal` and
+`concurrency`. Scans keep one record per selected entry in memory and
+read file contents in blocks when hashing. A scan observes entries over
+time. Concurrent changes can affect the result.
+
+#### `snapshot`
+
+`snapshot(path?: string, options?: SnapshotOptions)`
+→ `Promise<DirectorySnapshot>` or `DirectorySnapshot` with `sync`
+
+Returns a frozen listing with the absolute `root` and sorted `entries`.
+Each `SnapshotEntry` has a native `path` relative to the selected root
+and a `type`. Directories and special entries are listed by name and
+type. Links include their stored `target`. Files include `size` in bytes
+and `mtimeMs`. Set `hash: true` in addition to `ScanOptions` to record
+each file's SHA-256 digest in `hash`.
+
+#### `diff`
+
+`diff(before: DirectorySnapshot, after: DirectorySnapshot)`
+→ `readonly SnapshotChange[]` immediately on both interfaces
+
+Compares previously captured entries by relative path, even if the
+original directories no longer exist. Each change has a `path` and a
+`type` of `'added'`, `'removed'`, `'modified'` or `'typeChanged'`.
+Two hashed file entries compare by size and digest. Otherwise the
+comparison uses size and modification time, which can miss edits.
+Links compare by target text. Directory timestamps and permissions
+are outside the comparison.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function changes() {
+  await using files = await createTempFs();
+  const before = await files.snapshot('.', { hash: true });
+  await files.write('index.txt', 'hello');
+  const after = await files.snapshot('.', { hash: true });
+  console.log(files.diff(before, after)); // [{ path: 'index.txt', type: 'added' }]
+}
+
+changes().catch(console.error);
+```
+
+#### `manifest`
+
+`manifest(path?: string, options?: ScanOptions)`
+→ `Promise<Manifest>` or `Manifest` with `sync`
+
+Builds a JSON-compatible listing with `version: 1`, `algorithm: 'sha256'`
+and sorted `entries`. Paths use `/` on every platform. Each file includes
+its byte size and SHA-256 digest. Empty directories and symbolic link
+targets are included. Timestamps and the absolute root are omitted, so
+identical trees can produce identical JSON. Special entries raise `ENOTSUP`.
+
+#### `verify`
+
+`verify(expected: unknown, path?: string, options?: ScanOptions)`
+→ `Promise<VerificationResult>` or `VerificationResult` with `sync`
+
+Validates a manifest and compares it with a fresh scan. Pass the same
+exclusions used during generation. A mismatch returns `valid: false`
+with sorted `missing`, `unexpected` and `modified` path arrays. Type changes
+count as modifications. Invalid manifests, duplicate paths and unsupported
+versions raise `TypeError`. Filesystem errors propagate.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function verifyBuild() {
+  await using files = await createTempFs();
+  await files.write('dist/app.js', 'run()', { parents: true });
+  await files.writeJson('build.json', await files.manifest('dist'));
+  await files.write('dist/app.js', 'changed()');
+  const report = await files.verify(await files.readJson('build.json'), 'dist');
+  console.log(report.modified); // ['app.js']
+}
+
+verifyBuild().catch(console.error);
+```
+
+Keep the manifest outside the scanned tree or exclude it. Verification
+reads the selected directory independently of the supplied paths. Use
+a trusted reference manifest to check the contents of an artifact.
+
+#### `planChanges`
+
+`planChanges(destination: Directory, options?: SyncOptions)`
+→ `Promise<SyncPlan>` or `SyncPlanSync` with `sync`
+
+Compares `pwd` to a destination path or context without writing to either.
+Pass a sibling context or an absolute path. A relative destination resolves
+against the source `pwd`. Overlap, including through parent links, raises
+`ERR_FS_PATH_OVERLAP`.
+
+The preview exposes a frozen `changes` array in application order. Each
+`SyncChange` contains `type` (`'create'`, `'update'` or `'remove'`), `path`
+relative to the destination and `entryType`. Creating a missing destination
+uses `path: '.'`. Call `await plan.apply()` or `plan.apply()` on a synchronous
+plan. Applying a plan rechecks both trees and consumes the plan once.
+A changed listing or a second attempt raises `ERR_FS_STALE_PLAN`.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function publish() {
+  await using files = await createTempFs();
+  const src = files.at('src');
+  const dest = files.at('dist');
+  await src.mkdir();
+  await src.write('app.js', 'run()');
+  const plan = await src.planChanges(dest, { exclude: ['**/*.tmp'] });
+  console.log(plan.changes.map(change => change.path)); // ['.', 'app.js']
+  await plan.apply();
+  console.log((await src.syncTo(dest)).applied.length); // 0
+}
+
+publish().catch(console.error);
+```
+
+#### `syncTo`
+
+`syncTo(destination: Directory, options?: SyncOptions)`
+→ `Promise<SyncResult>` or `SyncResult` with `sync`
+
+Plans and applies immediately. Both this call and `plan.apply()` return
+`{ applied }` with completed changes. Comparison uses hashes and link
+text. Unchanged entries keep their timestamps and file identities.
+
+| `SyncOptions` | Behavior |
+| --- | --- |
+| `prune?: boolean` | Defaults to `false`. Set to `true` to remove destination-only entries and allow changes of entry type. |
+| `exclude?: readonly string[]` | Skip matches on both sides. Pruning preserves excluded entries and their ancestors. |
+| `signal?: AbortSignal` | Request cancellation between operations. |
+| `concurrency?: number` | Limit scanning work. Changes are applied serially. |
+
+A type conflict without pruning, or a replacement that would remove an
+excluded descendant, raises `ERR_FS_SYNC_CONFLICT`. A type change appears
+as removal followed by creation. Files are staged and checked before
+publication. Pruning removes children before parents without recursive
+deletion. Synchronization copies data and link text. It does not mirror
+ownership, timestamps or permission changes.
+
+Coordinate concurrent writers. There is no tree-wide lock or rollback.
+If a step fails after changes were made, `ERR_FS_SYNC_INCOMPLETE` includes
+`applied` and the original `cause`. Inspect them and create a fresh plan
+to resume.
+
 ### Traversal
 
 #### `walk`
@@ -1306,6 +1789,99 @@ directory links. Use [`walk`](#walk) for explicit link policies, depth
 limits or entry metadata. Cancellation cannot interrupt a native glob
 operation already in progress.
 
+#### `watch`
+
+`watch(path?: string, options?: WatchOptions)` → `AsyncIterableIterator<WatchEvent>`
+
+Observes a file or directory, defaulting to `pwd`. The first `next()`
+opens a native watcher. Breaking out of the loop or calling `return()`
+closes it and completes pending reads. The synchronous interface has
+no watcher.
+
+- `recursive?: boolean` includes nested directories where supported.
+  The default is `false`.
+- `maxQueue?: number` limits pending notifications to a positive safe
+  integer, defaulting to `2048`.
+- `signal?: AbortSignal` closes the watcher and rejects a pending or
+  subsequent read with the cancellation reason.
+
+A `'change'` event has a `path` relative to `pwd`. The entry may have
+appeared, changed or disappeared. Node.js can supply a single name for
+a rename, so the library does not infer a pair of paths. A `'rescan'`
+event points to the watched path. Its `reason` is `'unknown'` when a
+name is missing or ambiguous. For example, the watched directory and
+a child can share the same name. The reason is `'overflow'` when the
+bounded queue discards notifications.
+
+```text
+    Native notification
+             |
+      +------+------+
+      |             |
+  Known name   Unknown or overflow
+      |             |
+   change         rescan
+      |             |
+      v             v
+  Check path   snapshot() + diff()
+```
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function observe() {
+  await using files = await createTempFs();
+  const events = files.watch('.', { signal: AbortSignal.timeout(5000) });
+  try {
+    const next = events.next();
+    await files.write('status.txt', 'ready');
+    const event = await next;
+    if (!event.done) console.log(event.value.type, event.value.path);
+  } finally {
+    await events.return?.();
+  }
+}
+
+observe().catch(console.error);
+```
+
+Notifications can be coalesced or lost by the OS without an explicit
+warning. Reconcile periodically when completeness matters. Reopen a
+file watcher after replacing the watched file, or watch the containing
+directory. See [Node.js watch caveats](https://nodejs.org/docs/latest-v24.x/api/fs.html#caveats).
+
+#### `checkPortability`
+
+`checkPortability(path?: string, options?: ScanOptions)`
+→ `Promise<readonly PortabilityIssue[]>` or `readonly PortabilityIssue[]` with `sync`
+
+Checks descendant names relative to the selected directory, defaulting
+to `pwd`. It leaves the tree unchanged and skips excluded subtrees.
+Each finding has a `path` and a `type`.
+
+| Issue | Example |
+| --- | --- |
+| `case-collision` | `Logo.svg` and `logo.svg` in one directory. `conflictsWith` gives the first spelling. |
+| `reserved-name` | Windows device names such as `NUL.txt` or `COM1`. |
+| `invalid-character` | A Windows-reserved character or an ASCII control character. |
+| `trailing-dot` or `trailing-space` | A name ending in a period or a space. |
+
+```ts
+import { createFs } from 'pwd-fs';
+
+async function checkOutput() {
+  const files = createFs();
+  const issues = await files.checkPortability('.', { exclude: ['.git', 'node_modules'] });
+  for (const issue of issues) console.log(issue.type, issue.path);
+}
+
+checkOutput().catch(console.error);
+```
+
+Case comparisons use JavaScript lowercase conversion. A clean report
+covers these checks only. Exact case folding, Unicode normalization and
+path length limits depend on the destination filesystem.
+
 #### Exclusion Patterns
 
 Use forward slashes in patterns on all platforms. `walk`, `copyTo` and
@@ -1316,6 +1892,7 @@ directory itself, while `'**/node_modules/**'` matches paths inside it.
 | Operation | Base for `exclude` | Example that skips `src/lib/cache` |
 | --- | --- | --- |
 | `fs.glob('src/**/*.ts', options)` | `fs.pwd` | `'src/lib/cache'` |
+| `fs.snapshot('src', options)` and other scans | Selected directory | `'lib/cache'` |
 | `fs.walk('src', options)` | Starting directory | `'lib/cache'` |
 | `fs.copyTo('src', 'dist', options)` | Source directory | `'lib/cache'` |
 | `fs.copyInto('src', 'out', options)` | Source directory | `'lib/cache'` |
@@ -1344,7 +1921,8 @@ can each be visited. Following a dangling link normally raises `ENOENT`.
 #### Concurrency and Cancellation
 
 `emptyDir` accepts `TraversalOptions` directly. `RemoveOptions`, `CopyOptions`,
-`CopyToOptions`, `PermissionOptions` and `ChownOptions` inherit those settings.
+`CopyToOptions`, `MoveOptions`, `ScanOptions`, `PermissionOptions` and
+`ChownOptions` inherit those settings.
 
 - `concurrency?: number` limits the number of active branches across the
   entire asynchronous operation. It defaults to `8` and must be a positive
@@ -1355,8 +1933,8 @@ can each be visited. Following a dangling link normally raises `ENOENT`.
   branches and waits for active branches to settle before rejecting. Changes
   already made can remain on disk.
 
-`createReadStream`, `readLines`, `walk` and `glob` accept `signal` without
-a concurrency setting.
+`createReadStream`, `createWriteStream`, `readLines`, `findUp`, `walk`, `watch`
+and `glob` accept `signal` without a concurrency setting.
 `read`, `readIfExists`, `readBuffer`, `openBlob`, `hash`, `equals`, `write`,
 `writeJson`, `update` and `updateJson` also accept a signal.
 A synchronous call can check a signal that has already been aborted, but
@@ -1377,9 +1955,14 @@ expected cases. For an iterator, surround the loop with `try` and `catch`.
 | `ENOTEMPTY` | A directory still has children and removal was requested without `recursive: true`. |
 | `EACCES` or `EPERM` | The process lacks permission for the operation. |
 | `ELOOP` | Following a link creates a cycle. |
-| `ERR_FS_PATH_OVERLAP` | The copy source and final destination overlap. The error includes `path` and `dest`. |
+| `ERR_FS_PATH_OVERLAP` | The source and destination overlap during copy, move or synchronization. The error includes `path` and `dest`. |
 | `ERR_FS_PROTECTED_PATH` | Removal or replacement would delete a protected directory. The error includes `path`. |
 | `ERR_FS_ATOMIC_TARGET` | The atomic write target exists and is not a regular file. The error includes `path`. |
+| `ERR_FS_MOVE_CHANGED` | The source changed before a cross-device move could publish its copy. |
+| `ERR_FS_MOVE_INCOMPLETE` | The destination was published and source cleanup failed. |
+| `ERR_FS_SYNC_CONFLICT` | Changing the entry type requires pruning or would delete an excluded path. |
+| `ERR_FS_STALE_PLAN` | The preview was already used or no longer describes the trees. |
+| `ERR_FS_SYNC_INCOMPLETE` | Synchronization stopped after some entries were applied. |
 | `ERR_FS_UPDATE_BUSY` | A synchronous or nested update would have to wait for an active update. The error includes `path`. |
 
 This example treats only a missing configuration as optional. Invalid JSON
