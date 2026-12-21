@@ -10,7 +10,7 @@ import { ifPresentSync, ignoreMissing } from '../internal/paths';
 import {
   capture, captureSync, checkPreview, plan, stale, syncSettings, type SyncSettings
 } from '../internal/sync-plan';
-import { statEntry, statEntrySync } from '../internal/traversal';
+import { entryType, statEntry, statEntrySync } from '../internal/traversal';
 import type {
   Directory, SnapshotEntry, SyncChange, SyncOptions, SyncPlan, SyncPlanSync, SyncResult
 } from '../types';
@@ -31,6 +31,23 @@ function verifyCopy(expected: SnapshotEntry | undefined, value: string) {
   throw stale();
 }
 
+// Publishing other entries can take time. Recheck the bytes or link text of
+// a destination about to be replaced or pruned, even after checking the preview.
+async function checkExisting(target: string, entry: SnapshotEntry | undefined, scan: SyncSettings['scan']) {
+  if (!entry || entryType(await statEntry(target, 'preserve')) !== entry.type) throw stale();
+  if (entry.type === 'file') verifyCopy(entry, await hash(target, scan));
+  if (entry.type === 'symlink') verifyCopy(entry, await fsp.readlink(target));
+  scan.signal?.throwIfAborted();
+}
+
+/** Check only known entries. A nonempty directory still fails the final rmdir. */
+function checkExistingSync(target: string, entry: SnapshotEntry | undefined, scan: SyncSettings['scan']) {
+  if (!entry || entryType(statEntrySync(target, 'preserve')) !== entry.type) throw stale();
+  if (entry.type === 'file') verifyCopy(entry, hashSync(target, scan));
+  if (entry.type === 'symlink') verifyCopy(entry, fs.readlinkSync(target));
+  scan.signal?.throwIfAborted();
+}
+
 /** An interrupted sync can be resumed by planning again against the actual trees. */
 function failed(cause: unknown, applied: SyncChange[]) {
   if (!applied.length) throw cause;
@@ -42,6 +59,7 @@ function failed(cause: unknown, applied: SyncChange[]) {
 async function apply(settings: SyncSettings, state: State, changes: readonly SyncChange[]): Promise<SyncResult> {
   const { src, dest, scan } = settings;
   const desired = new Map(state.source.entries.map(entry => [entry.path, entry]));
+  const existing = new Map(state.target?.entries.map(entry => [entry.path, entry]));
   const applied: SyncChange[] = [];
 
   async function update(item: SyncChange) {
@@ -50,16 +68,20 @@ async function apply(settings: SyncSettings, state: State, changes: readonly Syn
     scan.signal?.throwIfAborted();
     if (item.path === '.') {
       await fsp.mkdir(dest, { recursive: true });
+      applied.push(item);
       return;
     }
     checkParent(item.path, state.targetPath, await fsp.realpath(path.dirname(target)));
     if (item.type === 'remove') {
+      await checkExisting(target, existing.get(item.path), scan);
       if (item.entryType === 'directory') await fsp.rmdir(target);
       else await fsp.unlink(target);
+      applied.push(item);
       return;
     }
     if (item.entryType === 'directory') {
       await fsp.mkdir(target);
+      applied.push(item);
       return;
     }
     checkParent(item.path, state.sourcePath, await fsp.realpath(path.dirname(file)));
@@ -76,15 +98,16 @@ async function apply(settings: SyncSettings, state: State, changes: readonly Syn
       await copyFile({ path: file, stats, depth: 0 }, temp);
       verifyCopy(desired.get(item.path), await hash(temp, scan));
     }
+    if (item.type === 'update') await checkExisting(target, existing.get(item.path), scan);
     if (item.type === 'create' && await fsp.lstat(target).catch(ignoreMissing)) throw stale();
     scan.signal?.throwIfAborted();
     await fsp.rename(temp, target);
+    applied.push(item);
   }
 
   try {
     for (const item of changes) {
       await update(item);
-      applied.push(item);
     }
   }
   catch (cause) {
@@ -96,6 +119,7 @@ async function apply(settings: SyncSettings, state: State, changes: readonly Syn
 function applySync(settings: SyncSettings, state: State, changes: readonly SyncChange[]): SyncResult {
   const { src, dest, scan } = settings;
   const desired = new Map(state.source.entries.map(entry => [entry.path, entry]));
+  const existing = new Map(state.target?.entries.map(entry => [entry.path, entry]));
   const applied: SyncChange[] = [];
 
   function update(item: SyncChange) {
@@ -104,16 +128,20 @@ function applySync(settings: SyncSettings, state: State, changes: readonly SyncC
     scan.signal?.throwIfAborted();
     if (item.path === '.') {
       fs.mkdirSync(dest, { recursive: true });
+      applied.push(item);
       return;
     }
     checkParent(item.path, state.targetPath, fs.realpathSync(path.dirname(target)));
     if (item.type === 'remove') {
+      checkExistingSync(target, existing.get(item.path), scan);
       if (item.entryType === 'directory') fs.rmdirSync(target);
       else fs.unlinkSync(target);
+      applied.push(item);
       return;
     }
     if (item.entryType === 'directory') {
       fs.mkdirSync(target);
+      applied.push(item);
       return;
     }
     checkParent(item.path, state.sourcePath, fs.realpathSync(path.dirname(file)));
@@ -130,15 +158,16 @@ function applySync(settings: SyncSettings, state: State, changes: readonly SyncC
       copyFileSync({ path: file, stats, depth: 0 }, temp);
       verifyCopy(desired.get(item.path), hashSync(temp, scan));
     }
+    if (item.type === 'update') checkExistingSync(target, existing.get(item.path), scan);
     if (item.type === 'create' && ifPresentSync(() => fs.lstatSync(target))) throw stale();
     scan.signal?.throwIfAborted();
     fs.renameSync(temp, target);
+    applied.push(item);
   }
 
   try {
     for (const item of changes) {
       update(item);
-      applied.push(item);
     }
   }
   catch (cause) {

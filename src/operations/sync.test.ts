@@ -104,6 +104,26 @@ describe('Directory synchronization', () => {
     assert.strictEqual(root.sync.read('victim'), 'keep');
   });
 
+  it('preserves destination changes made during copying before a prune', async t => {
+    await using root = await createTempFs();
+    const src = root.at('src');
+    const dest = root.at('dest');
+    src.sync.write('new', 'body', { parents: true });
+    dest.sync.write('extra', 'first', { parents: true });
+    const rename = fsp.rename;
+    t.mock.method(fsp, 'rename', async (...args: Parameters<typeof rename>) => {
+      await rename(...args);
+      dest.sync.write('extra', 'later');
+    });
+    await assert.rejects(src.syncTo(dest, { prune: true }), error => {
+      assert(error instanceof Error && 'code' in error);
+      assert.strictEqual(error.code, 'ERR_FS_SYNC_INCOMPLETE');
+      assert(error.cause instanceof Error && 'code' in error.cause);
+      return error.cause.code === 'ERR_FS_STALE_PLAN';
+    });
+    assert.strictEqual(dest.sync.read('extra'), 'later');
+  });
+
   it('reports completed entries on failure and resumes from a fresh plan', async t => {
     await using root = await createTempFs();
     const src = root.at('src');
