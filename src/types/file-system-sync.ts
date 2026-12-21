@@ -25,6 +25,9 @@ export interface FileSystemSync extends FileSystemPaths {
    */
   tempDir(prefix?: string): TemporaryFileSystemSync;
 
+  /** Create an exclusive child file. Use using to close and remove it on scope exit. */
+  tempFile(prefix?: string): TemporaryFileSync;
+
   /** Visit descendants depth first, excluding the starting directory. Defaults to `pwd`. */
   walk(path?: string, options?: WalkOptions): IterableIterator<WalkEntry>;
 
@@ -161,3 +164,12 @@ export interface FileSystemSync extends FileSystemPaths {
 
 /** A synchronous directory context that removes its own tree on disposal. */
 export interface TemporaryFileSystemSync extends FileSystemSync, Disposable {}
+
+/** A temporary file that owns its open descriptor until synchronous disposal. */
+export interface TemporaryFileSync extends Disposable {
+  /** Absolute path of the new file in the calling context. */
+  readonly path: string;
+
+  /** Write one chunk at the current position. */
+  write(data: WriteChunk): void;
+}

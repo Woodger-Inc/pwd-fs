@@ -106,7 +106,7 @@ with `import type`.
 | Task | API |
 | --- | --- |
 | Set the working directory | [`createFs`](#createfs), [`pwd`](#pwd), [`at`](#at), [`resolve`](#resolve), [`sync`](#sync) |
-| Create temporary directories | [`createTempFs`](#createtempfs), [`tempDir`](#tempdir) |
+| Create temporary directories and files | [`createTempFs`](#createtempfs), [`tempDir`](#tempdir), [`tempFile`](#tempfile) |
 | Work with a native file handle | [`open`](#open) |
 | Read and write files | [`read`](#read), [`readLines`](#readlines), [`readIfExists`](#readifexists), [`readBuffer`](#readbuffer), [`openBlob`](#openblob), [`write`](#write), [`update`](#update) |
 | Stream files | [`createReadStream`](#createreadstream), [`createWriteStream`](#createwritestream), [streaming writes](#streaming-writes), [stream pipelines](#stream-pipelines) |
@@ -214,6 +214,46 @@ Use `await using` and `using` respectively. A plain `const` binding requires
 explicit disposal through `[Symbol.asyncDispose]()` or `[Symbol.dispose]()`.
 Cleanup errors propagate. Keep the original directory at its path until
 disposal. The usual [`remove('.')` protection](#remove) still applies.
+
+#### `tempFile`
+
+`tempFile(prefix?: string)` → `Promise<TemporaryFile>` or `TemporaryFileSync` with `sync`
+
+Creates an empty file exclusively in the existing `pwd` and returns its
+absolute `path` and a `write` method. The prefix defaults to `'pwd-fs-'`.
+The same rules as [`tempDir`](#tempdir) apply, and a file prefix cannot
+contain a colon. On POSIX, the creation mode is `0o600` before the umask.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function preview() {
+  await using files = await createTempFs();
+  let path: string;
+  {
+    await using file = await files.tempFile('export-');
+    path = file.path;
+    await file.write('id,name\n');
+    await file.write(['1,Ada\n', '2,Lin\n']);
+    console.log(await files.read(path));
+  }
+  console.log(await files.exists(path)); // false
+}
+
+preview().catch(console.error);
+```
+
+`TemporaryFile.write(data: WriteData)` returns `Promise<void>` and accepts
+[streaming sources](#streaming-writes). Await each write before starting
+the next one. With `using file = fs.sync.tempFile()`, pass a string or
+`Uint8Array` to `file.write(data)`. Both forms continue at the current
+file position and encode strings as UTF-8.
+
+On block exit, including on errors, disposal closes the file and removes
+its original path if it still refers to that file. The identity check and
+removal are separate operations. Avoid concurrent changes to that path.
+With a plain `const`, call `await file[Symbol.asyncDispose]()` or
+`file[Symbol.dispose]()` explicitly. Later writes fail with `EBADF`.
 
 #### `pwd`
 
@@ -1477,8 +1517,8 @@ can each be visited. Following a dangling link normally raises `ENOENT`.
   branches and waits for active branches to settle before rejecting. Changes
   already made can remain on disk.
 
-`createReadStream`, `readLines`, `walk` and `glob` accept `signal` without
-a concurrency setting.
+`createReadStream`, `createWriteStream`, `readLines`, `walk` and `glob` accept
+`signal` without a concurrency setting.
 `read`, `readIfExists`, `readBuffer`, `openBlob`, `hash`, `equals`, `write`,
 `writeJson`, `update` and `updateJson` also accept a signal.
 A synchronous call can check a signal that has already been aborted, but

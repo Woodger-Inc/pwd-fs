@@ -19,6 +19,7 @@ import { chmodSync, chownSync } from './operations/permissions';
 import { bufferOptions, readLinesSync, textOptions } from './operations/read';
 import { removeSync } from './operations/remove';
 import { symlinkSync } from './operations/symlink';
+import { tempFileSync } from './operations/temp-file';
 import { updateJsonSync, updateSync } from './operations/update';
 import { walkSync } from './operations/walk';
 import { writeSync } from './operations/write';
@@ -81,6 +82,8 @@ export function createSync(pwd: string): FileSystemSync {
         [Symbol.dispose]: () => dir.remove()
       });
     },
+    /** Allocate a disposable file directly in the working directory. */
+    tempFile: prefix => tempFileSync(temporaryPrefix(pwd, prefix, 'file')),
     /** Distinguish a missing target from an access failure. */
     exists(file) {
       try {

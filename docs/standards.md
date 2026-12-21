@@ -126,6 +126,10 @@ Use `/` in patterns on all platforms. The matching base depends on the operation
   `await using` and `using` dispose of the owning context on block exit,
   including on exceptions. With a plain `const` the caller must dispose
   of the context explicitly.
+- [Temporary files](../readme.md#tempfile) use exclusive creation and the
+  same disposal protocol. Cleanup compares the open file's device and inode
+  with the directory entry before closing and unlinking. Another process
+  can change the path between the check and removal.
 - The [JSON methods](../readme.md#readjson) use UTF-8 and
   [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259) JSON with JavaScript's
   `JSON.parse` and `JSON.stringify` semantics. Parsing returns `unknown`
@@ -148,3 +152,4 @@ test suite on Linux, macOS and Windows with Node.js 24.8.0 and the latest
 | Creation masks, copying, streaming writes and replacement | [mkdir](../src/operations/mkdir.test.ts), [copy](../src/operations/copy.test.ts), [write](../src/operations/write.test.ts) |
 | Links, patterns and deletion | [walk](../src/operations/walk.test.ts), [glob](../src/operations/glob.test.ts), [remove](../src/operations/remove.test.ts) |
 | JSON and disposal | [JSON](../src/operations/json.test.ts), [temporary contexts](../src/temp-dir.test.ts) |
+| Exclusive creation, successive writes and cleanup after errors or renames | [tempFile](../src/operations/temp-file.test.ts) |

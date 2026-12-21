@@ -23,6 +23,7 @@ import { bufferOptions, openBlob, readLines, textOptions } from './operations/re
 import { remove } from './operations/remove';
 import { createReadStream, createWriteStream } from './operations/streams';
 import { symlink } from './operations/symlink';
+import { tempFile } from './operations/temp-file';
 import { update, updateJson } from './operations/update';
 import { walk } from './operations/walk';
 import { write } from './operations/write';
@@ -101,6 +102,10 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
         /** Await recursive cleanup of this temporary directory at scope exit. */
         [Symbol.asyncDispose]: () => dir.remove()
       });
+    },
+    /** Allocate a disposable file directly in the working directory. */
+    async tempFile(prefix) {
+      return tempFile(temporaryPrefix(pwd, prefix, 'file'));
     },
     /** Distinguish a missing target from an access failure. */
     async exists(file) {

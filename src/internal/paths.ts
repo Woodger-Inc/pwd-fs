@@ -8,8 +8,12 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 
-/** Build a prefix for mkdtemp that stays directly inside the requested directory. */
-export function temporaryPrefix(pwd: string, prefix = 'pwd-fs-') {
+/** Build a temporary name prefix directly inside the requested directory. */
+export function temporaryPrefix(
+  pwd: string,
+  prefix = 'pwd-fs-',
+  kind: 'directory' | 'file' = 'directory'
+) {
   // A prefix is a name fragment. Resolving an empty string or '..' could create a sibling of pwd.
   if (
     !prefix
@@ -17,8 +21,10 @@ export function temporaryPrefix(pwd: string, prefix = 'pwd-fs-') {
     || prefix === '..'
     || path.win32.basename(prefix) !== prefix
     || prefix.includes('\0')
+    // A colon can select an alternate data stream on Windows.
+    || (kind === 'file' && prefix.includes(':'))
   ) {
-    throw new TypeError('Expected a non-empty temporary directory prefix without path components');
+    throw new TypeError(`Expected a non-empty temporary ${kind} prefix without path components`);
   }
 
   return path.join(pwd, prefix);

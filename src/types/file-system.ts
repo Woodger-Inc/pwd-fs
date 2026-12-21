@@ -43,6 +43,9 @@ export interface FileSystem extends FileSystemPaths {
    */
   tempDir(prefix?: string): Promise<TemporaryFileSystem>;
 
+  /** Create an exclusive child file. Use await using to close and remove it on scope exit. */
+  tempFile(prefix?: string): Promise<TemporaryFile>;
+
   /** Visit descendants depth first, excluding the starting directory. Defaults to `pwd`. */
   walk(path?: string, options?: WalkOptions): AsyncIterableIterator<WalkEntry>;
 
@@ -191,3 +194,12 @@ export interface FileSystem extends FileSystemPaths {
 
 /** A directory context that removes its own tree on asynchronous disposal. */
 export interface TemporaryFileSystem extends FileSystem, AsyncDisposable {}
+
+/** A temporary file that owns its open descriptor until asynchronous disposal. */
+export interface TemporaryFile extends AsyncDisposable {
+  /** Absolute path of the new file in the calling context. */
+  readonly path: string;
+
+  /** Write at the current position. Await each write before starting the next one. */
+  write(data: WriteData): Promise<void>;
+}

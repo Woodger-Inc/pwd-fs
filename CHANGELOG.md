@@ -11,6 +11,9 @@ dates correspond to the commits referenced by those tags.
 
 ## [Unreleased]
 
+If you implement or mock `FileSystem`, add `open()`, `createWriteStream()`
+and `tempFile()`. Implementations of `FileSystemSync` also need `tempFile()`.
+
 ### Added
 
 - Async `write()` supports `ifChanged: true` for streaming sources with
@@ -21,6 +24,9 @@ dates correspond to the commits referenced by those tags.
 - `FileSystem.createWriteStream()` returns a native Node.js `WriteStream`
   for direct output and pipelines. It checks cancellation before opening
   the destination.
+- `tempFile()` creates an exclusive temporary file in the current context.
+  Use `await using` or the synchronous `using` form to close and remove it
+  on block exit.
 
 ## [4.2.0] - 2026-12-20
 
