@@ -487,15 +487,16 @@ symbolic link addresses the link's target.
 | `flag` | `string` | `'w'` | Replace contents with `'w'`, append with `'a'` or create exclusively with `'wx'`. |
 | `mode` | `number` | `0o666` | Creation permissions subject to the process umask. Existing rwx permissions are preserved. |
 | `parents` | `boolean` | `false` | Create missing parent directories using the process umask. |
-| `ifChanged` | `boolean` | `false` | Compare a single string or byte array with the existing file and skip an identical write. |
+| `ifChanged` | `boolean` | `false` | Skip identical bytes. [Streaming inputs](#conditional-streaming-writes) require `atomic: true` for this option. |
 | `atomic` | `boolean` | `false` | Write a temporary file and rename it over the destination. See [atomic writes](#atomic-writes). |
 | `signal` | `AbortSignal` | Omitted | Request cancellation. An interrupted ordinary write can leave partial data. |
 
 `WriteResult` is `'written' | 'unchanged'`. By default, every successful
 write returns `'written'`. With `ifChanged: true`, matching bytes return
 `'unchanged'` and preserve the file's identity and modification time, even
-with `atomic: true`. Comparison can require read access and memory for the
-existing file. Concurrent writers can still change it after comparison.
+with `atomic: true`. Comparison requires read access. For a single chunk,
+the writer may read the whole existing file into memory. Streaming writes
+compare in blocks. Concurrent writers can still change the destination.
 Only `'w'` or an omitted `flag` works with `ifChanged`. Other flags raise `TypeError`.
 
 Use `'wx'` to create a new file and fail with `EEXIST` if it already exists.
@@ -550,10 +551,8 @@ next one. This provides backpressure without buffering the whole input.
 The source can still buffer data internally. An empty source with the
 default flag creates or truncates the file.
 
-- A successful streaming write returns `'written'`. With `ifChanged: true`,
-  `write()` rejects with `TypeError` before creating directories, opening
-  the destination or starting iteration. The roadmap sketches a
-  [proposed comparison algorithm](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/roadmap.md#conditional-streaming-writes).
+- By default, a successful streaming write returns `'written'`. To skip
+  identical output, enable both `atomic` and `ifChanged`.
 - An ordinary write with the default flag truncates the destination before
   reading the source. Use a separate output path when transforming a file.
 - An ordinary write makes data visible as it arrives. A source error or
@@ -565,6 +564,55 @@ default flag creates or truncates the file.
   even if the signal was already aborted. For a custom async iterator, a
   pending `next()` can delay cancellation. Pass the same signal to the
   producer and use it to cancel any pending reads.
+
+#### Conditional Streaming Writes
+
+Use `{ atomic: true, ifChanged: true }` with a finite stream. The writer
+consumes the source once, closes the temporary file and compares its bytes
+with the destination using [`equals()`](#equals). The comparison works
+across chunk boundaries and stops at the first difference.
+
+```text
+           Iterable / AsyncIterable
+                      |
+                      v
+               Temporary file
+                      |
+                      v
+           Compare with destination
+                      |
+            +---------+---------+
+            |                   |
+            v                   v
+        Identical      Different or missing
+            |                   |
+            v                   v
+     Remove temporary    Rename temporary
+            |                   |
+            v                   v
+       'unchanged'          'written'
+```
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function generate() {
+  await using files = await createTempFs();
+  const options = { parents: true, atomic: true, ifChanged: true };
+  const path = 'dist/catalog.txt';
+
+  console.log(await files.write(path, ['one\n', 'two\n'], options)); // written
+  console.log(await files.write(path, ['one\ntwo\n'], options));     // unchanged
+}
+
+generate().catch(console.error);
+```
+
+Even an unchanged write needs disk space for the full output. On a match
+the destination keeps its identity and modification time. Cancellation
+or failure before replacement triggers cleanup of the temporary file.
+Without `atomic: true`, a streaming write with `ifChanged: true` raises
+`TypeError` before creating parents, opening the destination or iterating.
 
 #### Stream Pipelines
 

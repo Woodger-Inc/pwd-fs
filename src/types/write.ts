@@ -21,7 +21,7 @@ export interface WriteOptions {
   /** Create missing parent directories using the process umask. Defaults to false. */
   parents?: boolean;
 
-  /** Skip identical bytes. Requires flag 'w' and a single chunk. Defaults to false. */
+  /** Skip identical bytes. Requires flag 'w'. Streaming sources also require atomic: true. */
   ifChanged?: boolean;
 
   /**

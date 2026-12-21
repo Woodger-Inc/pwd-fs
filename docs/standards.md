@@ -64,7 +64,7 @@ See [Node.js file modes](https://nodejs.org/docs/latest-v24.x/api/fs.html#file-m
 | Ordinary `write` | Writes directly to the target. Interruption can leave partial contents. |
 | `write` or `writeJson` with `atomic: true` | Creates an exclusive sibling file, writes and closes it, then renames it over the destination. A final symlink or other non-regular target raises `ERR_FS_ATOMIC_TARGET`. |
 | [Streaming `write`](../readme.md#streaming-writes) | Writes each chunk before requesting the next. Ordinary writes may leave a partial file on failure. Atomic writes publish only after the source finishes successfully. |
-| Either writer with `ifChanged: true` | Compares encoded bytes. An identical file keeps its identity and modification time. Another writer can change it after the comparison. Streaming inputs raise `TypeError` before iteration. |
+| Either writer with `ifChanged: true` | Compares encoded bytes. An identical file keeps its identity and modification time. Another writer can change it after the comparison. [Streaming inputs](../readme.md#conditional-streaming-writes) require `atomic: true` and a temporary file for the full output. Without it, the call raises `TypeError` before iteration. |
 | Copy with `overwrite: true` | Removes the old target before copying the new entry. Failure can leave a partial tree. |
 | `rename` | Uses the native operation. Moving between filesystems can fail with `EXDEV`. |
 

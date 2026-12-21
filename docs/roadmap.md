@@ -43,40 +43,14 @@ for passing a file-backed `Blob` to `FormData` and other Web APIs.
   [release notes](../CHANGELOG.md) against the [API reference](../readme.md#api-reference)
   before publishing.
 
-## Proposed for 4.3
+## In Development for 4.3
 
 ### Conditional Streaming Writes
 
-Today, `write()` rejects streaming sources with `ifChanged: true` before
-iteration. A one-shot source cannot be replayed after comparing it with
-the destination. For atomic writes, we could stage the bytes once and
-compare the closed temporary file with the destination in blocks.
-
-```text
-           Iterable / AsyncIterable
-                      |
-                      v
-               Temporary file
-                      |
-                      v
-           Compare with destination
-                      |
-            +---------+---------+
-            |                   |
-            v                   v
-        Identical      Different or missing
-            |                   |
-            v                   v
-     Remove temporary    Rename temporary
-            |                   |
-            v                   v
-       'unchanged'          'written'
-```
-
-This would preserve the original file and its modification time on a match.
-Even an unchanged write would need disk space for the full output. On error
-or cancellation before the rename, the writer would remove the temporary
-file. The comparison would provide no lock against concurrent writers.
+[`write()`](../readme.md#conditional-streaming-writes) now supports
+`ifChanged: true` for atomic streaming writes. It consumes the source once
+and compares the closed temporary file in blocks before replacing the
+destination. The API guide includes the algorithm and disk space requirements.
 
 ## Deferred Design Work
 
