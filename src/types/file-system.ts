@@ -20,6 +20,7 @@ import type {
   VerificationResult
 } from './snapshot';
 import type { SyncOptions, SyncPlan, SyncResult } from './sync';
+import type { WatchEvent, WatchOptions } from './watch';
 import type {
   ChownOptions,
   GlobOptions,
@@ -78,6 +79,9 @@ export interface FileSystem extends FileSystemPaths {
 
   /** Copy changed entries into another directory. Pruning is opt-in. */
   syncTo(destination: Directory, options?: SyncOptions): Promise<SyncResult>;
+
+  /** Observe changes to a file or directory. Stop on iterator return or cancellation. */
+  watch(path?: string, options?: WatchOptions): AsyncIterableIterator<WatchEvent>;
 
   /** Search from pwd through stopAt inclusively. Return an absolute path or undefined. */
   findUp(name: string, options?: FindUpOptions): Promise<string | undefined>;
