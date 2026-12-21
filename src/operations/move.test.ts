@@ -80,6 +80,21 @@ describe('FileSystem.move', () => {
     assert.strictEqual(files.sync.readdir().length, 2);
   });
 
+  it('rejects invalid controls and a changed source before staging a fallback', async t => {
+    await using files = await createTempFs();
+    files.sync.write('source', 'initial');
+    await assert.rejects(files.move('source', 'parent/out', {
+      concurrency: 0, parents: true
+    }), RangeError);
+    t.mock.method(fsp, 'rename', async () => {
+      files.sync.write('source', 'replacement');
+      throw Object.assign(new Error(), { code: 'EXDEV' });
+    });
+    await assert.rejects(files.move('source', 'out'), { code: 'ERR_FS_MOVE_CHANGED' });
+    assert.deepStrictEqual(files.sync.readdir(), ['source']);
+    assert.strictEqual(files.sync.read('source'), 'replacement');
+  });
+
   it('reports a published copy separately from a failure to remove the source', async t => {
     await using files = await createTempFs();
     files.sync.write('source', 'new');

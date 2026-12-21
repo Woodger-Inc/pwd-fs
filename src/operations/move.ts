@@ -7,8 +7,12 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { checkOverlap, checkParents } from '../internal/copy-paths';
-import { ifPresentSync, ignoreMissing, realpathWithMissing, realpathWithMissingSync } from '../internal/paths';
-import { statEntry, statEntrySync, traversalOptions, traverse, traverseSync, type Entry } from '../internal/traversal';
+import {
+  ifPresentSync, ignoreMissing, realpathWithMissing, realpathWithMissingSync
+} from '../internal/paths';
+import {
+  checkConcurrency, statEntry, statEntrySync, traversalOptions, traverse, traverseSync, type Entry
+} from '../internal/traversal';
 import type { MoveOptions } from '../types';
 import { copy, copySync } from './copy';
 import { checkRemoval } from './remove';
@@ -23,7 +27,9 @@ function prepare(pwd: string, src: string, dest: string, options: MoveOptions) {
   const parent = path.dirname(dest);
   const prefix = path.join(parent, '.pwd-fs-move-');
   const settings = process.platform === 'win32' ? controls : { ...controls, umask: 0 };
-  return { parent, prefix, settings, signal: controls.signal };
+  const overwrite = options.overwrite === true;
+  const parents = options.parents === true;
+  return { parent, prefix, settings, signal: controls.signal, overwrite, parents };
 }
 
 /** Check parent aliases while keeping the last component of each path intact. */
@@ -36,7 +42,9 @@ function checkPaths(
 }
 
 /** Two names for one inode can make a successful native rename a silent no-op. */
-function checkTarget(src: fs.BigIntStats, dest: string, target: fs.BigIntStats | undefined, overwrite?: boolean) {
+function checkTarget(
+  src: fs.BigIntStats, dest: string, target: fs.BigIntStats | undefined, overwrite: boolean
+) {
   if (target && (!overwrite || (src.dev === target.dev && src.ino === target.ino))) {
     throw Object.assign(new Error('Destination already exists: ' + dest), {
       code: 'EEXIST', path: dest
@@ -79,20 +87,22 @@ function crossDevice(error: unknown) {
 
 /** Preserve symbolic links and publish with a rename local to the destination filesystem. */
 export async function move(pwd: string, src: string, dest: string, options: MoveOptions = {}) {
-  const { parent, prefix, settings, signal } = prepare(pwd, src, dest, options);
+  const context = prepare(pwd, src, dest, options);
+  const { parent, prefix, settings, signal, overwrite, parents } = context;
+  checkConcurrency(settings.concurrency);
   const source = await statEntry(src, 'preserve');
   const sourceParent = await fsp.realpath(path.dirname(src));
   const targetParent = await realpathWithMissing(parent);
   checkPaths(await realpathWithMissing(pwd), src, dest, sourceParent, targetParent);
-  if (source.isSymbolicLink() && options.overwrite) {
+  if (source.isSymbolicLink() && overwrite) {
     const target = await fsp.realpath(src).catch(ignoreMissing);
     if (target) checkOverlap(target, path.join(targetParent, path.basename(dest)));
   }
   signal?.throwIfAborted();
-  if (options.parents) await fsp.mkdir(parent, { recursive: true });
+  if (parents) await fsp.mkdir(parent, { recursive: true });
 
   async function publish(file: string) {
-    checkTarget(source, dest, await statEntry(dest, 'preserve').catch(ignoreMissing), options.overwrite);
+    checkTarget(source, dest, await statEntry(dest, 'preserve').catch(ignoreMissing), overwrite);
     signal?.throwIfAborted();
     await fsp.rename(file, dest);
   }
@@ -105,6 +115,7 @@ export async function move(pwd: string, src: string, dest: string, options: Move
     if (!crossDevice(error)) throw error;
   }
 
+  unchanged({ path: src, stats: source, depth: 0 }, await statEntry(src, 'preserve'));
   const entries: Entry[] = [];
   await traverse(src, settings, {
     async enter(entry) { supported(entry); },
@@ -133,20 +144,21 @@ export async function move(pwd: string, src: string, dest: string, options: Move
 
 /** Apply the same staging and cleanup rules without scheduling any asynchronous work. */
 export function moveSync(pwd: string, src: string, dest: string, options: MoveOptions = {}) {
-  const { parent, prefix, settings, signal } = prepare(pwd, src, dest, options);
+  const context = prepare(pwd, src, dest, options);
+  const { parent, prefix, settings, signal, overwrite, parents } = context;
   const source = statEntrySync(src, 'preserve');
   const sourceParent = fs.realpathSync(path.dirname(src));
   const targetParent = realpathWithMissingSync(parent);
   checkPaths(realpathWithMissingSync(pwd), src, dest, sourceParent, targetParent);
-  if (source.isSymbolicLink() && options.overwrite) {
+  if (source.isSymbolicLink() && overwrite) {
     const target = ifPresentSync(() => fs.realpathSync(src));
     if (target) checkOverlap(target, path.join(targetParent, path.basename(dest)));
   }
   signal?.throwIfAborted();
-  if (options.parents) fs.mkdirSync(parent, { recursive: true });
+  if (parents) fs.mkdirSync(parent, { recursive: true });
 
   function publish(file: string) {
-    checkTarget(source, dest, ifPresentSync(() => statEntrySync(dest, 'preserve')), options.overwrite);
+    checkTarget(source, dest, ifPresentSync(() => statEntrySync(dest, 'preserve')), overwrite);
     signal?.throwIfAborted();
     fs.renameSync(file, dest);
   }
@@ -159,6 +171,7 @@ export function moveSync(pwd: string, src: string, dest: string, options: MoveOp
     if (!crossDevice(error)) throw error;
   }
 
+  unchanged({ path: src, stats: source, depth: 0 }, statEntrySync(src, 'preserve'));
   const entries: Entry[] = [];
   traverseSync(src, settings, {
     enter: supported,

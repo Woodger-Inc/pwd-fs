@@ -78,6 +78,13 @@ export function descend(entry: Entry, ancestors: readonly BigIntStats[]): readon
   return [...ancestors, entry.stats];
 }
 
+/** Reject invalid async limits before a caller starts any optional traversal. */
+export function checkConcurrency(concurrency = 8) {
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
+    throw new RangeError('concurrency must be a positive integer');
+  }
+}
+
 /** Share one concurrency budget across branches and drain active work before reporting failure. */
 export async function traverse(
   root: string,
@@ -87,9 +94,7 @@ export async function traverse(
   const { signal, symlinks = 'preserve', concurrency = 8, recursive = true } = options;
 
   checkPolicy(symlinks);
-  if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
-    throw new RangeError('concurrency must be a positive integer');
-  }
+  checkConcurrency(concurrency);
 
   let failure: Error | undefined;
 
