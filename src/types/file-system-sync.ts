@@ -12,6 +12,7 @@ import type {
   VerificationResult
 } from './snapshot';
 import type { SyncOptions, SyncPlanSync, SyncResult } from './sync';
+import type { PortabilityIssue } from './portability';
 import type {
   ChownOptions,
   GlobOptions,
@@ -60,6 +61,9 @@ export interface FileSystemSync extends FileSystemPaths {
 
   /** Copy changed entries into another directory. Pruning is opt-in. */
   syncTo(destination: Directory, options?: SyncOptions): SyncResult;
+
+  /** Report portability issues in descendant names without modifying the tree. */
+  checkPortability(path?: string, options?: ScanOptions): readonly PortabilityIssue[];
 
   /** Search from pwd through stopAt inclusively. Return an absolute path or undefined. */
   findUp(name: string, options?: FindUpOptions): string | undefined;

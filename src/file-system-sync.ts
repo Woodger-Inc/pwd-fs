@@ -28,6 +28,7 @@ import { writeSync } from './operations/write';
 import { manifestSync, verifySync } from './operations/manifest';
 import { diff, snapshotSync } from './operations/snapshot';
 import { planChangesSync, syncToSync } from './operations/sync';
+import { checkPortabilitySync } from './operations/portability';
 import type { FileSystemSync, ReadOptions, TemporaryFileSystemSync } from './types';
 
 /** Capture an absolute base for blocking calls without changing the process working directory. */
@@ -100,6 +101,8 @@ export function createSync(pwd: string): FileSystemSync {
     planChanges: (dest, options) => planChangesSync(pwd, dest, options),
     /** Apply the blocking directory synchronization immediately. */
     syncTo: (dest, options) => syncToSync(pwd, dest, options),
+    /** Check names without changing files or following links. */
+    checkPortability: (dir = '.', options) => checkPortabilitySync(resolve(dir), options),
     /** Search the context and its ancestors for a project marker. */
     findUp: (name, options) => findUpSync(pwd, name, options),
     /** Inspect the filesystem containing this directory or a selected path. */
