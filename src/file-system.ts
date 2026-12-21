@@ -133,6 +133,10 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     async lstat(file) {
       return fs.lstat(resolve(file));
     },
+    /** Resolve the path once and transfer ownership of the native handle to the caller. */
+    async open(file, flags, mode) {
+      return fs.open(resolve(file), flags, mode);
+    },
     read,
     /** Let the iterator open and close the file as the caller consumes lines. */
     readLines: (file, options) => readLines(resolve(file), options),

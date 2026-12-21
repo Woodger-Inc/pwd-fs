@@ -16,6 +16,8 @@ dates correspond to the commits referenced by those tags.
 - Async `write()` supports `ifChanged: true` for streaming sources with
   `atomic: true`. It compares the staged bytes in blocks and preserves
   identical destinations without consuming the source twice.
+- `FileSystem.open()` returns a native Node.js `FileHandle` for a path
+  resolved against the calling context.
 
 ## [4.2.0] - 2026-12-20
 

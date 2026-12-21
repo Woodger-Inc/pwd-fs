@@ -1,4 +1,5 @@
 import type { ReadStream, Stats } from 'node:fs';
+import type { FileHandle } from 'node:fs/promises';
 import type { CopyOptions, CopyToOptions } from './copy';
 import type { AccessMode, Directory, FileSystemPaths, MkdirOptions } from './directory';
 import type { FileSystemSync } from './file-system-sync';
@@ -64,6 +65,9 @@ export interface FileSystem extends FileSystemPaths {
 
   /** Return metadata for the entry itself, including a dangling link. */
   lstat(path: string): Promise<Stats>;
+
+  /** Open a native file handle. Defaults to read-only. Close it explicitly or use await using. */
+  open(path: string, flags?: string | number, mode?: number): Promise<FileHandle>;
 
   /** Read the entire file as text. The default encoding is UTF-8. */
   read(path: string, options?: BufferEncoding | ReadOptions): Promise<string>;

@@ -107,6 +107,7 @@ with `import type`.
 | --- | --- |
 | Set the working directory | [`createFs`](#createfs), [`pwd`](#pwd), [`at`](#at), [`resolve`](#resolve), [`sync`](#sync) |
 | Create temporary directories | [`createTempFs`](#createtempfs), [`tempDir`](#tempdir) |
+| Work with a native file handle | [`open`](#open) |
 | Read and write files | [`read`](#read), [`readLines`](#readlines), [`readIfExists`](#readifexists), [`readBuffer`](#readbuffer), [`openBlob`](#openblob), [`write`](#write), [`update`](#update) |
 | Stream files | [`createReadStream`](#createreadstream), [streaming writes](#streaming-writes), [stream pipelines](#stream-pipelines) |
 | Hash and compare files | [`hash`](#hash), [`equals`](#equals) |
@@ -130,7 +131,7 @@ See also [copy options](#copy-options), [link policies](#symbolic-link-policies)
   returns a Node.js stream immediately.
 - `fs.sync` is a `FileSystemSync`. It returns values directly and throws
   on failure. Synchronous I/O blocks the event loop. Only the async
-  interface supports `createReadStream`, [`openBlob`](#openblob) and
+  interface supports [`open`](#open), `createReadStream`, [`openBlob`](#openblob) and
   [streaming writes](#streaming-writes).
 - `at` and `resolve` return immediately on either interface. `readLines`, `walk`
   and asynchronous `glob` return lazy iterators. I/O errors surface
@@ -256,6 +257,36 @@ console.log(output.read('message.txt')); // Ready
 ```
 
 ### Files
+
+#### `open`
+
+`open(path: string, flags?: string | number, mode?: number)` → `Promise<FileHandle>`
+
+Opens a file relative to `pwd` and returns a native
+[Node.js FileHandle](https://nodejs.org/docs/latest-v24.x/api/fs.html#class-filehandle).
+Use it for positional I/O, truncation or synchronization. The default flag
+is `'r'` for reading. Use `'r+'` to update an existing file or `'wx+'` to
+create one exclusively for reading and writing. Numeric flags also work.
+The creation mode defaults to `0o666` before the process umask. The parent
+must exist. Errors such as `ENOENT` and `EEXIST` retain their native codes.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function edit() {
+  await using files = await createTempFs();
+  await using file = await files.open('data.bin', 'wx+', 0o600);
+  await file.write('abcdef');
+  await file.truncate(4);
+  await file.sync();
+}
+
+edit().catch(console.error);
+```
+
+The caller owns the handle. `await using` closes it when the block exits.
+Otherwise call `await file.close()` in a `finally` block. Closing a handle
+leaves the file on disk. Writes through the handle take effect directly.
 
 #### `read`
 
