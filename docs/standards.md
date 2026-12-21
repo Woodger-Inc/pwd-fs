@@ -67,6 +67,8 @@ See [Node.js file modes](https://nodejs.org/docs/latest-v24.x/api/fs.html#file-m
 | Either writer with `ifChanged: true` | Compares encoded bytes. An identical file keeps its identity and modification time. Another writer can change it after the comparison. [Streaming inputs](../readme.md#conditional-streaming-writes) require `atomic: true` and a temporary file for the full output. Without it, the call raises `TypeError` before iteration. |
 | Copy with `overwrite: true` | Removes the old target before copying the new entry. Failure can leave a partial tree. |
 | `rename` | Uses the native operation. Moving between filesystems can fail with `EXDEV`. |
+| [`move`](../readme.md#move) | Only `EXDEV` triggers staging beside the destination. Source removal follows publication. A cleanup failure reports both paths and the cause. |
+| [`syncTo`](../readme.md#syncto) and `plan.apply()` | Publish individual files by rename. Prune only with explicit consent, preserving excluded entries. Completed operations remain visible on failure. |
 
 On filesystems with [atomic rename](https://man7.org/linux/man-pages/man3/rename.3p.html),
 opening an existing destination during an atomic replacement yields either
@@ -103,6 +105,21 @@ Use `/` in patterns on all platforms. The matching base depends on the operation
 | `glob` | [Node.js glob](https://nodejs.org/docs/latest-v24.x/api/fs.html#fspromisesglobpattern-options), including its dotfile and link behavior | `pwd` |
 | `walk` | [`path.matchesGlob`](https://nodejs.org/download/release/v24.22.3/docs/api/path.html#pathmatchesglobpath-pattern) | The starting directory |
 | `copyTo` and `copyInto` | `path.matchesGlob` | The source directory for descendants and the basename for the source itself |
+| Snapshot, manifest, portability and sync scans | `path.matchesGlob` | The selected directory on each side |
+
+[Directory snapshots](../readme.md#snapshot) preserve links and sort paths
+by JavaScript code unit order. Manifests sort after converting native
+separators to `/`. Verification compares entries by name without resolving
+paths from the input document.
+
+[Watch notifications](../readme.md#watch) inherit [native limitations](https://nodejs.org/docs/latest-v24.x/api/fs.html#caveats).
+A queue overflow or missing filename requests a rescan. The host can
+also miss events silently. One notification cannot establish a rename.
+
+[Portability checks](../readme.md#checkportability) apply the same
+[Windows filename rules](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions)
+and sibling case checks on all platforms. They identify potential
+conflicts without predicting every filesystem's behavior.
 
 ## JavaScript and JSON
 
@@ -153,3 +170,9 @@ test suite on Linux, macOS and Windows with Node.js 24.8.0 and the latest
 | Links, patterns and deletion | [walk](../src/operations/walk.test.ts), [glob](../src/operations/glob.test.ts), [remove](../src/operations/remove.test.ts) |
 | JSON and disposal | [JSON](../src/operations/json.test.ts), [temporary contexts](../src/temp-dir.test.ts) |
 | Exclusive creation, successive writes and cleanup after errors or renames | [tempFile](../src/operations/temp-file.test.ts) |
+| Ancestor lookup, hard links, timestamps and capacity | [File operations](../src/operations/file-operations.test.ts) |
+| Cross-device staging and source cleanup | [move](../src/operations/move.test.ts) |
+| Deterministic listings and manifest validation | [Snapshots](../src/operations/snapshot.test.ts) |
+| Preview, pruning, cancellation and resuming after failure | [Directory synchronization](../src/operations/sync.test.ts) |
+| Event delivery, overflow and disposal | [watch](../src/operations/watch.test.ts) |
+| Cross-platform filename diagnostics | [checkPortability](../src/operations/portability.test.ts) |
