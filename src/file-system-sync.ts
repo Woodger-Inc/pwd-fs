@@ -12,6 +12,7 @@ import { jsonWriteOptions } from './internal/write-options';
 import { accessMode } from './operations/access';
 import { equalsSync, hashSync } from './operations/content';
 import { copySync } from './operations/copy';
+import { findUpSync } from './operations/find-up';
 import { globSync } from './operations/glob';
 import { jsonReaderSync, serialize } from './operations/json';
 import { mkdirSync } from './operations/mkdir';
@@ -84,6 +85,16 @@ export function createSync(pwd: string): FileSystemSync {
     },
     /** Allocate a disposable file directly in the working directory. */
     tempFile: prefix => tempFileSync(temporaryPrefix(pwd, prefix, 'file')),
+    /** Search the context and its ancestors for a project marker. */
+    findUp: (name, options) => findUpSync(pwd, name, options),
+    /** Inspect the filesystem containing this directory or a selected path. */
+    statfs: (file = '.') => fs.statfsSync(resolve(file)),
+    /** Keep both hard link endpoints relative to this context. */
+    link: (file, link) => fs.linkSync(resolve(file), resolve(link)),
+    /** Set the byte length through the native path operation. */
+    truncate: (file, length) => fs.truncateSync(resolve(file), length),
+    /** Apply both timestamps to the resolved path. */
+    utimes: (file, atime, mtime) => fs.utimesSync(resolve(file), atime, mtime),
     /** Distinguish a missing target from an access failure. */
     exists(file) {
       try {

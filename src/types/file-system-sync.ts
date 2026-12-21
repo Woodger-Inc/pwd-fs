@@ -1,6 +1,6 @@
-import type { Stats } from 'node:fs';
+import type { Stats, StatsFs, TimeLike } from 'node:fs';
 import type { CopyOptions, CopyToOptions } from './copy';
-import type { AccessMode, Directory, FileSystemPaths, MkdirOptions } from './directory';
+import type { AccessMode, Directory, FileSystemPaths, FindUpOptions, MkdirOptions } from './directory';
 import type { JsonUpdateOptions, JsonWriteOptions, SyncDecoder } from './json';
 import type { EqualsOptions, HashOptions, ReadOptions } from './read';
 import type {
@@ -33,6 +33,21 @@ export interface FileSystemSync extends FileSystemPaths {
 
   /** Collect matching paths relative to pwd using Node.js glob patterns. */
   glob(pattern: string | readonly string[], options?: GlobOptions): string[];
+
+  /** Search from pwd through stopAt inclusively. Return an absolute path or undefined. */
+  findUp(name: string, options?: FindUpOptions): string | undefined;
+
+  /** Read capacity and other statistics for the filesystem containing path. Defaults to pwd. */
+  statfs(path?: string): StatsFs;
+
+  /** Create a hard link to an existing entry. Both paths resolve against pwd. */
+  link(existingPath: string, newPath: string): void;
+
+  /** Set the file length in bytes. The default length is zero. */
+  truncate(path: string, length?: number): void;
+
+  /** Set access and modification times using Dates or Unix seconds. */
+  utimes(path: string, atime: TimeLike, mtime: TimeLike): void;
 
   /** Follow links and return false only for ENOENT. Other errors propagate. */
   exists(path: string): boolean;

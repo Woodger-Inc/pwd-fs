@@ -24,3 +24,15 @@ export interface FileSystemPaths {
 
 /** A destination directory path or a context whose pwd supplies the destination. */
 export type Directory = string | FileSystemPaths;
+
+/** Options for locating the nearest ancestor containing a named entry. */
+export interface FindUpOptions {
+  /** Last directory to inspect, relative to pwd or absolute. Defaults to the volume root. */
+  stopAt?: string;
+
+  /** Check the entry itself, including symbolic links. Omit to accept any type. */
+  type?: import('./traversal').EntryType;
+
+  /** Stop searching before the next lookup. */
+  signal?: AbortSignal;
+}

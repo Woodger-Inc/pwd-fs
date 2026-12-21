@@ -15,6 +15,7 @@ import { jsonWriteOptions } from './internal/write-options';
 import { accessMode } from './operations/access';
 import { equals, hash } from './operations/content';
 import { copy } from './operations/copy';
+import { findUp } from './operations/find-up';
 import { glob } from './operations/glob';
 import { jsonReader, serialize } from './operations/json';
 import { mkdir } from './operations/mkdir';
@@ -106,6 +107,24 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     /** Allocate a disposable file directly in the working directory. */
     async tempFile(prefix) {
       return tempFile(temporaryPrefix(pwd, prefix, 'file'));
+    },
+    /** Search the context and its ancestors for a project marker. */
+    findUp: (name, options) => findUp(pwd, name, options),
+    /** Inspect the filesystem containing this directory or a selected path. */
+    async statfs(file = '.') {
+      return fs.statfs(resolve(file));
+    },
+    /** Keep both hard link endpoints relative to this context. */
+    async link(file, link) {
+      await fs.link(resolve(file), resolve(link));
+    },
+    /** Set the byte length through the native path operation. */
+    async truncate(file, length) {
+      await fs.truncate(resolve(file), length);
+    },
+    /** Apply both timestamps to the resolved path. */
+    async utimes(file, atime, mtime) {
+      await fs.utimes(resolve(file), atime, mtime);
     },
     /** Distinguish a missing target from an access failure. */
     async exists(file) {

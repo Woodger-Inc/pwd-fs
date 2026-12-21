@@ -1,7 +1,7 @@
-import type { ReadStream, Stats, WriteStream } from 'node:fs';
+import type { ReadStream, Stats, StatsFs, TimeLike, WriteStream } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import type { CopyOptions, CopyToOptions } from './copy';
-import type { AccessMode, Directory, FileSystemPaths, MkdirOptions } from './directory';
+import type { AccessMode, Directory, FileSystemPaths, FindUpOptions, MkdirOptions } from './directory';
 import type { FileSystemSync } from './file-system-sync';
 import type { Decoder, JsonUpdateOptions, JsonWriteOptions } from './json';
 import type {
@@ -51,6 +51,21 @@ export interface FileSystem extends FileSystemPaths {
 
   /** Yield matching paths relative to pwd using Node.js glob patterns. */
   glob(pattern: string | readonly string[], options?: GlobOptions): AsyncIterableIterator<string>;
+
+  /** Search from pwd through stopAt inclusively. Return an absolute path or undefined. */
+  findUp(name: string, options?: FindUpOptions): Promise<string | undefined>;
+
+  /** Read capacity and other statistics for the filesystem containing path. Defaults to pwd. */
+  statfs(path?: string): Promise<StatsFs>;
+
+  /** Create a hard link to an existing entry. Both paths resolve against pwd. */
+  link(existingPath: string, newPath: string): Promise<void>;
+
+  /** Set the file length in bytes. The default length is zero. */
+  truncate(path: string, length?: number): Promise<void>;
+
+  /** Set access and modification times using Dates or Unix seconds. */
+  utimes(path: string, atime: TimeLike, mtime: TimeLike): Promise<void>;
 
   /** Follow links and return false only for ENOENT. Other errors propagate. */
   exists(path: string): Promise<boolean>;
