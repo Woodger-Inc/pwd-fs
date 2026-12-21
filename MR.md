@@ -59,9 +59,11 @@ deploy().catch(console.error);
 - `move()` handles `EXDEV` by staging a copy beside the destination. It
   publishes the copy before deleting source entries. `rename()` retains
   its existing native behavior.
-- `watch()` provides an async iterator of context-relative changes. A
-  queue overflow or a missing filename requests a rescan. `checkPortability()`
-  identifies case collisions and Windows filename issues on every platform.
+- `watch()` reports context-relative changes. It requests a rescan when
+  the queue overflows or a filename is missing or ambiguous, including
+  when the watched directory and a child share a name.
+- `checkPortability()` identifies case collisions and Windows filename
+  issues on every platform.
 - `findUp()` locates project markers. `link()`, `truncate()`, `utimes()`
   and `statfs()` cover hard links, file length, timestamps and capacity.
 - `open()` returns a native file handle. `createWriteStream()` provides
@@ -84,6 +86,6 @@ On `ERR_FS_MOVE_INCOMPLETE` the destination is already published. Inspect
 the source before retrying. On `ERR_FS_SYNC_INCOMPLETE` inspect `applied`
 and `cause`, then create a fresh preview.
 
-[API reference](https://github.com/Woodger-Inc/pwd-fs/blob/c33a4909f069dd5a07f2d5b26984fe62be5d117a/readme.md#api-reference)
-· [Full changelog](https://github.com/Woodger-Inc/pwd-fs/blob/c33a4909f069dd5a07f2d5b26984fe62be5d117a/CHANGELOG.md#430---2026-12-21)
-· [Compare with v4.2.0](https://github.com/Woodger-Inc/pwd-fs/compare/v4.2.0...c33a4909f069dd5a07f2d5b26984fe62be5d117a)
+[API reference](https://github.com/Woodger-Inc/pwd-fs/blob/04a92e59021fe5250a3e804bde1ad4aab48b7ddb/readme.md#api-reference)
+· [Full changelog](https://github.com/Woodger-Inc/pwd-fs/blob/04a92e59021fe5250a3e804bde1ad4aab48b7ddb/CHANGELOG.md#430---2026-12-21)
+· [Compare with v4.2.0](https://github.com/Woodger-Inc/pwd-fs/compare/v4.2.0...04a92e59021fe5250a3e804bde1ad4aab48b7ddb)
