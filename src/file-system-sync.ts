@@ -25,6 +25,8 @@ import { tempFileSync } from './operations/temp-file';
 import { updateJsonSync, updateSync } from './operations/update';
 import { walkSync } from './operations/walk';
 import { writeSync } from './operations/write';
+import { manifestSync, verifySync } from './operations/manifest';
+import { diff, snapshotSync } from './operations/snapshot';
 import type { FileSystemSync, ReadOptions, TemporaryFileSystemSync } from './types';
 
 /** Capture an absolute base for blocking calls without changing the process working directory. */
@@ -86,6 +88,13 @@ export function createSync(pwd: string): FileSystemSync {
     },
     /** Allocate a disposable file directly in the working directory. */
     tempFile: prefix => tempFileSync(temporaryPrefix(pwd, prefix, 'file')),
+    /** Capture stable path order independently of native readdir order. */
+    snapshot: (dir = '.', options) => snapshotSync(resolve(dir), options),
+    diff,
+    /** Produce the same manifest on both interfaces. */
+    manifest: (dir = '.', options) => manifestSync(resolve(dir), options),
+    /** Validate the manifest before reading the selected root. */
+    verify: (expected, dir = '.', options) => verifySync(expected, resolve(dir), options),
     /** Search the context and its ancestors for a project marker. */
     findUp: (name, options) => findUpSync(pwd, name, options),
     /** Inspect the filesystem containing this directory or a selected path. */

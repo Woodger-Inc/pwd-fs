@@ -4,6 +4,14 @@ import type { AccessMode, Directory, FileSystemPaths, FindUpOptions, MkdirOption
 import type { JsonUpdateOptions, JsonWriteOptions, SyncDecoder } from './json';
 import type { EqualsOptions, HashOptions, ReadOptions } from './read';
 import type {
+  DirectorySnapshot,
+  Manifest,
+  ScanOptions,
+  SnapshotChange,
+  SnapshotOptions,
+  VerificationResult
+} from './snapshot';
+import type {
   ChownOptions,
   GlobOptions,
   PermissionOptions,
@@ -33,6 +41,18 @@ export interface FileSystemSync extends FileSystemPaths {
 
   /** Collect matching paths relative to pwd using Node.js glob patterns. */
   glob(pattern: string | readonly string[], options?: GlobOptions): string[];
+
+  /** Capture sorted descendants relative to the selected directory, preserving links. */
+  snapshot(path?: string, options?: SnapshotOptions): DirectorySnapshot;
+
+  /** Compare two captured listings immediately, without reading the filesystem. */
+  diff(before: DirectorySnapshot, after: DirectorySnapshot): readonly SnapshotChange[];
+
+  /** Generate a reproducible, JSON-compatible SHA-256 manifest. */
+  manifest(path?: string, options?: ScanOptions): Manifest;
+
+  /** Validate an expected manifest and report missing, unexpected and modified paths. */
+  verify(expected: unknown, path?: string, options?: ScanOptions): VerificationResult;
 
   /** Search from pwd through stopAt inclusively. Return an absolute path or undefined. */
   findUp(name: string, options?: FindUpOptions): string | undefined;

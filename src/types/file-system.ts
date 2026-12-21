@@ -12,6 +12,14 @@ import type {
   ReadStreamOptions
 } from './read';
 import type {
+  DirectorySnapshot,
+  Manifest,
+  ScanOptions,
+  SnapshotChange,
+  SnapshotOptions,
+  VerificationResult
+} from './snapshot';
+import type {
   ChownOptions,
   GlobOptions,
   PermissionOptions,
@@ -51,6 +59,18 @@ export interface FileSystem extends FileSystemPaths {
 
   /** Yield matching paths relative to pwd using Node.js glob patterns. */
   glob(pattern: string | readonly string[], options?: GlobOptions): AsyncIterableIterator<string>;
+
+  /** Capture sorted descendants relative to the selected directory, preserving links. */
+  snapshot(path?: string, options?: SnapshotOptions): Promise<DirectorySnapshot>;
+
+  /** Compare two captured listings immediately, without reading the filesystem. */
+  diff(before: DirectorySnapshot, after: DirectorySnapshot): readonly SnapshotChange[];
+
+  /** Generate a reproducible, JSON-compatible SHA-256 manifest. */
+  manifest(path?: string, options?: ScanOptions): Promise<Manifest>;
+
+  /** Validate an expected manifest and report missing, unexpected and modified paths. */
+  verify(expected: unknown, path?: string, options?: ScanOptions): Promise<VerificationResult>;
 
   /** Search from pwd through stopAt inclusively. Return an absolute path or undefined. */
   findUp(name: string, options?: FindUpOptions): Promise<string | undefined>;

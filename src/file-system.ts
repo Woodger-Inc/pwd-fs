@@ -29,6 +29,8 @@ import { tempFile } from './operations/temp-file';
 import { update, updateJson } from './operations/update';
 import { walk } from './operations/walk';
 import { write } from './operations/write';
+import { manifest, verify } from './operations/manifest';
+import { diff, snapshot } from './operations/snapshot';
 import type { FileSystem, ReadOptions, TemporaryFileSystem } from './types';
 
 /**
@@ -108,6 +110,19 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     /** Allocate a disposable file directly in the working directory. */
     async tempFile(prefix) {
       return tempFile(temporaryPrefix(pwd, prefix, 'file'));
+    },
+    /** Resolve the starting directory while keeping listing paths relative to it. */
+    async snapshot(dir = '.', options) {
+      return snapshot(resolve(dir), options);
+    },
+    diff,
+    /** Produce a content listing without timestamps or root path. */
+    async manifest(dir = '.', options) {
+      return manifest(resolve(dir), options);
+    },
+    /** Scan a caller-selected directory independently of the input manifest. */
+    async verify(expected, dir = '.', options) {
+      return verify(expected, resolve(dir), options);
     },
     /** Search the context and its ancestors for a project marker. */
     findUp: (name, options) => findUp(pwd, name, options),
