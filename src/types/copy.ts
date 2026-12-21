@@ -32,3 +32,12 @@ export interface CopyToOptions extends CopyOptions {
   /** Create missing destination parents using the process umask. Defaults to false. */
   parents?: boolean;
 }
+
+/** Rename directly or stage a copy when the two paths are on different filesystems. */
+export interface MoveOptions extends TraversalOptions {
+  /** Allow replacement where the platform supports rename over the destination. */
+  overwrite?: boolean;
+
+  /** Create missing parent directories at the destination. Defaults to false. */
+  parents?: boolean;
+}

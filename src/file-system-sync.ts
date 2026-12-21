@@ -16,6 +16,7 @@ import { findUpSync } from './operations/find-up';
 import { globSync } from './operations/glob';
 import { jsonReaderSync, serialize } from './operations/json';
 import { mkdirSync } from './operations/mkdir';
+import { moveSync } from './operations/move';
 import { chmodSync, chownSync } from './operations/permissions';
 import { bufferOptions, readLinesSync, textOptions } from './operations/read';
 import { removeSync } from './operations/remove';
@@ -163,6 +164,8 @@ export function createSync(pwd: string): FileSystemSync {
     copyTo(source, dest, options) {
       copySync(pwd, resolve(source), resolve(dest), options, options?.parents);
     },
+    /** Preserve the source until a cross-device copy has been published. */
+    move: (source, dest, options) => moveSync(pwd, resolve(source), resolve(dest), options),
     /** Resolve both endpoints against the same directory and retain native rename semantics. */
     rename: (source, dest) => fs.renameSync(resolve(source), resolve(dest)),
     /** Supply the working directory separately so removal can protect it and its ancestors. */

@@ -1,6 +1,6 @@
 import type { ReadStream, Stats, StatsFs, TimeLike, WriteStream } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
-import type { CopyOptions, CopyToOptions } from './copy';
+import type { CopyOptions, CopyToOptions, MoveOptions } from './copy';
 import type { AccessMode, Directory, FileSystemPaths, FindUpOptions, MkdirOptions } from './directory';
 import type { FileSystemSync } from './file-system-sync';
 import type { Decoder, JsonUpdateOptions, JsonWriteOptions } from './json';
@@ -170,6 +170,9 @@ export interface FileSystem extends FileSystemPaths {
    * ERR_FS_PATH_OVERLAP.
    */
   copyTo(source: string, destination: string, options?: CopyToOptions): Promise<void>;
+
+  /** Move an entry across filesystems. Existing destinations require overwrite. */
+  move(source: string, destination: string, options?: MoveOptions): Promise<void>;
 
   /** Move an entry to an exact destination path using the filesystem rename operation. */
   rename(source: string, destination: string): Promise<void>;

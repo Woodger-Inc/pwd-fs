@@ -19,6 +19,7 @@ import { findUp } from './operations/find-up';
 import { glob } from './operations/glob';
 import { jsonReader, serialize } from './operations/json';
 import { mkdir } from './operations/mkdir';
+import { move } from './operations/move';
 import { chmod, chown } from './operations/permissions';
 import { bufferOptions, openBlob, readLines, textOptions } from './operations/read';
 import { remove } from './operations/remove';
@@ -225,6 +226,10 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     /** Treat the second path as the exact destination of the copied entry. */
     async copyTo(source, destination, options) {
       await copy(pwd, resolve(source), resolve(destination), options, options?.parents);
+    },
+    /** Preserve the source until a cross-device copy has been published. */
+    async move(source, dest, options) {
+      await move(pwd, resolve(source), resolve(dest), options);
     },
     /** Resolve both endpoints against the same directory and retain native rename semantics. */
     async rename(source, destination) {
