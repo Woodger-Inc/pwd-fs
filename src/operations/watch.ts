@@ -28,6 +28,7 @@ export function watch(
   let subscription: Disposable | undefined;
   let directory: boolean | undefined;
   let closed = false;
+  let pendingError: unknown;
 
   /** Drain all pending reads and remove the signal listener on every exit. */
   function finish(error?: unknown) {
@@ -36,6 +37,7 @@ export function watch(
     subscription?.[Symbol.dispose]();
     watcher?.close();
     events.length = 0;
+    if (!readers.length) pendingError = error;
     for (const reader of readers.splice(0)) {
       if (error !== undefined) reader.reject(error);
       else reader.resolve(done);
@@ -88,19 +90,26 @@ export function watch(
   return {
     [Symbol.asyncIterator]() { return this; },
     next() {
-      if (closed) return Promise.resolve(done);
-      return new Promise<Result>((resolve, reject) => {
-        readers.push({ resolve, reject });
-        try {
-          if (!watcher) start();
-          drain();
-        }
-        catch (error) {
-          finish(error);
-        }
-      });
+      const reader = Promise.withResolvers<Result>();
+      // A native error may arrive while the consumer is processing the previous event.
+      if (closed) {
+        if (pendingError !== undefined) reader.reject(pendingError);
+        else reader.resolve(done);
+        pendingError = undefined;
+        return reader.promise;
+      }
+      readers.push(reader);
+      try {
+        if (!watcher) start();
+        drain();
+      }
+      catch (error) {
+        finish(error);
+      }
+      return reader.promise;
     },
     return() {
+      pendingError = undefined;
       finish();
       return Promise.resolve(done);
     }

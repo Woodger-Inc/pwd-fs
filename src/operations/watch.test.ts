@@ -77,6 +77,19 @@ describe('FileSystem.watch', { timeout: 5000 }, () => {
     assert.strictEqual(close.mock.callCount(), 2);
   });
 
+  it('delivers an error between reads once instead of ending silently', async t => {
+    await using root = await createTempFs();
+    const { events } = simulate(t);
+    const watcher = root.watch();
+    const pending = watcher.next();
+    events.emit('change', 'change', 'file');
+    await pending;
+    const error = new Error('watch failed');
+    events.emit('error', error);
+    await assert.rejects(watcher.next(), reason => reason === error);
+    assert((await watcher.next()).done);
+  });
+
   it('receives a native change and releases the subscription on return', async () => {
     await using root = await createTempFs();
     root.sync.write('file', 'initial');
