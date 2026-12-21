@@ -13,6 +13,27 @@ export type WriteData = WriteChunk | Iterable<WriteChunk> | AsyncIterable<WriteC
 /** Outcome of a text, binary or JSON write. */
 export type WriteResult = 'written' | 'unchanged';
 
+/** Options for direct output to a native Node.js write stream. */
+export interface WriteStreamOptions {
+  /** File open flag. Defaults to 'w'. Use 'a' to append or 'wx' for exclusive creation. */
+  flag?: string;
+
+  /** Permissions requested for a new file before the process umask. Defaults to 0o666. */
+  mode?: number;
+
+  /** First byte to write. Use 'r+' for positional writes to an existing file. */
+  start?: number;
+
+  /** Default encoding of string chunks. Defaults to UTF-8. */
+  encoding?: BufferEncoding;
+
+  /** Positive buffer threshold in bytes. */
+  highWaterMark?: number;
+
+  /** Check before opening and destroy the stream on cancellation. */
+  signal?: AbortSignal;
+}
+
 /** Read and replace existing text using the same encoding in both directions. */
 export type UpdateOptions = Pick<WriteOptions, 'encoding' | 'atomic' | 'ifChanged' | 'signal'>;
 

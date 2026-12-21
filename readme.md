@@ -109,7 +109,7 @@ with `import type`.
 | Create temporary directories | [`createTempFs`](#createtempfs), [`tempDir`](#tempdir) |
 | Work with a native file handle | [`open`](#open) |
 | Read and write files | [`read`](#read), [`readLines`](#readlines), [`readIfExists`](#readifexists), [`readBuffer`](#readbuffer), [`openBlob`](#openblob), [`write`](#write), [`update`](#update) |
-| Stream files | [`createReadStream`](#createreadstream), [streaming writes](#streaming-writes), [stream pipelines](#stream-pipelines) |
+| Stream files | [`createReadStream`](#createreadstream), [`createWriteStream`](#createwritestream), [streaming writes](#streaming-writes), [stream pipelines](#stream-pipelines) |
 | Hash and compare files | [`hash`](#hash), [`equals`](#equals) |
 | Parse and serialize JSON | [`readJson`](#readjson), [`readJsonIfExists`](#readjsonifexists), [`writeJson`](#writejson), [`updateJson`](#updatejson) |
 | Work with directories | [`mkdir`](#mkdir), [`readdir`](#readdir), [`walk`](#walk), [`glob`](#glob) |
@@ -128,11 +128,11 @@ See also [copy options](#copy-options), [link policies](#symbolic-link-policies)
 
 - `fs` denotes a `FileSystem` returned by `createFs()`. Use `await` for a
   promise and `for await...of` for an async iterator. [`createReadStream`](#createreadstream)
-  returns a Node.js stream immediately.
+  and [`createWriteStream`](#createwritestream) return Node.js streams immediately.
 - `fs.sync` is a `FileSystemSync`. It returns values directly and throws
   on failure. Synchronous I/O blocks the event loop. Only the async
-  interface supports [`open`](#open), `createReadStream`, [`openBlob`](#openblob) and
-  [streaming writes](#streaming-writes).
+  interface supports [`open`](#open), `createReadStream`, `createWriteStream`,
+  [`openBlob`](#openblob) and [streaming writes](#streaming-writes).
 - `at` and `resolve` return immediately on either interface. `readLines`, `walk`
   and asynchronous `glob` return lazy iterators. I/O errors surface
   as you consume them. `sync.glob` returns an array.
@@ -410,6 +410,49 @@ happens asynchronously. Start consuming the stream right away or attach an
 `error` listener to handle failures such as `ENOENT`. The stream closes its
 file on completion or error. Call `stream.destroy()` if you abandon it.
 
+#### `createWriteStream`
+
+`createWriteStream(path: string, options?: BufferEncoding | WriteStreamOptions)`
+→ `WriteStream`
+
+Returns a native [Node.js write stream](https://nodejs.org/docs/latest-v24.x/api/fs.html#fscreatewritestreampath-options)
+for direct output under the usual context path rules. The parent must
+exist. Pass the stream to `pipeline()` or call `end()` and await
+`finished()` from `node:stream/promises`. The stream owns its descriptor
+and closes it on completion or error. Call `destroy()` if you abandon it.
+
+| `WriteStreamOptions` | Default | Meaning |
+| --- | --- | --- |
+| `flag?: string` | `'w'` | Truncate on open. Use `'a'` to append, `'wx'` for exclusive creation or `'r+'` to update an existing file. |
+| `mode?: number` | `0o666` | Permissions requested for a new file before the process umask. |
+| `start?: number` | Omitted | Byte offset for positional writes. Use with `'r+'` to preserve surrounding bytes. |
+| `encoding?: BufferEncoding` | `'utf8'` | Encode string chunks. A string option is shorthand for this field. |
+| `highWaterMark?: number` | Node.js default | Positive safe integer controlling the buffer threshold in bytes. |
+| `signal?: AbortSignal` | Omitted | Reject an already cancelled request synchronously. Later cancellation destroys the stream. |
+
+```ts
+import { pipeline } from 'node:stream/promises';
+import { createGzip } from 'node:zlib';
+import { createTempFs } from 'pwd-fs';
+
+async function compress() {
+  await using files = await createTempFs();
+  await files.write('app.log', 'started\nfinished\n');
+  await pipeline(
+    files.createReadStream('app.log'),
+    createGzip(),
+    files.createWriteStream('app.log.gz', { flag: 'wx' })
+  );
+}
+
+compress().catch(console.error);
+```
+
+An invalid offset or buffer threshold throws immediately. Opening errors
+such as `ENOENT` and `EEXIST` arrive through the stream. A direct write
+can leave a partial file on failure. For parent creation, atomic replacement
+or conditional output, pass the last stage to [`write()`](#stream-pipelines).
+
 #### `openBlob`
 
 `openBlob(path: string, options?: OpenBlobOptions)` → `Promise<Blob>`
@@ -660,10 +703,10 @@ passes the transformed chunks to `write()` and returns its result.
 |     Source     | ---> |   Transform    | ---> |  Destination   |
 |                |      |                |      |                |
 +----------------+      +----------------+      +----------------+
-createReadStream()      Transform               write()
-readLines()             AsyncGenerator          atomic
-openBlob()                                      parents
-  -> blob.stream()                              signal
+createReadStream()      Transform               createWriteStream()
+readLines()             AsyncGenerator          write()
+openBlob()                                        atomic, ifChanged
+  -> blob.stream()                                parents, signal
 ```
 
 This example compresses a log without loading the entire file into memory.

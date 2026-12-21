@@ -1,4 +1,4 @@
-import type { ReadStream, Stats } from 'node:fs';
+import type { ReadStream, Stats, WriteStream } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import type { CopyOptions, CopyToOptions } from './copy';
 import type { AccessMode, Directory, FileSystemPaths, MkdirOptions } from './directory';
@@ -20,7 +20,14 @@ import type {
   WalkEntry,
   WalkOptions
 } from './traversal';
-import type { UpdateOptions, Updater, WriteData, WriteOptions, WriteResult } from './write';
+import type {
+  UpdateOptions,
+  Updater,
+  WriteData,
+  WriteOptions,
+  WriteResult,
+  WriteStreamOptions
+} from './write';
 
 /** An immutable directory context with asynchronous I/O and a synchronous view. */
 export interface FileSystem extends FileSystemPaths {
@@ -83,6 +90,9 @@ export interface FileSystem extends FileSystemPaths {
 
   /** Return a native file stream immediately. Open and read errors surface on the stream. */
   createReadStream(path: string, options?: BufferEncoding | ReadStreamOptions): ReadStream;
+
+  /** Return a native write stream immediately. Direct writes may leave partial output. */
+  createWriteStream(path: string, options?: BufferEncoding | WriteStreamOptions): WriteStream;
 
   /** Open a file-backed Blob. Keep the file available and unchanged until reading finishes. */
   openBlob(path: string, options?: OpenBlobOptions): Promise<Blob>;

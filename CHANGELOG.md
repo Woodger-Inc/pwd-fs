@@ -18,6 +18,9 @@ dates correspond to the commits referenced by those tags.
   identical destinations without consuming the source twice.
 - `FileSystem.open()` returns a native Node.js `FileHandle` for a path
   resolved against the calling context.
+- `FileSystem.createWriteStream()` returns a native Node.js `WriteStream`
+  for direct output and pipelines. It checks cancellation before opening
+  the destination.
 
 ## [4.2.0] - 2026-12-20
 

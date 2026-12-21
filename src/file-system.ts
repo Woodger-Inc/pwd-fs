@@ -19,8 +19,9 @@ import { glob } from './operations/glob';
 import { jsonReader, serialize } from './operations/json';
 import { mkdir } from './operations/mkdir';
 import { chmod, chown } from './operations/permissions';
-import { bufferOptions, createReadStream, openBlob, readLines, textOptions } from './operations/read';
+import { bufferOptions, openBlob, readLines, textOptions } from './operations/read';
 import { remove } from './operations/remove';
+import { createReadStream, createWriteStream } from './operations/streams';
 import { symlink } from './operations/symlink';
 import { update, updateJson } from './operations/update';
 import { walk } from './operations/walk';
@@ -147,6 +148,8 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     },
     /** Return the stream immediately so the caller can attach an error handler. */
     createReadStream: (file, options) => createReadStream(resolve(file), options),
+    /** Let the native stream own the destination descriptor and handle backpressure. */
+    createWriteStream: (file, options) => createWriteStream(resolve(file), options),
     /** Bind the Blob to the resolved path without reading the file into memory. */
     async openBlob(file, options) {
       return openBlob(resolve(file), options);
