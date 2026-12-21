@@ -11,8 +11,12 @@ dates correspond to the commits referenced by those tags.
 
 ## [Unreleased]
 
-If you implement or mock `FileSystem`, add `open()`, `createWriteStream()`
-and `tempFile()`. Implementations of `FileSystemSync` also need `tempFile()`.
+## [4.3.0] - 2026-12-21
+
+The minimum Node.js version remains 24.8.0. If you implement or mock
+`FileSystem` or `FileSystemSync`, add the methods below to both interfaces
+except `open()`, `createWriteStream()` and `watch()`, which are async-only.
+The existing `rename()` and `sync.write()` contracts are unchanged.
 
 ### Added
 
@@ -26,7 +30,22 @@ and `tempFile()`. Implementations of `FileSystemSync` also need `tempFile()`.
   the destination.
 - `tempFile()` creates an exclusive temporary file in the current context.
   Use `await using` or the synchronous `using` form to close and remove it
-  on block exit.
+  on block exit. The package exports `TemporaryFile`, `TemporaryFileSync`
+  and `WriteStreamOptions`.
+- `move()` stages a copy beside the destination when a native rename
+  fails with `EXDEV`. It reports incomplete source cleanup separately.
+- `link()`, `truncate()`, `utimes()` and `statfs()` expose hard links, file
+  length, access and modification times, and filesystem capacity.
+- `findUp()` locates the nearest named entry through an optional ancestor.
+- `snapshot()` and `diff()` compare directory trees by metadata or content.
+  `manifest()` produces a versioned SHA-256 listing and `verify()` reports
+  missing, unexpected and modified paths.
+- `planChanges()` previews a one-way directory sync. `syncTo()` applies
+  changes directly. Pruning is opt-in and preserves excluded entries.
+- Async `watch()` reports context-relative changes and requests a rescan
+  for unidentifiable events or a queue overflow.
+- `checkPortability()` reports sibling case collisions and filenames that
+  can cause problems on Windows.
 
 ## [4.2.0] - 2026-12-20
 
@@ -643,7 +662,8 @@ for API replacements and changes to file permissions and recursive operations.
 - Added promise-based file operations and recursive helpers for permissions,
   copying, removal, and directory creation.
 
-[Unreleased]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.2.0...HEAD
+[Unreleased]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.0...HEAD
+[4.3.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.2.0...v4.3.0
 [4.2.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.1.0...v4.2.0
 [4.1.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v3.5.10...v4.0.0

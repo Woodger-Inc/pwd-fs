@@ -1,14 +1,12 @@
 # Roadmap
 
-The [4.2.0 release notes](../CHANGELOG.md#420---2026-12-20) cover the changes
-since 4.1.0. For upgrades from 3.x, start with the
+The [4.3.0 release notes](../CHANGELOG.md#430---2026-12-21) cover the changes
+since 4.2.0. For upgrades from 3.x, start with the
 [4.0 migration guide](./migration-3-to-4.md).
 
-## In Development for 4.3
+## Implemented in 4.3
 
-These features are implemented on the development branch. See the
-[unreleased changes](../CHANGELOG.md#unreleased) for updates to the
-TypeScript interfaces.
+Version 4.3 brings together the remaining 4.x features in one release.
 
 ### Conditional Streaming Writes
 
@@ -29,31 +27,23 @@ destination. The API guide includes the algorithm and disk space requirements.
   the calling directory. Use `await using` or `using` to close and remove
   the file on scope exit.
 
-## Proposed Releases
+### File Operations and Project Discovery
 
-The versions below describe the proposed order of work. Method names and
-release targets may change. Each step should follow the existing
-[platform guarantees](./standards.md) on Linux, macOS and Windows.
+- [`move()`](../readme.md#move) falls back to a staged copy on `EXDEV`.
+  [`rename()`](../readme.md#rename) retains native filesystem behavior.
+- [`link()`](../readme.md#link), [`truncate()`](../readme.md#truncate),
+  [`utimes()`](../readme.md#utimes) and [`statfs()`](../readme.md#statfs)
+  cover hard links, file length, timestamps and filesystem capacity.
+- [`findUp()`](../readme.md#findup) searches for a named entry from the
+  current context through an optional ancestor.
 
-### 4.4 — File Operations and Project Discovery
+### Directory Snapshots and Verification
 
-- Add `move()` for moves across filesystems. Keep [`rename()`](../readme.md#rename)
-  available for callers who need native rename semantics. On `EXDEV`,
-  complete the copy before removing the source. Define how to report a
-  successful copy followed by a failed removal.
-- Add `link()` for hard links, `truncate()` for file length, `utimes()` for
-  timestamps and `statfs()` for filesystem capacity.
-- Let `findUp()` locate a project marker such as `package.json` by walking
-  up from the current context to a caller-defined boundary.
-
-### 4.5 — Directory Snapshots and Verification
-
-- Use `snapshot()` to record relative paths, entry types and selected
-  metadata. Support content hashes when byte-level verification matters.
-- Compare two snapshots with `diff()` to identify additions, removals,
-  modifications and changes in entry type.
-- Export a reproducible `manifest()` for build output and use `verify()`
-  to report missing, unexpected or modified files.
+[`snapshot()`](../readme.md#snapshot) records relative paths, entry types
+and optional file hashes. [`diff()`](../readme.md#diff) identifies added,
+removed and modified entries and changes in type. A reproducible
+[`manifest()`](../readme.md#manifest) lets [`verify()`](../readme.md#verify)
+check a build artifact against a saved listing.
 
 The same comparison can drive a preview or an incremental copy. A watcher
 can request a fresh snapshot after it misses events.
@@ -78,31 +68,25 @@ can request a fresh snapshot after it misses events.
     Preview changes    Apply changes
 ```
 
-### 4.6 — Incremental Directory Synchronization
+### Incremental Directory Synchronization
 
-- Preview the paths to create, update or remove with `planChanges()`
-  without writing to disk. Let callers inspect and apply the same plan.
-- Use `syncTo()` to copy only changed entries into another context.
-  Keep destination-only entries by default. Require explicit pruning
-  and protect excluded paths from removal.
-- Define how to handle changes since the preview, report partial progress
-  and resume after cancellation.
+[`planChanges()`](../readme.md#planchanges) previews a one-way directory
+sync and rechecks both trees before applying it. [`syncTo()`](../readme.md#syncto)
+copies changed entries immediately. Both preserve destination-only entries
+by default. Explicit pruning protects excluded paths. A new plan can resume
+work after a partial failure.
 
-### 4.7 — File Watching
+### File Watching and Portability
 
-Expose `watch()` as a cancellable async iterator of changes relative to
-the context. Report a rename only when both paths can be identified.
-If events are lost or a queue overflows, signal the need for a rescan
-and let callers reconcile snapshots with `diff()`.
+- [`watch()`](../readme.md#watch) provides a cancellable async iterator.
+  An overflow or an unidentified path requests a fresh scan.
+- [`checkPortability()`](../readme.md#checkportability) reports sibling
+  case collisions, Windows device names, invalid characters and names
+  ending with dots or spaces.
 
-### 4.8 — Portability Checks
+## Proposed for 5.0
 
-Use `checkPortability()` to identify names that may conflict when a tree
-moves between platforms. Start with case collisions, reserved Windows
-names, trailing dots and trailing spaces. Report the affected paths and
-reasons so build scripts and a possible CLI can use the same checks.
-
-### 5.0 — Filesystem Adapters and Batches
+### Filesystem Adapters and Batches
 
 - Separate the directory context from the storage implementation. Add an
   in-memory filesystem for tests and run the shared contract suite against
