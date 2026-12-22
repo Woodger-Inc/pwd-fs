@@ -4,9 +4,9 @@
  * share classification and cycle checks but control their own lazy descent.
  */
 
-import fs, { type BigIntStats, type Dirent } from 'node:fs';
-import fsp from 'node:fs/promises';
+import type { BigIntStats, Dirent } from 'node:fs';
 import path from 'node:path';
+import type { FileSystemAdapter } from '../adapters/adapter';
 import type { EntryType, SymlinkPolicy, TraversalOptions } from '../types';
 import { normalizeError } from './normalize-error';
 import { ignoreMissing } from './paths';
@@ -39,14 +39,14 @@ interface Visitor<T> {
 }
 
 /** Keep device and inode numbers exact so distinct 64-bit file IDs cannot look like a cycle. */
-export function statEntry(file: string, symlinks: SymlinkPolicy) {
-  const stat = symlinks === 'follow' ? fsp.stat : fsp.lstat;
+export function statEntry(io: FileSystemAdapter, file: string, symlinks: SymlinkPolicy) {
+  const stat = symlinks === 'follow' ? io.promises.stat : io.promises.lstat;
   return stat(file, { bigint: true });
 }
 
 /** Apply the same link policy and preserve the full file ID during synchronous traversal. */
-export function statEntrySync(file: string, symlinks: SymlinkPolicy) {
-  const stat = symlinks === 'follow' ? fs.statSync : fs.lstatSync;
+export function statEntrySync(io: FileSystemAdapter, file: string, symlinks: SymlinkPolicy) {
+  const stat = symlinks === 'follow' ? io.fs.statSync : io.fs.lstatSync;
   return stat(file, { bigint: true });
 }
 
@@ -87,6 +87,7 @@ export function checkConcurrency(concurrency = 8) {
 
 /** Share one concurrency budget across branches and drain active work before reporting failure. */
 export async function traverse(
+  io: FileSystemAdapter,
   root: string,
   options: TreeOptions,
   visitor: Visitor<Promise<boolean | void>>
@@ -113,7 +114,7 @@ export async function traverse(
     check();
     if (parents.length && visitor.includeChild?.(file) === false) return;
 
-    const stats = await statEntry(file, symlinks);
+    const stats = await statEntry(io, file, symlinks);
     if (symlinks === 'skip' && stats.isSymbolicLink()) return;
 
     const entry = { path: file, stats, depth: parents.length };
@@ -123,7 +124,7 @@ export async function traverse(
     if (recursive && stats.isDirectory()) {
       const ancestors = descend(entry, parents);
       check();
-      const items = await fsp.readdir(file);
+      const items = await io.promises.readdir(file);
 
       // Split the parent's budget between siblings. No worker holds a slot
       // while waiting for a child to acquire one.
@@ -163,7 +164,12 @@ export async function traverse(
 }
 
 /** Process siblings serially with the same entry selection and cycle rules as async traversal. */
-export function traverseSync(root: string, options: TreeOptions, visitor: Visitor<boolean | void>) {
+export function traverseSync(
+  io: FileSystemAdapter,
+  root: string,
+  options: TreeOptions,
+  visitor: Visitor<boolean | void>
+) {
   const { signal, symlinks = 'preserve', recursive = true } = options;
   checkPolicy(symlinks);
 
@@ -172,7 +178,7 @@ export function traverseSync(root: string, options: TreeOptions, visitor: Visito
     signal?.throwIfAborted();
     if (parents.length && visitor.includeChild?.(file) === false) return;
 
-    const stats = statEntrySync(file, symlinks);
+    const stats = statEntrySync(io, file, symlinks);
     if (symlinks === 'skip' && stats.isSymbolicLink()) return;
 
     const entry = { path: file, stats, depth: parents.length };
@@ -180,7 +186,7 @@ export function traverseSync(root: string, options: TreeOptions, visitor: Visito
 
     if (recursive && stats.isDirectory()) {
       const ancestors = descend(entry, parents);
-      for (const item of fs.readdirSync(file)) {
+      for (const item of io.fs.readdirSync(file)) {
         visit(path.join(file, item), ancestors);
       }
     }

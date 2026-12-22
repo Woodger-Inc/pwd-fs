@@ -4,8 +4,9 @@
  * link handling, replacement and final directory modes.
  */
 
-import fs from 'node:fs';
-import fsp from 'node:fs/promises';
+import { constants } from 'node:fs';
+import type fs from 'node:fs';
+import type { FileSystemAdapter } from '../adapters/adapter';
 import { openSync } from '../internal/open-sync';
 import { ignoreMissing } from '../internal/paths';
 import type { Entry } from '../internal/traversal';
@@ -18,40 +19,50 @@ function copyMode(entry: Entry, umask = 0) {
 // Let the OS apply its creation mask. Reading process.umask() would temporarily
 // change the mask for every thread. Populate directories with owner access,
 // then restore the effective source permissions in the traversal's leave step.
-export async function createDirectory(entry: Entry, dest: string, umask?: number) {
+export async function createDirectory(
+  io: FileSystemAdapter,
+  entry: Entry,
+  dest: string,
+  umask?: number
+) {
   const mode = copyMode(entry, umask);
-  await fsp.mkdir(dest, { mode: umask === undefined ? mode : 0o700 });
+  await io.promises.mkdir(dest, { mode: umask === undefined ? mode : 0o700 });
 
-  const created = (await fsp.lstat(dest)).mode & 0o777;
-  if (created !== 0o700) await fsp.chmod(dest, 0o700);
+  const created = (await io.promises.lstat(dest)).mode & 0o777;
+  if (created !== 0o700) await io.promises.chmod(dest, 0o700);
 
   return umask === undefined ? mode & created : mode;
 }
 
 /** Reserve owner access for population and return the mode to apply after visiting children. */
-export function createDirectorySync(entry: Entry, dest: string, umask?: number) {
+export function createDirectorySync(
+  io: FileSystemAdapter,
+  entry: Entry,
+  dest: string,
+  umask?: number
+) {
   const mode = copyMode(entry, umask);
-  fs.mkdirSync(dest, { mode: umask === undefined ? mode : 0o700 });
+  io.fs.mkdirSync(dest, { mode: umask === undefined ? mode : 0o700 });
 
-  const created = fs.lstatSync(dest).mode & 0o777;
-  if (created !== 0o700) fs.chmodSync(dest, 0o700);
+  const created = io.fs.lstatSync(dest).mode & 0o777;
+  if (created !== 0o700) io.fs.chmodSync(dest, 0o700);
 
   return umask === undefined ? mode & created : mode;
 }
 
 // copyFile can restore the source permissions independently of the process
 // umask. Open exclusively with the requested mode before writing any data.
-export async function copyFile(entry: Entry, dest: string, umask?: number) {
+export async function copyFile(io: FileSystemAdapter, entry: Entry, dest: string, umask?: number) {
   if (process.platform === 'win32' || !entry.stats.isFile()) {
-    await fsp.copyFile(entry.path, dest, fs.constants.COPYFILE_EXCL);
-    if (umask !== undefined && process.platform === 'win32') await fsp.chmod(dest, 0o666 & ~umask);
+    await io.promises.copyFile(entry.path, dest, constants.COPYFILE_EXCL);
+    if (umask !== undefined && process.platform === 'win32') await io.promises.chmod(dest, 0o666 & ~umask);
     return;
   }
 
-  await using source = await fsp.open(entry.path, 'r');
+  await using source = await io.promises.open(entry.path, 'r');
   // A filter can change the source between traversal and opening the file.
   const mode = copyMode(entry, umask) & (await source.stat()).mode;
-  const target = await fsp.open(dest, 'wx', mode);
+  const target = await io.promises.open(dest, 'wx', mode);
 
   try {
     await using output = target;
@@ -59,37 +70,37 @@ export async function copyFile(entry: Entry, dest: string, umask?: number) {
     if (umask !== undefined) await output.chmod(mode);
   }
   catch (reason) {
-    await fsp.rm(dest, { force: true });
+    await io.promises.rm(dest, { force: true });
     throw reason;
   }
 }
 
 /** Copy in bounded chunks on POSIX and remove only destinations created by this transfer. */
-export function copyFileSync(entry: Entry, dest: string, umask?: number) {
+export function copyFileSync(io: FileSystemAdapter, entry: Entry, dest: string, umask?: number) {
   if (process.platform === 'win32' || !entry.stats.isFile()) {
-    fs.copyFileSync(entry.path, dest, fs.constants.COPYFILE_EXCL);
-    if (umask !== undefined && process.platform === 'win32') fs.chmodSync(dest, 0o666 & ~umask);
+    io.fs.copyFileSync(entry.path, dest, constants.COPYFILE_EXCL);
+    if (umask !== undefined && process.platform === 'win32') io.fs.chmodSync(dest, 0o666 & ~umask);
     return;
   }
 
-  using source = openSync(entry.path, 'r');
-  const mode = copyMode(entry, umask) & fs.fstatSync(source.fd).mode;
-  const target = openSync(dest, 'wx', mode);
+  using source = openSync(io, entry.path, 'r');
+  const mode = copyMode(entry, umask) & io.fs.fstatSync(source.fd).mode;
+  const target = openSync(io, dest, 'wx', mode);
 
   try {
     using output = target;
     const buffer = Buffer.allocUnsafe(64 * 1024);
 
     for (;;) {
-      const length = fs.readSync(source.fd, buffer);
+      const length = io.fs.readSync(source.fd, buffer);
       if (length === 0) break;
-      fs.writeFileSync(output.fd, buffer.subarray(0, length));
+      io.fs.writeFileSync(output.fd, buffer.subarray(0, length));
     }
 
-    if (umask !== undefined) fs.fchmodSync(output.fd, mode);
+    if (umask !== undefined) io.fs.fchmodSync(output.fd, mode);
   }
   catch (reason) {
-    fs.rmSync(dest, { force: true });
+    io.fs.rmSync(dest, { force: true });
     throw reason;
   }
 }
@@ -100,22 +111,22 @@ function linkType(stats: fs.Stats | undefined): fs.symlink.Type {
 }
 
 /** Preserve the stored target text even if the original link no longer resolves. */
-export async function copyLink(src: string, dest: string) {
-  const value = await fsp.readlink(src);
+export async function copyLink(io: FileSystemAdapter, src: string, dest: string) {
+  const value = await io.promises.readlink(src);
   let type: fs.symlink.Type | undefined;
 
   if (process.platform === 'win32') {
-    type = linkType(await fsp.stat(src).catch(ignoreMissing));
+    type = linkType(await io.promises.stat(src).catch(ignoreMissing));
   }
 
-  await fsp.symlink(value, dest, type);
+  await io.promises.symlink(value, dest, type);
 }
 
 /** Copy a link without requiring its target to exist on POSIX. */
-export function copyLinkSync(src: string, dest: string) {
+export function copyLinkSync(io: FileSystemAdapter, src: string, dest: string) {
   const type = process.platform === 'win32'
-    ? linkType(fs.statSync(src, { throwIfNoEntry: false }))
+    ? linkType(io.fs.statSync(src, { throwIfNoEntry: false }))
     : undefined;
 
-  fs.symlinkSync(fs.readlinkSync(src), dest, type);
+  io.fs.symlinkSync(io.fs.readlinkSync(src), dest, type);
 }

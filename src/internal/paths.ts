@@ -4,9 +4,8 @@
  * are permitted on the resolved paths.
  */
 
-import fs from 'node:fs';
-import fsp from 'node:fs/promises';
 import path from 'node:path';
+import type { FileSystemAdapter } from '../adapters/adapter';
 
 /** Build a temporary name prefix directly inside the requested directory. */
 export function temporaryPrefix(
@@ -59,12 +58,12 @@ export function contains(parent: string, entry: string) {
 
 // Paths passed here are absolute. Resolve aliases in the existing prefix
 // before creating anything under a missing directory.
-export async function realpathWithMissing(file: string) {
+export async function realpathWithMissing(io: FileSystemAdapter, file: string) {
   let current = file;
 
   for (;;) {
     try {
-      const resolved = await fsp.realpath(current);
+      const resolved = await io.promises.realpath(current);
       return path.join(resolved, path.relative(current, file));
     }
     catch (reason) {
@@ -77,12 +76,12 @@ export async function realpathWithMissing(file: string) {
 }
 
 /** Resolve the longest existing prefix and append the missing components unchanged. */
-export function realpathWithMissingSync(file: string) {
+export function realpathWithMissingSync(io: FileSystemAdapter, file: string) {
   let current = file;
 
   for (;;) {
     try {
-      const resolved = fs.realpathSync(current);
+      const resolved = io.fs.realpathSync(current);
       return path.join(resolved, path.relative(current, file));
     }
     catch (reason) {

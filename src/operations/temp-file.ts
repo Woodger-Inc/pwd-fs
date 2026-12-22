@@ -4,8 +4,8 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import fs from 'node:fs';
-import fsp from 'node:fs/promises';
+import type fs from 'node:fs';
+import type { FileSystemAdapter } from '../adapters/adapter';
 import { ifPresentSync, ignoreMissing } from '../internal/paths';
 import { writeSource } from '../internal/write-source';
 import type { TemporaryFile, TemporaryFileSync } from '../types';
@@ -21,23 +21,23 @@ function closedFile(path: string) {
 }
 
 /** Keep the handle private so disposal always owns the close operation. */
-export async function tempFile(prefix: string): Promise<TemporaryFile> {
+export async function tempFile(io: FileSystemAdapter, prefix: string): Promise<TemporaryFile> {
   const path = prefix + randomUUID();
-  const handle = await fsp.open(path, 'wx', 0o600);
+  const handle = await io.promises.open(path, 'wx', 0o600);
   let cleanup: Promise<void> | undefined;
 
   /** Close before unlinking and tolerate a file the caller has already moved. */
   async function dispose() {
     try {
       const owner = await handle.stat({ bigint: true });
-      const entry = await fsp.lstat(path, { bigint: true }).catch(ignoreMissing);
+      const entry = await io.promises.lstat(path, { bigint: true }).catch(ignoreMissing);
       if (!sameFile(owner, entry)) return;
     }
     finally {
       await handle.close();
     }
 
-    await fsp.unlink(path).catch(ignoreMissing);
+    await io.promises.unlink(path).catch(ignoreMissing);
   }
 
   return Object.freeze<TemporaryFile>({
@@ -56,9 +56,9 @@ export async function tempFile(prefix: string): Promise<TemporaryFile> {
 }
 
 /** Keep the blocking descriptor open across successive writes until disposal. */
-export function tempFileSync(prefix: string): TemporaryFileSync {
+export function tempFileSync(io: FileSystemAdapter, prefix: string): TemporaryFileSync {
   const path = prefix + randomUUID();
-  const fd = fs.openSync(path, 'wx', 0o600);
+  const fd = io.fs.openSync(path, 'wx', 0o600);
   let closed = false;
 
   return Object.freeze<TemporaryFileSync>({
@@ -66,22 +66,22 @@ export function tempFileSync(prefix: string): TemporaryFileSync {
     /** Continue writing at the descriptor's current position. */
     write(data) {
       if (closed) throw closedFile(path);
-      fs.writeFileSync(fd, data);
+      io.fs.writeFileSync(fd, data);
     },
     /** Close exactly once and remove only the original entry. */
     [Symbol.dispose]() {
       if (closed) return;
       closed = true;
       try {
-        const owner = fs.fstatSync(fd, { bigint: true });
-        const entry = ifPresentSync(() => fs.lstatSync(path, { bigint: true }));
+        const owner = io.fs.fstatSync(fd, { bigint: true });
+        const entry = ifPresentSync(() => io.fs.lstatSync(path, { bigint: true }));
         if (!sameFile(owner, entry)) return;
       }
       finally {
-        fs.closeSync(fd);
+        io.fs.closeSync(fd);
       }
 
-      ifPresentSync(() => fs.unlinkSync(path));
+      ifPresentSync(() => io.fs.unlinkSync(path));
     }
   });
 }

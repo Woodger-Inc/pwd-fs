@@ -4,10 +4,11 @@
  * handle traversal, replacement and other filesystem effects.
  */
 
-import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bindResolver, type FileSystemAdapter } from './adapters/adapter';
+import { nodeAdapter } from './adapters/node';
 import { createSync } from './file-system-sync';
 import { targetIn } from './internal/copy-paths';
 import { ignoreMissing, isMissing, temporaryPrefix } from './internal/paths';
@@ -61,9 +62,15 @@ export async function createTempFs(prefix?: string): Promise<TemporaryFileSystem
  */
 export function createFs(directory: string | URL = process.cwd()): FileSystem {
   const pwd = path.resolve(typeof directory === 'string' ? directory : fileURLToPath(directory));
+  return createContext(nodeAdapter, pwd);
+}
+
+/** Bind both interfaces and all derived contexts to the same storage instance. */
+export function createContext(io: FileSystemAdapter, pwd: string): FileSystem {
+  const fs = io.promises;
 
   /** Resolve against the captured directory, even if the process changes its working directory. */
-  const resolve = (file: string) => path.resolve(pwd, file);
+  const resolve = bindResolver(io, file => path.resolve(pwd, file));
 
   /** Translate only a missing target into undefined, following the final link. */
   async function statIfExists(file: string) {
@@ -97,48 +104,48 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
   return Object.freeze<FileSystem>({
     pwd,
     resolve,
-    sync: createSync(pwd),
+    sync: createSync(io, pwd),
     /** Derive an independent context without creating its directory. */
-    at: dir => createFs(resolve(dir)),
+    at: dir => createContext(io, resolve(dir)),
     /** Expose cleanup only on the newly allocated directory context. */
     async tempDir(prefix) {
       const dir = await fs.mkdtempDisposable(temporaryPrefix(pwd, prefix));
 
       return Object.freeze<TemporaryFileSystem>({
-        ...createFs(dir.path),
+        ...createContext(io, dir.path),
         /** Await recursive cleanup of this temporary directory at scope exit. */
         [Symbol.asyncDispose]: () => dir.remove()
       });
     },
     /** Allocate a disposable file directly in the working directory. */
     async tempFile(prefix) {
-      return tempFile(temporaryPrefix(pwd, prefix, 'file'));
+      return tempFile(io, temporaryPrefix(pwd, prefix, 'file'));
     },
     /** Resolve the starting directory while keeping listing paths relative to it. */
     async snapshot(dir = '.', options) {
-      return snapshot(resolve(dir), options);
+      return snapshot(io, resolve(dir), options);
     },
     diff,
     /** Produce a content listing without timestamps or root path. */
     async manifest(dir = '.', options) {
-      return manifest(resolve(dir), options);
+      return manifest(io, resolve(dir), options);
     },
     /** Scan a caller-selected directory independently of the input manifest. */
     async verify(expected, dir = '.', options) {
-      return verify(expected, resolve(dir), options);
+      return verify(io, expected, resolve(dir), options);
     },
     /** Bind both endpoints and capture a one-use preview. */
-    planChanges: (dest, options) => planChanges(pwd, dest, options),
+    planChanges: (dest, options) => planChanges(io, pwd, dest, options),
     /** Apply changes immediately without retaining a deferred preview. */
-    syncTo: (dest, options) => syncTo(pwd, dest, options),
+    syncTo: (dest, options) => syncTo(io, pwd, dest, options),
     /** Register the watcher on first iteration and report paths relative to pwd. */
-    watch: (dir = '.', options) => watch(pwd, resolve(dir), options),
+    watch: (dir = '.', options) => watch(io, pwd, resolve(dir), options),
     /** Scan names using the selected directory as the base for issue paths. */
     async checkPortability(dir = '.', options) {
-      return checkPortability(resolve(dir), options);
+      return checkPortability(io, resolve(dir), options);
     },
     /** Search the context and its ancestors for a project marker. */
-    findUp: (name, options) => findUp(pwd, name, options),
+    findUp: (name, options) => findUp(io, pwd, name, options),
     /** Inspect the filesystem containing this directory or a selected path. */
     async statfs(file = '.') {
       return fs.statfs(resolve(file));
@@ -189,75 +196,81 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     },
     /** Resolve the path once and transfer ownership of the native handle to the caller. */
     async open(file, flags, mode) {
-      return fs.open(resolve(file), flags, mode);
+      const target = resolve(file);
+      if (!io.openNative) {
+        throw Object.assign(new Error('Native file handles are unavailable on this filesystem'), {
+          code: 'ENOTSUP', path: target
+        });
+      }
+      return io.openNative(target, flags, mode);
     },
     read,
     /** Let the iterator open and close the file as the caller consumes lines. */
-    readLines: (file, options) => readLines(resolve(file), options),
+    readLines: (file, options) => readLines(io, resolve(file), options),
     readIfExists,
     /** Force a binary result regardless of text defaults. */
     async readBuffer(file, options) {
       return fs.readFile(resolve(file), bufferOptions(options));
     },
     /** Return the stream immediately so the caller can attach an error handler. */
-    createReadStream: (file, options) => createReadStream(resolve(file), options),
+    createReadStream: (file, options) => createReadStream(io, resolve(file), options),
     /** Let the native stream own the destination descriptor and handle backpressure. */
-    createWriteStream: (file, options) => createWriteStream(resolve(file), options),
+    createWriteStream: (file, options) => createWriteStream(io, resolve(file), options),
     /** Bind the Blob to the resolved path without reading the file into memory. */
     async openBlob(file, options) {
-      return openBlob(resolve(file), options);
+      return openBlob(io, resolve(file), options);
     },
     /** Hash the bytes of the resolved file without decoding its contents. */
     async hash(file, options) {
-      return hash(resolve(file), options);
+      return hash(io, resolve(file), options);
     },
     /** Resolve both files against this working directory. */
     async equals(left, right, options) {
-      return equals(resolve(left), resolve(right), options);
+      return equals(io, resolve(left), resolve(right), options);
     },
     /** Pass the final path to the writer so temporary files share its parent. */
     async write(file, data, options) {
-      return write(resolve(file), data, options);
+      return write(io, resolve(file), data, options);
     },
     /** Resolve before queuing so relative and absolute spellings share a turn. */
     async update(file, transform, options) {
-      return update(resolve(file), transform, options);
+      return update(io, resolve(file), transform, options);
     },
     readJson: jsonReader(read),
     readJsonIfExists: jsonReader(readIfExists),
     /** Serialize before the writer can create parents or replace an existing file. */
     async writeJson(file, value, options = {}) {
       const settings = jsonWriteOptions(options);
-      return write(resolve(file), serialize(value, options.spaces), settings);
+      return write(io, resolve(file), serialize(value, options.spaces), settings);
     },
     /** Share the text update queue for the entire JSON transformation. */
     async updateJson(file, decode, transform, options) {
-      return updateJson(resolve(file), decode, transform, options);
+      return updateJson(io, resolve(file), decode, transform, options);
     },
     readdir,
     /** Keep the iteration root separate from the base for returned paths. */
     async *walk(dir = '.', options) {
-      yield* walk(pwd, resolve(dir), options);
+      yield* walk(io, pwd, resolve(dir), options);
     },
     /** Keep patterns relative to pwd so wildcards reach the native glob engine unchanged. */
-    glob: (pattern, options) => glob(pwd, pattern, options),
+    glob: (pattern, options) => glob(io, pwd, pattern, options),
     /** Create the context directory itself when no subpath is provided. */
     async mkdir(dir = '.', options) {
-      await mkdir(resolve(dir), options);
+      await mkdir(io, resolve(dir), options);
     },
     /** Require an existing directory and keep the source basename in the destination context. */
     async copyInto(source, directory, options) {
       const src = resolve(source);
 
-      await copy(pwd, src, targetIn(src, directory, resolve), options);
+      await copy(io, pwd, src, targetIn(io, src, directory, resolve), options);
     },
     /** Treat the second path as the exact destination of the copied entry. */
     async copyTo(source, destination, options) {
-      await copy(pwd, resolve(source), resolve(destination), options, options?.parents);
+      await copy(io, pwd, resolve(source), resolve(destination), options, options?.parents);
     },
     /** Preserve the source until a cross-device copy has been published. */
     async move(source, dest, options) {
-      await move(pwd, resolve(source), resolve(dest), options);
+      await move(io, pwd, resolve(source), resolve(dest), options);
     },
     /** Resolve both endpoints against the same directory and retain native rename semantics. */
     async rename(source, destination) {
@@ -265,23 +278,23 @@ export function createFs(directory: string | URL = process.cwd()): FileSystem {
     },
     /** Supply the working directory separately so removal can protect it and its ancestors. */
     async remove(file, options) {
-      await remove(pwd, resolve(file), options);
+      await remove(io, pwd, resolve(file), options);
     },
     /** Request recursive removal of the contents while retaining the named directory. */
     async emptyDir(dir, options) {
-      await remove(pwd, resolve(dir), options, true);
+      await remove(io, pwd, resolve(dir), options, true);
     },
     /** Apply permissions to a single resolved path unless recursion is requested. */
     async chmod(file, mode, options) {
-      await chmod(resolve(file), mode, options);
+      await chmod(io, resolve(file), mode, options);
     },
     /** Keep omitted user and group IDs available for per-entry resolution. */
     async chown(file, options) {
-      await chown(resolve(file), options);
+      await chown(io, resolve(file), options);
     },
     /** Resolve the target from pwd even when the link lives in a subdirectory. */
     async symlink(target, link) {
-      await symlink(resolve(target), resolve(link));
+      await symlink(io, resolve(target), resolve(link));
     },
     /** Return the stored link text even if it is relative or dangling. */
     async readlink(link, { encoding } = {}) {

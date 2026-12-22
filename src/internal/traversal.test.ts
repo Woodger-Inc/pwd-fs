@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { nodeAdapter } from '../adapters/node';
 import { createTmpDir, removeFixtureTree } from '../test-utils';
 import { traverse, traverseSync } from './traversal';
 
@@ -16,7 +17,7 @@ describe('traverse', () => {
       const visited: string[] = [];
 
       for (const name of ['a', 'b', 'c']) fs.writeFileSync(path.join(root, name), '');
-      await visit(root, { concurrency: 1 }, {
+      await visit(nodeAdapter, root, { concurrency: 1 }, {
         ignoreMissing: true,
         includeChild(file) {
           visited.push(file);
@@ -42,7 +43,7 @@ describe('traverse', () => {
     let active = 0;
     let peak = 0;
     let files = 0;
-    await traverse(root, { concurrency: 2 }, {
+    await traverse(nodeAdapter, root, { concurrency: 2 }, {
       async enter({ stats }) {
         if (!stats.isFile()) return;
         files++;
@@ -66,7 +67,7 @@ describe('traverse', () => {
     let finished = 0;
     const failure = new Error('failed');
     const events = new EventEmitter();
-    const pending = traverse(root, { concurrency: 2 }, {
+    const pending = traverse(nodeAdapter, root, { concurrency: 2 }, {
       async enter({ stats }) {
         if (!stats.isFile()) return;
         if (++started === 1) {
@@ -86,7 +87,7 @@ describe('traverse', () => {
 
   it('validates the concurrency limit before traversal', async () => {
     for (const concurrency of [0, -1, 0.5, NaN]) {
-      await assert.rejects(traverse('.', { concurrency }, {}), RangeError);
+      await assert.rejects(traverse(nodeAdapter, '.', { concurrency }, {}), RangeError);
     }
   });
 });

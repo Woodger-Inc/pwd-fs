@@ -3,9 +3,8 @@
  * reads inside the traversal budget. Sort after traversal for stable output.
  */
 
-import fs from 'node:fs';
-import fsp from 'node:fs/promises';
 import path from 'node:path';
+import type { FileSystemAdapter } from '../adapters/adapter';
 import { exclusions } from '../internal/exclude';
 import { entryType, traversalOptions, traverse, traverseSync, type Entry } from '../internal/traversal';
 import type { DirectorySnapshot, SnapshotChange, SnapshotEntry, SnapshotOptions } from '../types';
@@ -60,14 +59,19 @@ function inventory(root: string, options: SnapshotOptions, onExclude?: (file: st
 }
 
 /** Capture selected metadata and optional digests using bounded asynchronous I/O. */
-export async function snapshot(root: string, options: SnapshotOptions = {}, onExclude?: (file: string) => void) {
+export async function snapshot(
+  io: FileSystemAdapter,
+  root: string,
+  options: SnapshotOptions = {},
+  onExclude?: (file: string) => void
+) {
   const { controls, includeChild, record, finish } = inventory(root, options, onExclude);
   const digest = options.hash;
-  await traverse(root, controls, {
+  await traverse(io, root, controls, {
     includeChild,
     async enter(entry) {
-      if (entry.depth && entry.stats.isSymbolicLink()) record(entry, await fsp.readlink(entry.path));
-      else if (entry.depth && digest && entry.stats.isFile()) record(entry, await hash(entry.path, controls));
+      if (entry.depth && entry.stats.isSymbolicLink()) record(entry, await io.promises.readlink(entry.path));
+      else if (entry.depth && digest && entry.stats.isFile()) record(entry, await hash(io, entry.path, controls));
       else record(entry);
     }
   });
@@ -75,13 +79,18 @@ export async function snapshot(root: string, options: SnapshotOptions = {}, onEx
 }
 
 /** Capture the same listing serially. */
-export function snapshotSync(root: string, options: SnapshotOptions = {}, onExclude?: (file: string) => void) {
+export function snapshotSync(
+  io: FileSystemAdapter,
+  root: string,
+  options: SnapshotOptions = {},
+  onExclude?: (file: string) => void
+) {
   const { controls, includeChild, record, finish } = inventory(root, options, onExclude);
-  traverseSync(root, controls, {
+  traverseSync(io, root, controls, {
     includeChild,
     enter(entry) {
-      if (entry.depth && entry.stats.isSymbolicLink()) record(entry, fs.readlinkSync(entry.path));
-      else if (entry.depth && options.hash && entry.stats.isFile()) record(entry, hashSync(entry.path, controls));
+      if (entry.depth && entry.stats.isSymbolicLink()) record(entry, io.fs.readlinkSync(entry.path));
+      else if (entry.depth && options.hash && entry.stats.isFile()) record(entry, hashSync(io, entry.path, controls));
       else record(entry);
     }
   });

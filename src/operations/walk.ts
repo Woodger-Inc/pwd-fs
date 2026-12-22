@@ -4,9 +4,9 @@
  * entries and detect cycles without scheduling work ahead of the consumer.
  */
 
-import fs, { type BigIntStats } from 'node:fs';
-import fsp from 'node:fs/promises';
+import type { BigIntStats } from 'node:fs';
 import path from 'node:path';
+import type { FileSystemAdapter } from '../adapters/adapter';
 import { exclusions } from '../internal/exclude';
 import {
   checkPolicy,
@@ -61,6 +61,7 @@ function ancestorsOfChildren(entry: Entry, parents: readonly BigIntStats[]) {
 
 /** Yield a directory before reading its children, so stopping early avoids further descent. */
 export async function* walk(
+  io: FileSystemAdapter,
   pwd: string,
   root: string,
   options: WalkOptions = {}
@@ -73,7 +74,7 @@ export async function* walk(
     signal?.throwIfAborted();
     if (parents.length && excluded(file)) return;
 
-    const stats = await statEntry(file, symlinks);
+    const stats = await statEntry(io, file, symlinks);
     signal?.throwIfAborted();
     if (symlinks === 'skip' && stats.isSymbolicLink()) return;
 
@@ -87,7 +88,7 @@ export async function* walk(
 
     signal?.throwIfAborted();
     if (ancestors && entry.depth < maxDepth) {
-      for (const name of await fsp.readdir(file)) {
+      for (const name of await io.promises.readdir(file)) {
         yield* visit(path.join(file, name), ancestors);
       }
     }
@@ -98,6 +99,7 @@ export async function* walk(
 
 /** Traverse lazily in native sibling order without allocating a list of all descendants. */
 export function* walkSync(
+  io: FileSystemAdapter,
   pwd: string,
   root: string,
   options: WalkOptions = {}
@@ -110,7 +112,7 @@ export function* walkSync(
     signal?.throwIfAborted();
     if (parents.length && excluded(file)) return;
 
-    const stats = statEntrySync(file, symlinks);
+    const stats = statEntrySync(io, file, symlinks);
     if (symlinks === 'skip' && stats.isSymbolicLink()) return;
 
     const entry = { path: file, depth: parents.length, stats };
@@ -123,7 +125,7 @@ export function* walkSync(
 
     signal?.throwIfAborted();
     if (ancestors && entry.depth < maxDepth) {
-      for (const name of fs.readdirSync(file)) {
+      for (const name of io.fs.readdirSync(file)) {
         yield* visit(path.join(file, name), ancestors);
       }
     }

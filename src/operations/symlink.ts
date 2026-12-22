@@ -4,23 +4,22 @@
  * in the copy operation.
  */
 
-import fs from 'node:fs';
-import fsp from 'node:fs/promises';
 
+import type { FileSystemAdapter } from '../adapters/adapter';
 /** Inspect the Windows target before choosing between a junction and a file link. */
-export async function symlink(target: string, link: string) {
+export async function symlink(io: FileSystemAdapter, target: string, link: string) {
   const type = process.platform === 'win32'
-    ? (await fsp.stat(target)).isDirectory() ? 'junction' : 'file'
+    ? (await io.promises.stat(target)).isDirectory() ? 'junction' : 'file'
     : undefined;
 
-  await fsp.symlink(target, link, type);
+  await io.promises.symlink(target, link, type);
 }
 
 /** Leave target resolution to the OS on POSIX, allowing a link to a missing entry. */
-export function symlinkSync(target: string, link: string) {
+export function symlinkSync(io: FileSystemAdapter, target: string, link: string) {
   const type = process.platform === 'win32'
-    ? fs.statSync(target).isDirectory() ? 'junction' : 'file'
+    ? io.fs.statSync(target).isDirectory() ? 'junction' : 'file'
     : undefined;
 
-  fs.symlinkSync(target, link, type);
+  io.fs.symlinkSync(target, link, type);
 }
