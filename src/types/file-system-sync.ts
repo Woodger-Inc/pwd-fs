@@ -1,4 +1,5 @@
 import type { Stats, StatsFs, TimeLike } from 'node:fs';
+import type { Batch, BatchOptions, BatchPlanSync } from './batch';
 import type { CopyOptions, CopyToOptions, MoveOptions } from './copy';
 import type { AccessMode, Directory, FileSystemPaths, FindUpOptions, MkdirOptions } from './directory';
 import type { JsonUpdateOptions, JsonWriteOptions, SyncDecoder } from './json';
@@ -61,6 +62,9 @@ export interface FileSystemSync extends FileSystemPaths {
 
   /** Copy changed entries into another directory. Pruning is opt-in. */
   syncTo(destination: Directory, options?: SyncOptions): SyncResult;
+
+  /** Record and preview related changes. The callback must finish synchronously. */
+  batch(build: (batch: Batch) => void | undefined, options?: BatchOptions): BatchPlanSync;
 
   /** Report portability issues in descendant names without modifying the tree. */
   checkPortability(path?: string, options?: ScanOptions): readonly PortabilityIssue[];

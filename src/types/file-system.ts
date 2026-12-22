@@ -1,5 +1,6 @@
 import type { ReadStream, Stats, StatsFs, TimeLike, WriteStream } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
+import type { Batch, BatchOptions, BatchPlan } from './batch';
 import type { CopyOptions, CopyToOptions, MoveOptions } from './copy';
 import type { AccessMode, Directory, FileSystemPaths, FindUpOptions, MkdirOptions } from './directory';
 import type { FileSystemSync } from './file-system-sync';
@@ -80,6 +81,9 @@ export interface FileSystem extends FileSystemPaths {
 
   /** Copy changed entries into another directory. Pruning is opt-in. */
   syncTo(destination: Directory, options?: SyncOptions): Promise<SyncResult>;
+
+  /** Record related changes and preview them without writing to the volume. */
+  batch(build: (batch: Batch) => void | PromiseLike<void>, options?: BatchOptions): Promise<BatchPlan>;
 
   /** Observe changes to a file or directory. Stop on iterator return or cancellation. */
   watch(path?: string, options?: WatchOptions): AsyncIterableIterator<WatchEvent>;

@@ -120,6 +120,7 @@ Import interfaces and option types with `import type`.
 | Copy or move entries | [`copyInto`](#copyinto), [`copyTo`](#copyto), [`rename`](#rename), [`move`](#move) |
 | Compare or verify trees | [`snapshot`](#snapshot), [`diff`](#diff), [`manifest`](#manifest), [`verify`](#verify) |
 | Synchronize directories | [`planChanges`](#planchanges), [`syncTo`](#syncto) |
+| Preview and apply related operations | [`batch`](#batch) |
 | Monitor changes and check filenames | [`watch`](#watch), [`checkPortability`](#checkportability) |
 | Manage file length, timestamps, hard links and capacity | [`truncate`](#truncate), [`utimes`](#utimes), [`link`](#link), [`statfs`](#statfs) |
 | Delete entries | [`remove`](#remove), [`emptyDir`](#emptydir) |
@@ -1746,6 +1747,119 @@ If a step fails after changes were made, `ERR_FS_SYNC_INCOMPLETE` includes
 `applied` and the original `cause`. Inspect them and create a fresh plan
 to resume.
 
+### Batch Operations
+
+#### `batch`
+
+`batch(build: (b: Batch) => void | PromiseLike<void>, options?: BatchOptions)`
+→ `Promise<BatchPlan>`
+
+`sync.batch(build: (b: Batch) => void, options?: BatchOptions)` → `BatchPlanSync`
+
+Use a batch to review a sequence of changes before publishing them.
+The callback runs once. Each call on `b` records an operation and returns
+immediately. The preview evaluates the calls in order, so a copy can use
+a file created by an earlier write. The original context still sees the
+current files until you call `apply()`.
+
+```ts
+import { createMemoryFs } from 'pwd-fs';
+
+async function publish() {
+  const files = createMemoryFs();
+  const plan = await files.batch(b => {
+    b.mkdir('dist');
+    b.write('dist/app.js', 'export const version = 1;');
+    b.copyTo('dist/app.js', 'backup/app.js', { parents: true });
+    b.writeJson('dist/build.json', { version: 1 });
+  });
+
+  console.table(plan.changes);
+  console.log(await files.exists('dist')); // false
+  const result = await plan.apply();
+  console.log(result.applied.length); // 4
+  console.log(await files.equals('dist/app.js', 'backup/app.js')); // true
+}
+
+publish().catch(console.error);
+```
+
+```text
+          batch(build)
+               |
+               v
+       Record calls once
+               |
+               v
+      Read affected paths
+               |
+               v
+    Preview in callback order
+    Each step sees earlier steps
+               |
+               v
+         plan.changes  --------> Stop here to leave files unchanged
+               |
+          plan.apply()
+               |
+               v
+        Recheck inputs --------> Stale plan, no writes
+               |
+               v
+       Apply one step  <----+
+               |           |
+               +-----------+ More steps
+               |
+               v
+         result.applied
+```
+
+The recorder supports these operations on disk and in memory.
+
+| Call | Options and behavior |
+| --- | --- |
+| `b.mkdir(path?, options?)` | Creates missing parents. Accepts `umask`. The path defaults to `'.'`. |
+| `b.write(path, data, options?)` | Captures a string or a copy of a `Uint8Array`. Accepts `encoding`, `mode`, `parents` and `ifChanged`. |
+| `b.writeJson(path, value, options?)` | Serializes once as UTF-8. Accepts `spaces`, `mode`, `parents` and `ifChanged`. |
+| `b.copyTo(source, destination, options?)` | Copies to an exact path. Accepts `parents`, `overwrite` and `umask`. |
+| `b.copyInto(source, directory, options?)` | Preserves the basename. Accepts `overwrite` and `umask`. The directory may be a context on the same volume. |
+| `b.move(source, destination, options?)` | Moves to an exact path. Accepts `parents` and `overwrite`. |
+| `b.remove(path, options?)` | Accepts `recursive` and `force`. Both default to `false`. |
+| `b.emptyDir(path)` | Removes the contents and keeps the directory. The usual [path protections](#remove) apply. |
+
+Writes use [atomic replacement](#atomic-writes). For one-shot sources
+use [streaming writes](#streaming-writes) outside the batch. Copies preserve
+links. A link can be copied, moved or removed as an entry. Traversing a
+link in a parent directory below the context raises `ENOTSUP`. As with the
+individual methods, `parents`, `ifChanged` and `overwrite` default to `false`.
+
+An async callback can await other work before recording more calls.
+`sync.batch()` requires a synchronous callback. The recorder expires when
+the callback finishes. Only calls on the recorder participate in the plan.
+Direct calls to `files` inside the callback take effect immediately.
+
+**Preview.** The frozen `changes` array contains one `BatchChange` per effective
+call. Each change has the original zero-based `index`, method name in `type`,
+destination or affected `path`, and `effect` (`create`, `replace`, `remove`
+or `empty`). Copies and moves include `source`. Paths are relative to `pwd`.
+Implicit parents and recursive descendants belong to the same step.
+Existing directories, already empty directories, missing entries with
+`force` and identical writes with `ifChanged` produce no change.
+
+**Application.** `await plan.apply()` returns a `BatchResult` with the
+completed changes in `applied`. Use `plan.apply()` directly for a synchronous
+plan. The plan rechecks affected paths, file contents and link text.
+Reusing a plan or changing its inputs before application raises
+`ERR_FS_STALE_PLAN`. Unrelated siblings can change independently.
+
+**Cancellation and failures.** Pass `{ signal }` as the second argument
+to `batch()` to cancel planning or application. Steps run serially without
+a filesystem lock or rollback. A failure before the first completed step
+propagates the original error. Later failures raise `ERR_FS_BATCH_INCOMPLETE`
+with `applied`, the `failed` change and the original `cause`. A failed step
+can leave partial work such as newly created parents. Inspect the actual
+tree before preparing another batch.
+
 ### Traversal
 
 #### `walk`
@@ -2014,7 +2128,7 @@ expected cases. For an iterator, surround the loop with `try` and `catch`.
 | `EACCES` or `EPERM` | The process lacks permission for the operation. |
 | `ELOOP` | Following a link creates a cycle. |
 | `EXDEV` | A native rename crossed filesystems or a destination context belongs to another storage volume. |
-| `ENOTSUP` | A memory context received `open()` or an operation encountered an unsupported entry type. |
+| `ENOTSUP` | A memory context received `open()`, a batch encountered an intermediate link or an operation encountered an unsupported entry type. |
 | `ERR_FS_PATH_OVERLAP` | The source and destination overlap during copy, move or synchronization. The error includes `path` and `dest`. |
 | `ERR_FS_PROTECTED_PATH` | Removal or replacement would delete a protected directory. The error includes `path`. |
 | `ERR_FS_ATOMIC_TARGET` | The atomic write target exists and is not a regular file. The error includes `path`. |
@@ -2023,6 +2137,7 @@ expected cases. For an iterator, surround the loop with `try` and `catch`.
 | `ERR_FS_SYNC_CONFLICT` | Changing the entry type requires pruning or would delete an excluded path. |
 | `ERR_FS_STALE_PLAN` | The preview was already used or no longer describes the trees. |
 | `ERR_FS_SYNC_INCOMPLETE` | Synchronization stopped after some entries were applied. |
+| `ERR_FS_BATCH_INCOMPLETE` | A batch stopped after completing one or more steps. See `applied`, `failed` and `cause`. |
 | `ERR_FS_UPDATE_BUSY` | A synchronous or nested update would have to wait for an active update. The error includes `path`. |
 
 This example treats only a missing configuration as optional. Invalid JSON

@@ -19,6 +19,10 @@ dates correspond to the commits referenced by those tags.
   volume. Native `open()` rejects with `ENOTSUP` in memory.
 - `copyInto()`, `planChanges()` and `syncTo()` reject destination contexts
   from a different storage adapter instance with `EXDEV`.
+- `batch(build, options?)` and `sync.batch(build, options?)` record related
+  operations in a callback and return a one-use preview. Later steps see
+  earlier changes. `apply()` checks for stale inputs and reports partial
+  failures through `ERR_FS_BATCH_INCOMPLETE`.
 
 ## [4.3.0] - 2026-12-21
 

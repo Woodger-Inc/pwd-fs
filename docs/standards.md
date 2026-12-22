@@ -91,6 +91,16 @@ See [Node.js file modes](https://nodejs.org/docs/latest-v24.x/api/fs.html#file-m
 | `rename` | Uses the native operation. Moving between filesystems can fail with `EXDEV`. |
 | [`move`](../readme.md#move) | Only `EXDEV` triggers staging beside the destination. Source removal follows publication. A cleanup failure reports both paths and the cause. |
 | [`syncTo`](../readme.md#syncto) and `plan.apply()` | Publish individual files by rename. Prune only with explicit consent, preserving excluded entries. Completed operations remain visible on failure. |
+| [`batch`](../readme.md#batch) | Records calls without changing storage. A one-use plan applies effective operations in callback order. Writes use atomic replacement. Completed steps remain visible on failure. |
+
+Batch previews inspect the selected entries and their parents. Tree
+operations include descendants. Comparisons use entry types, file digests
+and stored link targets. Changes to permissions or timestamps alone do
+not invalidate a preview. Intermediate links below the working directory
+are unsupported. A later step rechecks its inputs against the projected
+results of earlier steps. No lock closes the gap between a check and
+the operation. After a partial failure, `ERR_FS_BATCH_INCOMPLETE` reports
+completed steps, the failed step and the original cause.
 
 On filesystems with [atomic rename](https://man7.org/linux/man-pages/man3/rename.3p.html),
 opening an existing destination during an atomic replacement yields either
@@ -198,5 +208,6 @@ test suite on Linux, macOS and Windows with Node.js 24.8.0 and the latest
 | Cross-device staging and source cleanup | [move](../src/operations/move.test.ts) |
 | Deterministic listings and manifest validation | [Snapshots](../src/operations/snapshot.test.ts) |
 | Preview, pruning, cancellation and resuming after failure | [Directory synchronization](../src/operations/sync.test.ts) |
+| Ordered previews, stale inputs and partial application | [Batch operations](../src/operations/batch.test.ts) |
 | Event delivery, overflow and disposal | [watch](../src/operations/watch.test.ts) |
 | Cross-platform filename diagnostics | [checkPortability](../src/operations/portability.test.ts) |

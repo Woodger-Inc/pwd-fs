@@ -94,12 +94,13 @@ adapters. The [contract suite](../src/adapters/contract.test.ts) exercises
 both adapters. See [storage guarantees](./standards.md#storage-adapters)
 for volume boundaries and native handle support.
 
-### Proposed Batch Operations
+### Batch Operations
 
-Support `batch()` for related operations. Specify how a preview sees
-earlier changes in the same batch and how to report a partial failure
-during application. Per-file atomic replacement does not guarantee
-atomicity across a whole tree.
+Implemented on the development branch. [`batch()`](../readme.md#batch)
+records related operations through a callback. Each step sees earlier
+changes in the preview. The one-use plan rechecks its inputs and reports
+completed operations on a partial failure. Individual writes use atomic
+replacement. The batch has no rollback.
 
 ## Runtime Dependencies
 

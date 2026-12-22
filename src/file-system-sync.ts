@@ -10,6 +10,7 @@ import { targetIn } from './internal/copy-paths';
 import { ifPresentSync, isMissing, temporaryPrefix } from './internal/paths';
 import { jsonWriteOptions } from './internal/write-options';
 import { accessMode } from './operations/access';
+import { batchSync } from './operations/batch';
 import { equalsSync, hashSync } from './operations/content';
 import { copySync } from './operations/copy';
 import { findUpSync } from './operations/find-up';
@@ -75,7 +76,7 @@ export function createSync(io: FileSystemAdapter, pwd: string): FileSystemSync {
       : fs.readdirSync(resolve(dir), { encoding });
   }
 
-  return Object.freeze<FileSystemSync>({
+  const files: FileSystemSync = Object.freeze<FileSystemSync>({
     pwd,
     resolve,
     /** Derive an independent context without creating its directory. */
@@ -103,6 +104,8 @@ export function createSync(io: FileSystemAdapter, pwd: string): FileSystemSync {
     planChanges: (dest, options) => planChangesSync(io, pwd, dest, options),
     /** Apply the blocking directory synchronization immediately. */
     syncTo: (dest, options) => syncToSync(io, pwd, dest, options),
+    /** Preview related operations against this context and its storage. */
+    batch: (build, options) => batchSync(io, files, build, options),
     /** Check names without changing files or following links. */
     checkPortability: (dir = '.', options) => checkPortabilitySync(io, resolve(dir), options),
     /** Search the context and its ancestors for a project marker. */
@@ -202,4 +205,5 @@ export function createSync(io: FileSystemAdapter, pwd: string): FileSystemSync {
     /** Resolve existing filesystem aliases after applying the lexical base path. */
     realpath: (file, { encoding } = {}) => fs.realpathSync(resolve(file), { encoding })
   });
+  return files;
 }

@@ -12,6 +12,8 @@
   compare build outputs and detect unexpected files.
 - [Preview and Apply](../../readme.md#planchanges) synchronizes two contexts
   and skips unchanged output on the next run.
+- [Batch Operations](../../readme.md#batch) previews a build and a backup
+  together before publishing either one.
 - [Watch](../../readme.md#watch) observes a directory and closes the subscription.
 - [Sync Mode and Errors](./sync-mode-and-errors.md) covers synchronous I/O,
   missing paths and cancellation.

@@ -14,6 +14,7 @@ import { targetIn } from './internal/copy-paths';
 import { ignoreMissing, isMissing, temporaryPrefix } from './internal/paths';
 import { jsonWriteOptions } from './internal/write-options';
 import { accessMode } from './operations/access';
+import { batch } from './operations/batch';
 import { equals, hash } from './operations/content';
 import { copy } from './operations/copy';
 import { findUp } from './operations/find-up';
@@ -101,7 +102,7 @@ export function createContext(io: FileSystemAdapter, pwd: string): FileSystem {
       : fs.readdir(resolve(dir), { encoding });
   }
 
-  return Object.freeze<FileSystem>({
+  const files: FileSystem = Object.freeze<FileSystem>({
     pwd,
     resolve,
     sync: createSync(io, pwd),
@@ -138,6 +139,8 @@ export function createContext(io: FileSystemAdapter, pwd: string): FileSystem {
     planChanges: (dest, options) => planChanges(io, pwd, dest, options),
     /** Apply changes immediately without retaining a deferred preview. */
     syncTo: (dest, options) => syncTo(io, pwd, dest, options),
+    /** Preview related operations against this context and its storage. */
+    batch: (build, options) => batch(io, files, build, options),
     /** Register the watcher on first iteration and report paths relative to pwd. */
     watch: (dir = '.', options) => watch(io, pwd, resolve(dir), options),
     /** Scan names using the selected directory as the base for issue paths. */
@@ -305,4 +308,5 @@ export function createContext(io: FileSystemAdapter, pwd: string): FileSystem {
       return fs.realpath(resolve(file), { encoding });
     }
   });
+  return files;
 }
