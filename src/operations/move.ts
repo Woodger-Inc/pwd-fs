@@ -3,9 +3,9 @@
  * destination and publish it before removing any of the observed source entries.
  */
 
-import fs from 'node:fs';
-import fsp from 'node:fs/promises';
+import type fs from 'node:fs';
 import path from 'node:path';
+import type { FileSystemAdapter } from '../adapters/adapter';
 import { checkOverlap, checkParents } from '../internal/copy-paths';
 import {
   ifPresentSync, ignoreMissing, realpathWithMissing, realpathWithMissingSync
@@ -86,25 +86,31 @@ function crossDevice(error: unknown) {
 }
 
 /** Preserve symbolic links and publish with a rename local to the destination filesystem. */
-export async function move(pwd: string, src: string, dest: string, options: MoveOptions = {}) {
+export async function move(
+  io: FileSystemAdapter,
+  pwd: string,
+  src: string,
+  dest: string,
+  options: MoveOptions = {}
+) {
   const context = prepare(pwd, src, dest, options);
   const { parent, prefix, settings, signal, overwrite, parents } = context;
   checkConcurrency(settings.concurrency);
-  const source = await statEntry(src, 'preserve');
-  const sourceParent = await fsp.realpath(path.dirname(src));
-  const targetParent = await realpathWithMissing(parent);
-  checkPaths(await realpathWithMissing(pwd), src, dest, sourceParent, targetParent);
+  const source = await statEntry(io, src, 'preserve');
+  const sourceParent = await io.promises.realpath(path.dirname(src));
+  const targetParent = await realpathWithMissing(io, parent);
+  checkPaths(await realpathWithMissing(io, pwd), src, dest, sourceParent, targetParent);
   if (source.isSymbolicLink() && overwrite) {
-    const target = await fsp.realpath(src).catch(ignoreMissing);
+    const target = await io.promises.realpath(src).catch(ignoreMissing);
     if (target) checkOverlap(target, path.join(targetParent, path.basename(dest)));
   }
   signal?.throwIfAborted();
-  if (parents) await fsp.mkdir(parent, { recursive: true });
+  if (parents) await io.promises.mkdir(parent, { recursive: true });
 
   async function publish(file: string) {
-    checkTarget(source, dest, await statEntry(dest, 'preserve').catch(ignoreMissing), overwrite);
+    checkTarget(source, dest, await statEntry(io, dest, 'preserve').catch(ignoreMissing), overwrite);
     signal?.throwIfAborted();
-    await fsp.rename(file, dest);
+    await io.promises.rename(file, dest);
   }
 
   try {
@@ -115,26 +121,26 @@ export async function move(pwd: string, src: string, dest: string, options: Move
     if (!crossDevice(error)) throw error;
   }
 
-  unchanged({ path: src, stats: source, depth: 0 }, await statEntry(src, 'preserve'));
+  unchanged({ path: src, stats: source, depth: 0 }, await statEntry(io, src, 'preserve'));
   const entries: Entry[] = [];
-  await traverse(src, settings, {
+  await traverse(io, src, settings, {
     async enter(entry) { supported(entry); },
     async leave(entry) { entries.push(entry); }
   });
-  await using stage = await fsp.mkdtempDisposable(prefix);
+  await using stage = await io.promises.mkdtempDisposable(prefix);
   const file = path.join(stage.path, 'entry');
-  await copy(pwd, src, file, settings);
+  await copy(io, pwd, src, file, settings);
   for (const entry of entries) {
     signal?.throwIfAborted();
-    unchanged(entry, await statEntry(entry.path, 'preserve'));
+    unchanged(entry, await statEntry(io, entry.path, 'preserve'));
   }
   await publish(file);
   try {
     // Finish cleanup after publication even if the caller cancels at this point.
     for (const entry of entries) {
-      unchanged(entry, await statEntry(entry.path, 'preserve'), true);
-      if (entry.stats.isDirectory()) await fsp.rmdir(entry.path);
-      else await fsp.unlink(entry.path);
+      unchanged(entry, await statEntry(io, entry.path, 'preserve'), true);
+      if (entry.stats.isDirectory()) await io.promises.rmdir(entry.path);
+      else await io.promises.unlink(entry.path);
     }
   }
   catch (cause) {
@@ -143,24 +149,30 @@ export async function move(pwd: string, src: string, dest: string, options: Move
 }
 
 /** Apply the same staging and cleanup rules without scheduling any asynchronous work. */
-export function moveSync(pwd: string, src: string, dest: string, options: MoveOptions = {}) {
+export function moveSync(
+  io: FileSystemAdapter,
+  pwd: string,
+  src: string,
+  dest: string,
+  options: MoveOptions = {}
+) {
   const context = prepare(pwd, src, dest, options);
   const { parent, prefix, settings, signal, overwrite, parents } = context;
-  const source = statEntrySync(src, 'preserve');
-  const sourceParent = fs.realpathSync(path.dirname(src));
-  const targetParent = realpathWithMissingSync(parent);
-  checkPaths(realpathWithMissingSync(pwd), src, dest, sourceParent, targetParent);
+  const source = statEntrySync(io, src, 'preserve');
+  const sourceParent = io.fs.realpathSync(path.dirname(src));
+  const targetParent = realpathWithMissingSync(io, parent);
+  checkPaths(realpathWithMissingSync(io, pwd), src, dest, sourceParent, targetParent);
   if (source.isSymbolicLink() && overwrite) {
-    const target = ifPresentSync(() => fs.realpathSync(src));
+    const target = ifPresentSync(() => io.fs.realpathSync(src));
     if (target) checkOverlap(target, path.join(targetParent, path.basename(dest)));
   }
   signal?.throwIfAborted();
-  if (parents) fs.mkdirSync(parent, { recursive: true });
+  if (parents) io.fs.mkdirSync(parent, { recursive: true });
 
   function publish(file: string) {
-    checkTarget(source, dest, ifPresentSync(() => statEntrySync(dest, 'preserve')), overwrite);
+    checkTarget(source, dest, ifPresentSync(() => statEntrySync(io, dest, 'preserve')), overwrite);
     signal?.throwIfAborted();
-    fs.renameSync(file, dest);
+    io.fs.renameSync(file, dest);
   }
 
   try {
@@ -171,25 +183,25 @@ export function moveSync(pwd: string, src: string, dest: string, options: MoveOp
     if (!crossDevice(error)) throw error;
   }
 
-  unchanged({ path: src, stats: source, depth: 0 }, statEntrySync(src, 'preserve'));
+  unchanged({ path: src, stats: source, depth: 0 }, statEntrySync(io, src, 'preserve'));
   const entries: Entry[] = [];
-  traverseSync(src, settings, {
+  traverseSync(io, src, settings, {
     enter: supported,
     leave(entry) { entries.push(entry); }
   });
-  using stage = fs.mkdtempDisposableSync(prefix);
+  using stage = io.fs.mkdtempDisposableSync(prefix);
   const file = path.join(stage.path, 'entry');
-  copySync(pwd, src, file, settings);
+  copySync(io, pwd, src, file, settings);
   for (const entry of entries) {
     signal?.throwIfAborted();
-    unchanged(entry, statEntrySync(entry.path, 'preserve'));
+    unchanged(entry, statEntrySync(io, entry.path, 'preserve'));
   }
   publish(file);
   try {
     for (const entry of entries) {
-      unchanged(entry, statEntrySync(entry.path, 'preserve'), true);
-      if (entry.stats.isDirectory()) fs.rmdirSync(entry.path);
-      else fs.unlinkSync(entry.path);
+      unchanged(entry, statEntrySync(io, entry.path, 'preserve'), true);
+      if (entry.stats.isDirectory()) io.fs.rmdirSync(entry.path);
+      else io.fs.unlinkSync(entry.path);
     }
   }
   catch (cause) {

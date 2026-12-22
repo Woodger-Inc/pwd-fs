@@ -4,6 +4,7 @@
  */
 
 import path from 'node:path';
+import type { FileSystemAdapter } from '../adapters/adapter';
 import { traversalOptions } from '../internal/traversal';
 import type { PortabilityIssue, ScanOptions } from '../types';
 import { snapshot, snapshotSync } from './snapshot';
@@ -37,11 +38,19 @@ function settings(options: ScanOptions) {
 }
 
 /** Inspect a directory tree and report each problematic name relative to the root. */
-export async function checkPortability(root: string, options: ScanOptions = {}) {
-  return checkNames((await snapshot(root, settings(options))).entries);
+export async function checkPortability(
+  io: FileSystemAdapter,
+  root: string,
+  options: ScanOptions = {}
+) {
+  return checkNames((await snapshot(io, root, settings(options))).entries);
 }
 
 /** Run the same host-independent name checks on a blocking scan. */
-export function checkPortabilitySync(root: string, options: ScanOptions = {}) {
-  return checkNames(snapshotSync(root, settings(options)).entries);
+export function checkPortabilitySync(
+  io: FileSystemAdapter,
+  root: string,
+  options: ScanOptions = {}
+) {
+  return checkNames(snapshotSync(io, root, settings(options)).entries);
 }

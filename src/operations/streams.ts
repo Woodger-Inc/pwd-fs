@@ -3,7 +3,7 @@
  * callers cannot substitute a descriptor or disable automatic closure.
  */
 
-import fs from 'node:fs';
+import type { FileSystemAdapter } from '../adapters/adapter';
 import type { ReadStreamOptions, WriteStreamOptions } from '../types';
 
 /** Keep the same buffer limits on both sides of a pipeline. */
@@ -19,16 +19,24 @@ function streamOptions(options: ReadStreamOptions | WriteStreamOptions) {
 }
 
 /** Open for reading with an optional inclusive end offset. */
-export function createReadStream(file: string, options: BufferEncoding | ReadStreamOptions = {}) {
+export function createReadStream(
+  io: FileSystemAdapter,
+  file: string,
+  options: BufferEncoding | ReadStreamOptions = {}
+) {
   const settings = typeof options === 'string' ? { encoding: options } : options;
-  return fs.createReadStream(file, { ...streamOptions(settings), end: settings.end });
+  return io.fs.createReadStream(file, { ...streamOptions(settings), end: settings.end });
 }
 
 /** Check cancellation before Node.js can open and truncate the destination. */
-export function createWriteStream(file: string, options: BufferEncoding | WriteStreamOptions = {}) {
+export function createWriteStream(
+  io: FileSystemAdapter,
+  file: string,
+  options: BufferEncoding | WriteStreamOptions = {}
+) {
   const settings = typeof options === 'string' ? { encoding: options } : options;
   const native = streamOptions(settings);
   native.signal?.throwIfAborted();
 
-  return fs.createWriteStream(file, { ...native, flags: settings.flag, mode: settings.mode });
+  return io.fs.createWriteStream(file, { ...native, flags: settings.flag, mode: settings.mode });
 }

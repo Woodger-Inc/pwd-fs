@@ -4,12 +4,13 @@
  * the same copy, removal and write policies as the asynchronous context.
  */
 
-import fs from 'node:fs';
 import path from 'node:path';
+import { bindResolver, type FileSystemAdapter } from './adapters/adapter';
 import { targetIn } from './internal/copy-paths';
 import { ifPresentSync, isMissing, temporaryPrefix } from './internal/paths';
 import { jsonWriteOptions } from './internal/write-options';
 import { accessMode } from './operations/access';
+import { batchSync } from './operations/batch';
 import { equalsSync, hashSync } from './operations/content';
 import { copySync } from './operations/copy';
 import { findUpSync } from './operations/find-up';
@@ -32,9 +33,11 @@ import { checkPortabilitySync } from './operations/portability';
 import type { FileSystemSync, ReadOptions, TemporaryFileSystemSync } from './types';
 
 /** Capture an absolute base for blocking calls without changing the process working directory. */
-export function createSync(pwd: string): FileSystemSync {
+export function createSync(io: FileSystemAdapter, pwd: string): FileSystemSync {
+  const fs = io.fs;
+
   /** Resolve against the captured directory, even if the process changes its working directory. */
-  const resolve = (file: string) => path.resolve(pwd, file);
+  const resolve = bindResolver(io, file => path.resolve(pwd, file));
 
   /** Translate only a missing target into undefined, following the final link. */
   function statIfExists(file: string) {
@@ -73,38 +76,40 @@ export function createSync(pwd: string): FileSystemSync {
       : fs.readdirSync(resolve(dir), { encoding });
   }
 
-  return Object.freeze<FileSystemSync>({
+  const files: FileSystemSync = Object.freeze<FileSystemSync>({
     pwd,
     resolve,
     /** Derive an independent context without creating its directory. */
-    at: dir => createSync(resolve(dir)),
+    at: dir => createSync(io, resolve(dir)),
     /** Expose cleanup only on the newly allocated directory context. */
     tempDir(prefix) {
       const dir = fs.mkdtempDisposableSync(temporaryPrefix(pwd, prefix));
 
       return Object.freeze<TemporaryFileSystemSync>({
-        ...createSync(dir.path),
+        ...createSync(io, dir.path),
         /** Remove this temporary directory and its contents on scope exit. */
         [Symbol.dispose]: () => dir.remove()
       });
     },
     /** Allocate a disposable file directly in the working directory. */
-    tempFile: prefix => tempFileSync(temporaryPrefix(pwd, prefix, 'file')),
+    tempFile: prefix => tempFileSync(io, temporaryPrefix(pwd, prefix, 'file')),
     /** Capture stable path order independently of native readdir order. */
-    snapshot: (dir = '.', options) => snapshotSync(resolve(dir), options),
+    snapshot: (dir = '.', options) => snapshotSync(io, resolve(dir), options),
     diff,
     /** Produce the same manifest on both interfaces. */
-    manifest: (dir = '.', options) => manifestSync(resolve(dir), options),
+    manifest: (dir = '.', options) => manifestSync(io, resolve(dir), options),
     /** Validate the manifest before reading the selected root. */
-    verify: (expected, dir = '.', options) => verifySync(expected, resolve(dir), options),
+    verify: (expected, dir = '.', options) => verifySync(io, expected, resolve(dir), options),
     /** Bind both endpoints to a blocking synchronization preview. */
-    planChanges: (dest, options) => planChangesSync(pwd, dest, options),
+    planChanges: (dest, options) => planChangesSync(io, pwd, dest, options),
     /** Apply the blocking directory synchronization immediately. */
-    syncTo: (dest, options) => syncToSync(pwd, dest, options),
+    syncTo: (dest, options) => syncToSync(io, pwd, dest, options),
+    /** Preview related operations against this context and its storage. */
+    batch: (build, options) => batchSync(io, files, build, options),
     /** Check names without changing files or following links. */
-    checkPortability: (dir = '.', options) => checkPortabilitySync(resolve(dir), options),
+    checkPortability: (dir = '.', options) => checkPortabilitySync(io, resolve(dir), options),
     /** Search the context and its ancestors for a project marker. */
-    findUp: (name, options) => findUpSync(pwd, name, options),
+    findUp: (name, options) => findUpSync(io, pwd, name, options),
     /** Inspect the filesystem containing this directory or a selected path. */
     statfs: (file = '.') => fs.statfsSync(resolve(file)),
     /** Keep both hard link endpoints relative to this context. */
@@ -137,7 +142,7 @@ export function createSync(pwd: string): FileSystemSync {
     lstat: file => fs.lstatSync(resolve(file)),
     read,
     /** Let the iterator open and close the file as the caller consumes lines. */
-    readLines: (file, options) => readLinesSync(resolve(file), options),
+    readLines: (file, options) => readLinesSync(io, resolve(file), options),
     readIfExists,
     /** Force a binary result regardless of text defaults. */
     readBuffer(file, options) {
@@ -146,58 +151,59 @@ export function createSync(pwd: string): FileSystemSync {
       return fs.readFileSync(resolve(file), settings);
     },
     /** Hash the bytes of the resolved file without decoding its contents. */
-    hash: (file, options) => hashSync(resolve(file), options),
+    hash: (file, options) => hashSync(io, resolve(file), options),
     /** Resolve both files against this working directory. */
-    equals: (left, right, options) => equalsSync(resolve(left), resolve(right), options),
+    equals: (left, right, options) => equalsSync(io, resolve(left), resolve(right), options),
     /** Pass the final path to the writer so temporary files share its parent. */
-    write: (file, data, options) => writeSync(resolve(file), data, options),
+    write: (file, data, options) => writeSync(io, resolve(file), data, options),
     /** Check for a pending update before reading the resolved file. */
-    update: (file, transform, options) => updateSync(resolve(file), transform, options),
+    update: (file, transform, options) => updateSync(io, resolve(file), transform, options),
     readJson: jsonReaderSync(read),
     readJsonIfExists: jsonReaderSync(readIfExists),
     /** Serialize before the writer can create parents or replace an existing file. */
     writeJson(file, value, options = {}) {
       const settings = jsonWriteOptions(options);
-      return writeSync(resolve(file), serialize(value, options.spaces), settings);
+      return writeSync(io, resolve(file), serialize(value, options.spaces), settings);
     },
     /** Keep decoding and replacement in the same synchronous operation. */
     updateJson(file, decode, transform, options) {
-      return updateJsonSync(resolve(file), decode, transform, options);
+      return updateJsonSync(io, resolve(file), decode, transform, options);
     },
     readdir,
     /** Keep the iteration root separate from the base for returned paths. */
-    walk: (dir = '.', options) => walkSync(pwd, resolve(dir), options),
+    walk: (dir = '.', options) => walkSync(io, pwd, resolve(dir), options),
     /** Keep patterns relative to pwd so wildcards reach the native glob engine unchanged. */
-    glob: (pattern, options) => globSync(pwd, pattern, options),
+    glob: (pattern, options) => globSync(io, pwd, pattern, options),
     /** Create the context directory itself when no subpath is provided. */
-    mkdir: (dir = '.', options) => mkdirSync(resolve(dir), options),
+    mkdir: (dir = '.', options) => mkdirSync(io, resolve(dir), options),
     /** Require an existing directory and keep the source basename in the destination context. */
     copyInto(source, directory, options) {
       const src = resolve(source);
 
-      copySync(pwd, src, targetIn(src, directory, resolve), options);
+      copySync(io, pwd, src, targetIn(io, src, directory, resolve), options);
     },
     /** Treat the second path as the exact destination of the copied entry. */
     copyTo(source, dest, options) {
-      copySync(pwd, resolve(source), resolve(dest), options, options?.parents);
+      copySync(io, pwd, resolve(source), resolve(dest), options, options?.parents);
     },
     /** Preserve the source until a cross-device copy has been published. */
-    move: (source, dest, options) => moveSync(pwd, resolve(source), resolve(dest), options),
+    move: (source, dest, options) => moveSync(io, pwd, resolve(source), resolve(dest), options),
     /** Resolve both endpoints against the same directory and retain native rename semantics. */
     rename: (source, dest) => fs.renameSync(resolve(source), resolve(dest)),
     /** Supply the working directory separately so removal can protect it and its ancestors. */
-    remove: (file, options) => removeSync(pwd, resolve(file), options),
+    remove: (file, options) => removeSync(io, pwd, resolve(file), options),
     /** Request recursive removal of the contents while retaining the named directory. */
-    emptyDir: (dir, options) => removeSync(pwd, resolve(dir), options, true),
+    emptyDir: (dir, options) => removeSync(io, pwd, resolve(dir), options, true),
     /** Apply permissions to a single resolved path unless recursion is requested. */
-    chmod: (file, mode, options) => chmodSync(resolve(file), mode, options),
+    chmod: (file, mode, options) => chmodSync(io, resolve(file), mode, options),
     /** Keep omitted user and group IDs available for per-entry resolution. */
-    chown: (file, options) => chownSync(resolve(file), options),
+    chown: (file, options) => chownSync(io, resolve(file), options),
     /** Resolve the target from pwd even when the link lives in a subdirectory. */
-    symlink: (target, link) => symlinkSync(resolve(target), resolve(link)),
+    symlink: (target, link) => symlinkSync(io, resolve(target), resolve(link)),
     /** Return the stored link text even if it is relative or dangling. */
     readlink: (link, { encoding } = {}) => fs.readlinkSync(resolve(link), { encoding }),
     /** Resolve existing filesystem aliases after applying the lexical base path. */
     realpath: (file, { encoding } = {}) => fs.realpathSync(resolve(file), { encoding })
   });
+  return files;
 }

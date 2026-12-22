@@ -1,0 +1,137 @@
+import { strict as assert } from 'node:assert';
+import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { describe, it } from 'node:test';
+import { createMemoryFs, createTempFs } from '../index';
+
+// Exercise the public API through the same workflows on both kinds of storage.
+for (const [name, create] of [
+  ['node', () => createTempFs()],
+  ['memory', () => createMemoryFs().tempDir()]
+] as const) {
+  describe('FileSystem contract (' + name + ')', () => {
+    it('shares a volume across derived contexts and both interfaces', async () => {
+      await using files = await create();
+      const src = files.at('src');
+      const dist = files.sync.at('dist');
+      assert.strictEqual(src.sync.pwd, files.sync.at('src').pwd);
+      assert.strictEqual(await src.exists('.'), false);
+      await files.writeJson('package.json', { name: 'example' });
+      await src.write('lib/index.ts', 'export {}', { parents: true });
+      assert.strictEqual(src.sync.at('lib').findUp('package.json'), files.resolve('package.json'));
+      dist.mkdir();
+      await src.copyInto('lib/index.ts', dist);
+      assert.strictEqual(dist.read('index.ts'), 'export {}');
+      dist.move('index.ts', 'lib/index.ts', { parents: true });
+      assert.strictEqual(await files.equals('src/lib/index.ts', 'dist/lib/index.ts'), true);
+      await files.remove('dist', { recursive: true });
+      assert.strictEqual(dist.statIfExists('.'), undefined);
+    });
+
+    it('distinguishes missing paths, empty files and invalid JSON', async () => {
+      await using files = await create();
+      assert.strictEqual(await files.readIfExists('missing'), undefined);
+      await assert.rejects(files.write('missing/file', 'x'), { code: 'ENOENT' });
+      files.sync.write('empty', '');
+      assert.strictEqual(await files.readIfExists('empty'), '');
+      await assert.rejects(files.readJsonIfExists('empty'), SyntaxError);
+      assert.throws(() => files.sync.write('empty', 'x', { flag: 'wx' }), { code: 'EEXIST' });
+      await assert.rejects(files.read('empty', { signal: AbortSignal.abort() }), { name: 'AbortError' });
+    });
+
+    it('streams bytes across block boundaries and preserves identical atomic targets', async () => {
+      await using files = await create();
+      const bytes = Buffer.alloc(65537, 0x61);
+      async function* chunks() {
+        yield bytes;
+        yield '\r\n';
+        yield new Uint8Array([0x62]);
+      }
+      const settings = { atomic: true, ifChanged: true };
+      assert.strictEqual(await files.write('data', chunks(), settings), 'written');
+      assert.strictEqual(await files.write('data', chunks(), settings), 'unchanged');
+      assert.deepStrictEqual(await Array.fromAsync(files.readLines('data')), [bytes.toString(), 'b']);
+      files.sync.copyTo('data', 'copy');
+      assert.strictEqual(await files.hash('copy'), files.sync.hash('data'));
+      await pipeline(
+        files.createReadStream('copy', { start: bytes.length + 2 }),
+        files.createWriteStream('last')
+      );
+      assert.strictEqual((await files.openBlob('last')).size, 1);
+      assert.strictEqual(files.sync.read('last'), 'b');
+    });
+
+    it('discards a partial atomic replacement on cancellation', async () => {
+      await using files = await create();
+      const controller = new AbortController();
+      async function* chunks() {
+        yield 'first';
+        controller.abort();
+        yield 'second';
+      }
+      files.sync.write('target', 'old');
+      await assert.rejects(files.write('target', chunks(), {
+        atomic: true, signal: controller.signal
+      }), { name: 'AbortError' });
+      assert.deepStrictEqual(await files.readdir(), ['target']);
+      assert.strictEqual(files.sync.read('target'), 'old');
+    });
+
+    it('preserves links during traversal, copying and removal', async () => {
+      await using files = await create();
+      files.sync.mkdir('src/lib', { umask: 0o027 });
+      if (process.platform !== 'win32') {
+        assert.strictEqual((await files.stat('src')).mode & 0o777, 0o750);
+      }
+      await files.write('src/lib/page.ts', 'contents');
+      await files.symlink('src/lib/page.ts', 'src/page');
+      await files.copyTo('src', 'copy');
+      assert.strictEqual(files.sync.lstat('copy/page').isSymbolicLink(), true);
+      // Windows can preserve a short name in realpathSync and expand it in realpath.
+      assert.strictEqual(await files.realpath('copy/page'), await files.realpath('src/lib/page.ts'));
+      const entries = await Array.fromAsync(files.walk('copy'));
+      assert.strictEqual(entries.find(entry => entry.name === 'page')?.type, 'symlink');
+      assert.deepStrictEqual(files.sync.at('copy').glob('**/*.ts'), [path.join('lib', 'page.ts')]);
+      const matches = await Array.fromAsync(files.glob('src/**/*.ts', { type: 'file' }));
+      assert.deepStrictEqual(matches, [path.join('src', 'lib', 'page.ts')]);
+      files.sync.emptyDir('copy');
+      assert.strictEqual(await files.read('src/lib/page.ts'), 'contents');
+    });
+
+    it('applies a preview on the original volume and verifies its contents', async () => {
+      await using files = await create();
+      const source = files.at('src');
+      const dest = files.at('dist');
+      await source.write('a.txt', 'v1', { parents: true });
+      const expected = source.sync.manifest();
+      const plan = await source.planChanges(dest);
+      assert.strictEqual(dest.sync.exists('.'), false);
+      assert.deepStrictEqual((await plan.apply()).applied, plan.changes);
+      assert.strictEqual((await dest.verify(expected)).valid, true);
+      source.sync.update('a.txt', text => text + '!');
+      source.sync.syncTo(dest.sync);
+      assert.strictEqual(dest.sync.read('a.txt'), 'v1!');
+      assert.deepStrictEqual((await source.syncTo(dest)).applied, []);
+    });
+
+    it('closes and removes temporary entries on their owning volume', async () => {
+      await using files = await create();
+      {
+        await using dir = await files.tempDir('async-');
+        using syncDir = files.sync.tempDir('sync-');
+        {
+          await using file = await dir.tempFile();
+          await file.write(['first', ' second']);
+          await file.write(' third');
+          assert.strictEqual(files.sync.read(file.path), 'first second third');
+          using syncFile = syncDir.tempFile();
+          syncFile.write('sync');
+          assert.strictEqual(await files.read(syncFile.path), 'sync');
+        }
+        assert.deepStrictEqual(dir.sync.readdir(), []);
+        assert.deepStrictEqual(syncDir.readdir(), []);
+      }
+      assert.deepStrictEqual(files.sync.readdir(), []);
+    });
+  });
+}

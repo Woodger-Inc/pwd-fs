@@ -22,8 +22,11 @@ export interface FileSystemPaths {
   resolve(path: string): string;
 }
 
-/** A destination directory path or a context whose pwd supplies the destination. */
+/** A directory path or a context on the same storage volume. Foreign contexts raise EXDEV. */
 export type Directory = string | FileSystemPaths;
+
+/** Initial paths on a new memory volume. Use null for an empty directory. */
+export type MemoryFiles = Readonly<Record<string, string | Uint8Array | null>>;
 
 /** Options for locating the nearest ancestor containing a named entry. */
 export interface FindUpOptions {

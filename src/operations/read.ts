@@ -3,9 +3,8 @@
  * Directory contexts resolve paths and handle whole-file reads.
  */
 
-import fs from 'node:fs';
-import fsp from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
+import type { FileSystemAdapter } from '../adapters/adapter';
 import type { OpenBlobOptions, ReadOptions } from '../types';
 
 /** Pass only file opening and cancellation settings to a byte reader. */
@@ -20,9 +19,13 @@ export function textOptions(options: BufferEncoding | ReadOptions = 'utf8') {
 }
 
 /** Node.js 24.8 accepts directories and masks stat errors as ERR_INVALID_ARG_VALUE. */
-export async function openBlob(file: string, { type, signal }: OpenBlobOptions = {}) {
+export async function openBlob(
+  io: FileSystemAdapter,
+  file: string,
+  { type, signal }: OpenBlobOptions = {}
+) {
   signal?.throwIfAborted();
-  const stats = await fsp.stat(file);
+  const stats = await io.promises.stat(file);
   signal?.throwIfAborted();
   if (stats.isDirectory()) {
     throw Object.assign(new Error('Cannot open a directory as a Blob: ' + file), {
@@ -30,7 +33,7 @@ export async function openBlob(file: string, { type, signal }: OpenBlobOptions =
     });
   }
 
-  return fs.openAsBlob(file, { type });
+  return io.fs.openAsBlob(file, { type });
 }
 
 /** Keep incomplete characters in the decoder and the unfinished line across reads. */
@@ -69,9 +72,13 @@ function lineReader(options?: BufferEncoding | ReadOptions) {
 }
 
 /** Read on demand and dispose of the handle even when the caller breaks out of the loop. */
-export async function* readLines(file: string, options?: BufferEncoding | ReadOptions) {
+export async function* readLines(
+  io: FileSystemAdapter,
+  file: string,
+  options?: BufferEncoding | ReadOptions
+) {
   const { buffer, flag, signal, lines } = lineReader(options);
-  await using handle = await fsp.open(file, flag);
+  await using handle = await io.promises.open(file, flag);
 
   for (;;) {
     signal?.throwIfAborted();
@@ -82,18 +89,22 @@ export async function* readLines(file: string, options?: BufferEncoding | ReadOp
 }
 
 /** Close the blocking descriptor on completion, early return or failure. */
-export function* readLinesSync(file: string, options?: BufferEncoding | ReadOptions) {
+export function* readLinesSync(
+  io: FileSystemAdapter,
+  file: string,
+  options?: BufferEncoding | ReadOptions
+) {
   const { buffer, flag, lines } = lineReader(options);
-  const fd = fs.openSync(file, flag);
+  const fd = io.fs.openSync(file, flag);
 
   try {
     for (;;) {
-      const length = fs.readSync(fd, buffer);
+      const length = io.fs.readSync(fd, buffer);
       yield* lines(length);
       if (length === 0) return;
     }
   }
   finally {
-    fs.closeSync(fd);
+    io.fs.closeSync(fd);
   }
 }

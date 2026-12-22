@@ -4,9 +4,8 @@
  * whether to remove the selected directory or keep it and empty its contents.
  */
 
-import fs from 'node:fs';
-import fsp from 'node:fs/promises';
 import path from 'node:path';
+import type { FileSystemAdapter } from '../adapters/adapter';
 import { contains, realpathWithMissing, realpathWithMissingSync } from '../internal/paths';
 import {
   traversalOptions,
@@ -48,6 +47,7 @@ function removalTree(options: RemoveOptions, empty: boolean): TreeOptions {
 
 /** Check both lexical and resolved directory paths before allowing removal to descend. */
 export async function remove(
+  io: FileSystemAdapter,
   pwd: string,
   file: string,
   options: RemoveOptions = {},
@@ -55,40 +55,46 @@ export async function remove(
 ) {
   checkRemoval(pwd, file, empty);
 
-  await traverse(file, removalTree(options, empty), {
+  await traverse(io, file, removalTree(options, empty), {
     ignoreMissing: !empty && options.force === true,
     /** Check directory aliases at the root while leaving final links unexpanded. */
     async enter(entry) {
       if (entry.depth === 0 && entry.stats.isDirectory()) {
-        checkRemoval(await realpathWithMissing(pwd), await fsp.realpath(file), empty, file);
+        checkRemoval(await realpathWithMissing(io, pwd), await io.promises.realpath(file), empty, file);
       }
     },
     /** Remove the entry after its children unless the caller requested an empty directory. */
     async leave(entry) {
       if (keepRoot(entry, empty)) return;
-      if (entry.stats.isDirectory()) await fsp.rmdir(entry.path);
-      else await fsp.unlink(entry.path);
+      if (entry.stats.isDirectory()) await io.promises.rmdir(entry.path);
+      else await io.promises.unlink(entry.path);
     }
   });
 }
 
 /** Apply directory protection before descent and unlink children before removing their parents. */
-export function removeSync(pwd: string, file: string, options: RemoveOptions = {}, empty = false) {
+export function removeSync(
+  io: FileSystemAdapter,
+  pwd: string,
+  file: string,
+  options: RemoveOptions = {},
+  empty = false
+) {
   checkRemoval(pwd, file, empty);
 
-  traverseSync(file, removalTree(options, empty), {
+  traverseSync(io, file, removalTree(options, empty), {
     ignoreMissing: !empty && options.force === true,
     /** Check the resolved starting directory before removing the first child. */
     enter(entry) {
       if (entry.depth === 0 && entry.stats.isDirectory()) {
-        checkRemoval(realpathWithMissingSync(pwd), fs.realpathSync(file), empty, file);
+        checkRemoval(realpathWithMissingSync(io, pwd), io.fs.realpathSync(file), empty, file);
       }
     },
     /** Unlink final links as entries and preserve the root of an emptying operation. */
     leave(entry) {
       if (keepRoot(entry, empty)) return;
-      if (entry.stats.isDirectory()) fs.rmdirSync(entry.path);
-      else fs.unlinkSync(entry.path);
+      if (entry.stats.isDirectory()) io.fs.rmdirSync(entry.path);
+      else io.fs.unlinkSync(entry.path);
     }
   });
 }

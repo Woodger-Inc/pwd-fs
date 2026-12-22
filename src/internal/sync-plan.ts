@@ -3,9 +3,8 @@
  * ancestors of excluded entries and order mutations by their dependencies.
  */
 
-import fs from 'node:fs';
-import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { destinationPath, type FileSystemAdapter } from '../adapters/adapter';
 import { diff, snapshot, snapshotSync } from '../operations/snapshot';
 import type { Directory, DirectorySnapshot, SnapshotEntry, SyncChange, SyncOptions } from '../types';
 import { checkOverlap } from './copy-paths';
@@ -14,8 +13,13 @@ import { ifPresentSync, ignoreMissing, realpathWithMissing, realpathWithMissingS
 import { traversalOptions } from './traversal';
 
 /** Capture options and root paths before asynchronous work starts. */
-export function syncSettings(src: string, destination: Directory, options: SyncOptions) {
-  const dest = path.resolve(src, typeof destination === 'string' ? destination : destination.pwd);
+export function syncSettings(
+  io: FileSystemAdapter,
+  src: string,
+  destination: Directory,
+  options: SyncOptions
+) {
+  const dest = path.resolve(src, destinationPath(io, destination));
   const scan = { ...traversalOptions(options), hash: true, exclude: exclusionPatterns(options.exclude) };
   scan.signal?.throwIfAborted();
   checkOverlap(src, dest);
@@ -44,26 +48,29 @@ function exclusions(dest: string) {
 }
 
 /** Check resolved ancestors too, including aliases above a missing destination. */
-export async function capture({ src, dest, scan }: SyncSettings): Promise<State> {
-  const sourcePath = await fsp.realpath(src);
-  const targetPath = await realpathWithMissing(dest);
+export async function capture(
+  io: FileSystemAdapter,
+  { src, dest, scan }: SyncSettings
+): Promise<State> {
+  const sourcePath = await io.promises.realpath(src);
+  const targetPath = await realpathWithMissing(io, dest);
   checkOverlap(sourcePath, targetPath);
   const { protectedDirs, protect } = exclusions(dest);
-  const source = await snapshot(src, scan);
-  const exists = await fsp.lstat(dest).catch(ignoreMissing);
-  const target = exists ? await snapshot(dest, scan, protect) : undefined;
+  const source = await snapshot(io, src, scan);
+  const exists = await io.promises.lstat(dest).catch(ignoreMissing);
+  const target = exists ? await snapshot(io, dest, scan, protect) : undefined;
   return { source, target, sourcePath, targetPath, protectedDirs };
 }
 
 /** Only a missing destination root is empty. Never suppress errors from descendants. */
-export function captureSync({ src, dest, scan }: SyncSettings): State {
-  const sourcePath = fs.realpathSync(src);
-  const targetPath = realpathWithMissingSync(dest);
+export function captureSync(io: FileSystemAdapter, { src, dest, scan }: SyncSettings): State {
+  const sourcePath = io.fs.realpathSync(src);
+  const targetPath = realpathWithMissingSync(io, dest);
   checkOverlap(sourcePath, targetPath);
   const { protectedDirs, protect } = exclusions(dest);
-  const source = snapshotSync(src, scan);
-  const exists = ifPresentSync(() => fs.lstatSync(dest));
-  const target = exists ? snapshotSync(dest, scan, protect) : undefined;
+  const source = snapshotSync(io, src, scan);
+  const exists = ifPresentSync(() => io.fs.lstatSync(dest));
+  const target = exists ? snapshotSync(io, dest, scan, protect) : undefined;
   return { source, target, sourcePath, targetPath, protectedDirs };
 }
 

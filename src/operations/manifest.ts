@@ -4,6 +4,7 @@
  */
 
 import path from 'node:path';
+import type { FileSystemAdapter } from '../adapters/adapter';
 import { traversalOptions } from '../internal/traversal';
 import type { DirectorySnapshot, Manifest, ManifestEntry, ScanOptions, VerificationResult } from '../types';
 import { comparePaths, snapshot, snapshotSync } from './snapshot';
@@ -32,12 +33,12 @@ function settings(options: ScanOptions) {
   return { ...traversalOptions(options), hash: true, ...(options.exclude && { exclude: options.exclude }) };
 }
 
-export async function manifest(root: string, options: ScanOptions = {}) {
-  return serialize(await snapshot(root, settings(options)));
+export async function manifest(io: FileSystemAdapter, root: string, options: ScanOptions = {}) {
+  return serialize(await snapshot(io, root, settings(options)));
 }
 
-export function manifestSync(root: string, options: ScanOptions = {}) {
-  return serialize(snapshotSync(root, settings(options)));
+export function manifestSync(io: FileSystemAdapter, root: string, options: ScanOptions = {}) {
+  return serialize(snapshotSync(io, root, settings(options)));
 }
 
 /** Accept only unambiguous relative names and supported version-one records. */
@@ -94,10 +95,20 @@ function compare(entries: Map<string, ManifestEntry>, actual: Manifest): Verific
   return { valid: !missing.length && !unexpected.length && !modified.length, missing, unexpected, modified };
 }
 
-export async function verify(value: unknown, root: string, options?: ScanOptions) {
-  return compare(expected(value), await manifest(root, options));
+export async function verify(
+  io: FileSystemAdapter,
+  value: unknown,
+  root: string,
+  options?: ScanOptions
+) {
+  return compare(expected(value), await manifest(io, root, options));
 }
 
-export function verifySync(value: unknown, root: string, options?: ScanOptions) {
-  return compare(expected(value), manifestSync(root, options));
+export function verifySync(
+  io: FileSystemAdapter,
+  value: unknown,
+  root: string,
+  options?: ScanOptions
+) {
+  return compare(expected(value), manifestSync(io, root, options));
 }

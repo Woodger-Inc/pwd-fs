@@ -1,16 +1,31 @@
 /**
- * Serialize read-modify-write operations by resolved path within this module.
+ * Serialize read-modify-write operations by volume and resolved path.
  * The queue does not coordinate ordinary writes, filesystem aliases or other processes.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { addAbortListener } from 'node:events';
+import type { FileSystemAdapter } from '../adapters/adapter';
 
 type Waiters = Set<() => void>;
 
-// A synchronous owner cannot yield to a waiter.
-const pending = new Map<string, Waiters | null>();
-const owner = new AsyncLocalStorage<{ active: boolean }>();
+interface UpdateQueue {
+  // A synchronous owner cannot yield to a waiter.
+  pending: Map<string, Waiters | null>;
+  owner: AsyncLocalStorage<{ active: boolean }>;
+}
+
+const queues = new WeakMap<FileSystemAdapter, UpdateQueue>();
+
+/** Keep independent volumes out of each other's queues and nested update checks. */
+function queueFor(io: FileSystemAdapter) {
+  let queue = queues.get(io);
+  if (!queue) {
+    queue = { pending: new Map(), owner: new AsyncLocalStorage() };
+    queues.set(io, queue);
+  }
+  return queue;
+}
 
 /** A blocking or nested call cannot safely wait for an existing update. */
 function busy(file: string) {
@@ -36,11 +51,13 @@ async function wait(waiters: Waiters, signal?: AbortSignal) {
 
 /** Transfer ownership in call order even after a failed or cancelled update. */
 export async function withUpdate<T>(
+  io: FileSystemAdapter,
   file: string,
   signal: AbortSignal | undefined,
   run: () => Promise<T>
 ) {
   signal?.throwIfAborted();
+  const { pending, owner } = queueFor(io);
   let waiters = pending.get(file);
   if (waiters === null || (waiters && owner.getStore()?.active)) throw busy(file);
 
@@ -68,7 +85,8 @@ export async function withUpdate<T>(
 }
 
 /** Reject overlapping calls instead of blocking the event loop while waiting. */
-export function withUpdateSync<T>(file: string, run: () => T) {
+export function withUpdateSync<T>(io: FileSystemAdapter, file: string, run: () => T) {
+  const { pending, owner } = queueFor(io);
   if (pending.has(file)) throw busy(file);
   const scope = { active: true };
   pending.set(file, null);

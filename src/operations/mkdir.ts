@@ -4,9 +4,8 @@
  * Copies manage their own modes while populating a destination tree.
  */
 
-import fs from 'node:fs';
-import fsp from 'node:fs/promises';
 import path from 'node:path';
+import type { FileSystemAdapter } from '../adapters/adapter';
 import type { MkdirOptions } from '../types';
 
 // Set restrictive modes bottom-up, stopping at the first directory we created.
@@ -22,37 +21,37 @@ function* createdDirectories(dir: string, first: string | undefined) {
 }
 
 /** Leave existing parents untouched and use native creation rules unless a mask is supplied. */
-export async function mkdir(dir: string, { umask }: MkdirOptions = {}) {
+export async function mkdir(io: FileSystemAdapter, dir: string, { umask }: MkdirOptions = {}) {
   if (umask === undefined) {
-    await fsp.mkdir(dir, { recursive: true });
+    await io.promises.mkdir(dir, { recursive: true });
     return;
   }
 
   const mode = 0o777 & ~umask;
-  const first = await fsp.mkdir(dir, {
+  const first = await io.promises.mkdir(dir, {
     recursive: true,
     mode: process.platform === 'win32' ? mode : 0o700
   });
 
   for (const created of createdDirectories(dir, first)) {
-    await fsp.chmod(created, mode);
+    await io.promises.chmod(created, mode);
   }
 }
 
 /** Apply an explicit mask from the innermost new directory back to the first created parent. */
-export function mkdirSync(dir: string, { umask }: MkdirOptions = {}) {
+export function mkdirSync(io: FileSystemAdapter, dir: string, { umask }: MkdirOptions = {}) {
   if (umask === undefined) {
-    fs.mkdirSync(dir, { recursive: true });
+    io.fs.mkdirSync(dir, { recursive: true });
     return;
   }
 
   const mode = 0o777 & ~umask;
-  const first = fs.mkdirSync(dir, {
+  const first = io.fs.mkdirSync(dir, {
     recursive: true,
     mode: process.platform === 'win32' ? mode : 0o700
   });
 
   for (const created of createdDirectories(dir, first)) {
-    fs.chmodSync(created, mode);
+    io.fs.chmodSync(created, mode);
   }
 }

@@ -2,6 +2,8 @@
 
 - [Getting Started](./getting-started.md) shows how to create a context,
   derive a working directory and resolve paths.
+- [Testing in Memory](../../readme.md#creatememoryfs) uses a private volume
+  to test a build function that accepts a `FileSystem`.
 - [File Workflows](./file-workflows.md) finds files by pattern, skips unchanged
   output, copies assets and stages a manifest in a temporary directory.
 - [Stream Pipelines](../../readme.md#stream-pipelines) connects `createReadStream()`
@@ -10,6 +12,8 @@
   compare build outputs and detect unexpected files.
 - [Preview and Apply](../../readme.md#planchanges) synchronizes two contexts
   and skips unchanged output on the next run.
+- [Batch Operations](../../readme.md#batch) previews a build and a backup
+  together before publishing either one.
 - [Watch](../../readme.md#watch) observes a directory and closes the subscription.
 - [Sync Mode and Errors](./sync-mode-and-errors.md) covers synchronous I/O,
   missing paths and cancellation.

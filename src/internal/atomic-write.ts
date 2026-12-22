@@ -4,9 +4,9 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import fs from 'node:fs';
-import fsp from 'node:fs/promises';
+import type fs from 'node:fs';
 import path from 'node:path';
+import type { AdapterHandle, FileSystemAdapter } from '../adapters/adapter';
 import type { WriteChunk, WriteData, WriteResult } from '../types';
 import type { NativeWriteOptions } from './write-options';
 
@@ -31,7 +31,7 @@ export function atomicTargetMode(file: string, stats: fs.Stats | undefined) {
 
 /** Finish the temporary file and close its handle before the caller renames or removes it. */
 async function writeAndClose(
-  handle: fsp.FileHandle,
+  handle: AdapterHandle,
   data: WriteData,
   previous: number | undefined,
   { encoding, signal }: NativeWriteOptions
@@ -47,22 +47,24 @@ async function writeAndClose(
 
 /** Restore the target mode on the temporary file and close the descriptor even on failure. */
 function writeAndCloseSync(
+  io: FileSystemAdapter,
   fd: number,
   data: WriteChunk,
   previous: number | undefined,
   encoding?: BufferEncoding
 ) {
   try {
-    fs.writeFileSync(fd, data, { encoding });
-    if (previous !== undefined) fs.fchmodSync(fd, previous);
+    io.fs.writeFileSync(fd, data, { encoding });
+    if (previous !== undefined) io.fs.fchmodSync(fd, previous);
   }
   finally {
-    fs.closeSync(fd);
+    io.fs.closeSync(fd);
   }
 }
 
 /** Compare the closed file on request. Remove it on a match or any failure before publication. */
 export async function atomicWrite(
+  io: FileSystemAdapter,
   file: string,
   data: WriteData,
   previous: number | undefined,
@@ -71,7 +73,7 @@ export async function atomicWrite(
 ): Promise<WriteResult> {
   const { mode, signal } = options;
   const temporary = temporaryName(file);
-  const handle = await fsp.open(temporary, 'wx', previous ?? mode);
+  const handle = await io.promises.open(temporary, 'wx', previous ?? mode);
   let published = false;
 
   try {
@@ -84,33 +86,34 @@ export async function atomicWrite(
       if (unchanged) return 'unchanged';
     }
 
-    await fsp.rename(temporary, file);
+    await io.promises.rename(temporary, file);
     published = true;
     return 'written';
   }
   finally {
-    if (!published) await fsp.rm(temporary, { force: true });
+    if (!published) await io.promises.rm(temporary, { force: true });
   }
 }
 
 /** Keep synchronous replacement and cleanup in the same order as the async writer. */
 export function atomicWriteSync(
+  io: FileSystemAdapter,
   file: string,
   data: WriteChunk,
   previous: number | undefined,
   { mode, encoding, signal }: NativeWriteOptions
 ) {
   const temporary = temporaryName(file);
-  const fd = fs.openSync(temporary, 'wx', previous ?? mode);
+  const fd = io.fs.openSync(temporary, 'wx', previous ?? mode);
 
   try {
-    writeAndCloseSync(fd, data, previous, encoding);
+    writeAndCloseSync(io, fd, data, previous, encoding);
 
     signal?.throwIfAborted();
-    fs.renameSync(temporary, file);
+    io.fs.renameSync(temporary, file);
   }
   catch (reason) {
-    fs.rmSync(temporary, { force: true });
+    io.fs.rmSync(temporary, { force: true });
     throw reason;
   }
 }

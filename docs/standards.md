@@ -1,9 +1,31 @@
 # Standards and Platform Guarantees
 
-`pwd-fs` 4.x targets Node.js 24.8.0 and later. The
+`pwd-fs` targets Node.js 24.8.0 and later. The
 [API reference](../readme.md#api-reference) defines the public interface.
 This guide explains which conventions come from Node.js, which depend on
 the host filesystem and where the library makes its own choices.
+
+## Storage Adapters
+
+`createFs()` and `createTempFs()` use the host filesystem.
+[`createMemoryFs()`](../readme.md#creatememoryfs) creates one private
+`memfs` volume per call. Both adapters use the same directory contexts,
+path checks, link policies, traversal and replacement logic. Derived
+contexts and temporary entries stay on their original volume. Passing
+a destination context from another adapter instance to `copyInto`,
+`planChanges` or `syncTo` raises `EXDEV` before either tree changes.
+Strings always name paths on the calling context's volume.
+
+The native platform guarantees below apply to disk contexts. For tests
+in memory, account for these differences.
+
+| Feature | Memory volume |
+| --- | --- |
+| Paths and links | Paths use host separators. A volume has a single root. Absolute paths and link targets stay in memory. |
+| Permissions and capacity | Mode bits, ownership and `statfs` describe the virtual volume. Host ACLs, the process umask and free disk space do not determine these values. |
+| Streams and handles | Node.js streams use virtual descriptors. `open()` rejects with `ENOTSUP` because it promises an OS-backed `FileHandle`. |
+| Blobs | Opening captures a snapshot. Later writes leave those bytes unchanged. |
+| Glob and watch | `memfs` handles matching and notifications. Test platform-specific patterns, event delivery and permissions on disk. |
 
 ## Directory Contexts and Paths
 
@@ -17,7 +39,7 @@ not exist yet, and later calls to `process.chdir()` leave `pwd` unchanged.
   [Node.js `fileURLToPath`](https://nodejs.org/download/release/v24.22.3/docs/api/url.html#urlfileurltopathurl-options)
   to convert the URL to a platform path. [RFC 8089](https://www.rfc-editor.org/rfc/rfc8089)
   describes the URI scheme.
-- `resolve` performs lexical resolution. `realpath` follows links on disk.
+- `resolve` performs lexical resolution. `realpath` follows links on the selected volume.
   Lookups inherit the filesystem's case sensitivity. `walk` and `glob`
   return paths relative to `pwd` with native separators.
 - **A context provides no sandbox.** Absolute paths, `..` and symbolic
@@ -69,6 +91,16 @@ See [Node.js file modes](https://nodejs.org/docs/latest-v24.x/api/fs.html#file-m
 | `rename` | Uses the native operation. Moving between filesystems can fail with `EXDEV`. |
 | [`move`](../readme.md#move) | Only `EXDEV` triggers staging beside the destination. Source removal follows publication. A cleanup failure reports both paths and the cause. |
 | [`syncTo`](../readme.md#syncto) and `plan.apply()` | Publish individual files by rename. Prune only with explicit consent, preserving excluded entries. Completed operations remain visible on failure. |
+| [`batch`](../readme.md#batch) | Records calls without changing storage. A one-use plan applies effective operations in callback order. Writes use atomic replacement. Completed steps remain visible on failure. |
+
+Batch previews inspect the selected entries and their parents. Tree
+operations include descendants. Comparisons use entry types, file digests
+and stored link targets. Changes to permissions or timestamps alone do
+not invalidate a preview. Intermediate links below the working directory
+are unsupported. A later step rechecks its inputs against the projected
+results of earlier steps. No lock closes the gap between a check and
+the operation. After a partial failure, `ERR_FS_BATCH_INCOMPLETE` reports
+completed steps, the failed step and the original cause.
 
 On filesystems with [atomic rename](https://man7.org/linux/man-pages/man3/rename.3p.html),
 opening an existing destination during an atomic replacement yields either
@@ -160,8 +192,15 @@ The [CI workflow](../.github/workflows/ci.yml) runs the build, lint and
 test suite on Linux, macOS and Windows with Node.js 24.8.0 and the latest
 24.x release. POSIX mode assertions run on Linux and macOS.
 
+Linux and Windows use a separate job for each Node.js version. A single
+`macos-26-intel` runner checks both versions in sequence on macOS,
+with a fresh `npm ci` for each.
+Both versions must pass. New pushes to `develop` and updates to a pull
+request cancel earlier CI runs for the same branch or pull request.
+
 | Behavior | Tests |
 | --- | --- |
+| Shared storage behavior, volume isolation and native-only operations | [Adapter contract](../src/adapters/contract.test.ts), [memory volumes](../src/memory.test.ts) |
 | Paths, spelling, file handles and link resolution | [Contexts](../src/file-system.test.ts), [realpath](../src/operations/realpath.test.ts) |
 | Line endings, decoding, file handle closure, byte ranges, stream pipelines and file-backed Blobs | [readLines, createReadStream and openBlob](../src/operations/read.test.ts) |
 | Direct stream output, positioning, descriptor ownership and cancellation | [createWriteStream](../src/operations/streams.test.ts) |
@@ -175,5 +214,6 @@ test suite on Linux, macOS and Windows with Node.js 24.8.0 and the latest
 | Cross-device staging and source cleanup | [move](../src/operations/move.test.ts) |
 | Deterministic listings and manifest validation | [Snapshots](../src/operations/snapshot.test.ts) |
 | Preview, pruning, cancellation and resuming after failure | [Directory synchronization](../src/operations/sync.test.ts) |
+| Ordered previews, stale inputs and partial application | [Batch operations](../src/operations/batch.test.ts) |
 | Event delivery, overflow and disposal | [watch](../src/operations/watch.test.ts) |
 | Cross-platform filename diagnostics | [checkPortability](../src/operations/portability.test.ts) |

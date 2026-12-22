@@ -4,9 +4,9 @@
  */
 
 import { addAbortListener } from 'node:events';
-import fs from 'node:fs';
-import fsp from 'node:fs/promises';
+import type fs from 'node:fs';
 import path from 'node:path';
+import type { FileSystemAdapter } from '../adapters/adapter';
 import { contains } from '../internal/paths';
 import type { WatchEvent, WatchOptions } from '../types';
 
@@ -18,7 +18,10 @@ interface Reader {
 
 /** Subscribe on the first next() and let return() close even an outstanding next(). */
 export function watch(
-  pwd: string, root: string, { recursive = false, maxQueue = 2048, signal }: WatchOptions = {}
+  io: FileSystemAdapter,
+  pwd: string,
+  root: string,
+  { recursive = false, maxQueue = 2048, signal }: WatchOptions = {}
 ): AsyncIterableIterator<WatchEvent> {
   const base = path.relative(pwd, root) || '.';
   const sameNamedChild = path.relative(pwd, path.join(root, path.basename(root))) || '.';
@@ -87,11 +90,11 @@ export function watch(
     if (!Number.isSafeInteger(maxQueue) || maxQueue < 1) {
       throw new RangeError('maxQueue must be a positive safe integer');
     }
-    watcher = fs.watch(root, { recursive }, receive);
+    watcher = io.fs.watch(root, { recursive }, receive);
     watcher.once('error', finish);
     watcher.once('close', () => finish());
     if (signal) subscription = addAbortListener(signal, () => finish(signal.reason));
-    void fsp.stat(root).then(stats => {
+    void io.promises.stat(root).then(stats => {
       directory = stats.isDirectory();
       drain();
     }, finish);

@@ -3,9 +3,9 @@
  * copy. Check the selected tree before the caller can replace the destination.
  */
 
-import fs from 'node:fs';
-import fsp from 'node:fs/promises';
+import type fs from 'node:fs';
 import path from 'node:path';
+import type { FileSystemAdapter } from '../adapters/adapter';
 import type { CopyOptions } from '../types';
 import { checkOverlap, checkParents } from './copy-paths';
 import { exclusions } from './exclude';
@@ -93,55 +93,55 @@ function refreshDirectory(entry: Entry, current: fs.BigIntStats) {
 }
 
 /** Resolve parent aliases and check every followed source before replacement. */
-export async function checkDestination(plan: CopyPlan, root: Entry) {
+export async function checkDestination(io: FileSystemAdapter, plan: CopyPlan, root: Entry) {
   const { src, dest, parent, parents, tree, includeChild } = plan;
-  const resolved = parents ? await realpathWithMissing(parent) : await fsp.realpath(parent);
-  const target = checkParents(src, dest, await fsp.realpath(path.dirname(src)), resolved);
+  const resolved = parents ? await realpathWithMissing(io, parent) : await io.promises.realpath(parent);
+  const target = checkParents(src, dest, await io.promises.realpath(path.dirname(src)), resolved);
 
   if (plan.preflight) {
-    await traverse(src, tree, {
+    await traverse(io, src, tree, {
       includeChild,
       /** A nested link can lead into the tree about to be removed. */
       async enter(child) {
-        if (tree.symlinks === 'follow') checkOverlap(await fsp.realpath(child.path), target);
+        if (tree.symlinks === 'follow') checkOverlap(await io.promises.realpath(child.path), target);
       }
     });
   }
 
   if (plan.refreshRoot && root.stats.isDirectory()) {
-    refreshDirectory(root, await statEntry(src, tree.symlinks));
+    refreshDirectory(root, await statEntry(io, src, tree.symlinks));
   }
   // Replacing a preserved link's own target would break the source link.
   if (plan.replacement && root.stats.isSymbolicLink()) {
     tree.signal?.throwIfAborted();
-    const referent = await fsp.realpath(src).catch(ignoreMissing);
+    const referent = await io.promises.realpath(src).catch(ignoreMissing);
     if (referent) checkOverlap(referent, target);
   }
   return target;
 }
 
 /** Run the same checks serially without scheduling asynchronous work. */
-export function checkDestinationSync(plan: CopyPlan, root: Entry) {
+export function checkDestinationSync(io: FileSystemAdapter, plan: CopyPlan, root: Entry) {
   const { src, dest, parent, parents, tree, includeChild } = plan;
-  const resolved = parents ? realpathWithMissingSync(parent) : fs.realpathSync(parent);
-  const target = checkParents(src, dest, fs.realpathSync(path.dirname(src)), resolved);
+  const resolved = parents ? realpathWithMissingSync(io, parent) : io.fs.realpathSync(parent);
+  const target = checkParents(src, dest, io.fs.realpathSync(path.dirname(src)), resolved);
 
   if (plan.preflight) {
-    traverseSync(src, tree, {
+    traverseSync(io, src, tree, {
       includeChild,
       /** Protect followed targets during the replacement check. */
       enter(child) {
-        if (tree.symlinks === 'follow') checkOverlap(fs.realpathSync(child.path), target);
+        if (tree.symlinks === 'follow') checkOverlap(io.fs.realpathSync(child.path), target);
       }
     });
   }
 
   if (plan.refreshRoot && root.stats.isDirectory()) {
-    refreshDirectory(root, statEntrySync(src, tree.symlinks));
+    refreshDirectory(root, statEntrySync(io, src, tree.symlinks));
   }
   if (plan.replacement && root.stats.isSymbolicLink()) {
     tree.signal?.throwIfAborted();
-    const referent = ifPresentSync(() => fs.realpathSync(src));
+    const referent = ifPresentSync(() => io.fs.realpathSync(src));
     if (referent) checkOverlap(referent, target);
   }
   return target;

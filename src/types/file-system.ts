@@ -1,5 +1,6 @@
 import type { ReadStream, Stats, StatsFs, TimeLike, WriteStream } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
+import type { Batch, BatchOptions, BatchPlan } from './batch';
 import type { CopyOptions, CopyToOptions, MoveOptions } from './copy';
 import type { AccessMode, Directory, FileSystemPaths, FindUpOptions, MkdirOptions } from './directory';
 import type { FileSystemSync } from './file-system-sync';
@@ -81,6 +82,9 @@ export interface FileSystem extends FileSystemPaths {
   /** Copy changed entries into another directory. Pruning is opt-in. */
   syncTo(destination: Directory, options?: SyncOptions): Promise<SyncResult>;
 
+  /** Record related changes and preview them without writing to the volume. */
+  batch(build: (batch: Batch) => void | PromiseLike<void>, options?: BatchOptions): Promise<BatchPlan>;
+
   /** Observe changes to a file or directory. Stop on iterator return or cancellation. */
   watch(path?: string, options?: WatchOptions): AsyncIterableIterator<WatchEvent>;
 
@@ -126,7 +130,10 @@ export interface FileSystem extends FileSystemPaths {
   /** Return metadata for the entry itself, including a dangling link. */
   lstat(path: string): Promise<Stats>;
 
-  /** Open a native file handle. Defaults to read-only. Close it explicitly or use await using. */
+  /**
+   * Open a native file handle. Defaults to read-only. Close it explicitly or use await using.
+   * Memory volumes reject with ENOTSUP.
+   */
   open(path: string, flags?: string | number, mode?: number): Promise<FileHandle>;
 
   /** Read the entire file as text. The default encoding is UTF-8. */
@@ -147,7 +154,10 @@ export interface FileSystem extends FileSystemPaths {
   /** Return a native write stream immediately. Direct writes may leave partial output. */
   createWriteStream(path: string, options?: BufferEncoding | WriteStreamOptions): WriteStream;
 
-  /** Open a file-backed Blob. Keep the file available and unchanged until reading finishes. */
+  /**
+   * Keep a disk file available and unchanged until reading its Blob finishes.
+   * Memory volumes return a snapshot of the current bytes.
+   */
   openBlob(path: string, options?: OpenBlobOptions): Promise<Blob>;
 
   /** Hash a file in blocks. Pass an algorithm name or options. Defaults to SHA-256 in hex. */

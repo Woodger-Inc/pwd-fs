@@ -3,8 +3,7 @@
  * regular writer. Text and JSON updates share the same queue and write policies.
  */
 
-import fs from 'node:fs';
-import fsp from 'node:fs/promises';
+import type { FileSystemAdapter } from '../adapters/adapter';
 import { syncResult } from '../internal/sync-result';
 import { withUpdate, withUpdateSync } from '../internal/update-queue';
 import type {
@@ -35,42 +34,59 @@ function replacement(value: unknown) {
 }
 
 /** Hold the turn until the writer has finished, including any temporary file cleanup. */
-function updateText(file: string, transform: Updater<string>, native: ReturnType<typeof settings>) {
+function updateText(
+  io: FileSystemAdapter,
+  file: string,
+  transform: Updater<string>,
+  native: ReturnType<typeof settings>
+) {
   const { encoding, signal } = native;
-  return withUpdate(file, signal, async () => {
-    const text = await fsp.readFile(file, { encoding, signal });
+  return withUpdate(io, file, signal, async () => {
+    const text = await io.promises.readFile(file, { encoding, signal });
     signal?.throwIfAborted();
     const next = await transform(text);
-    return write(file, replacement(next), native);
+    return write(io, file, replacement(next), native);
   });
 }
 
 /** Reject asynchronous callbacks before they can supply a blocking write. */
 function updateTextSync(
+  io: FileSystemAdapter,
   file: string,
   transform: SyncUpdater<string>,
   native: ReturnType<typeof settings>
 ) {
   native.signal?.throwIfAborted();
-  return withUpdateSync(file, () => {
-    const text = fs.readFileSync(file, native.encoding);
+  return withUpdateSync(io, file, () => {
+    const text = io.fs.readFileSync(file, native.encoding);
     const next = syncResult(transform(text), 'text updater');
-    return writeSync(file, replacement(next), native);
+    return writeSync(io, file, replacement(next), native);
   });
 }
 
 /** Use the requested text encoding in both directions. */
-export function update(file: string, transform: Updater<string>, options: UpdateOptions = {}) {
-  return updateText(file, transform, settings(options));
+export function update(
+  io: FileSystemAdapter,
+  file: string,
+  transform: Updater<string>,
+  options: UpdateOptions = {}
+) {
+  return updateText(io, file, transform, settings(options));
 }
 
 /** Use the same replacement settings for a blocking update. */
-export function updateSync(file: string, transform: SyncUpdater<string>, options: UpdateOptions = {}) {
-  return updateTextSync(file, transform, settings(options));
+export function updateSync(
+  io: FileSystemAdapter,
+  file: string,
+  transform: SyncUpdater<string>,
+  options: UpdateOptions = {}
+) {
+  return updateTextSync(io, file, transform, settings(options));
 }
 
 /** Await both callbacks and serialize only the transformed value. */
 export function updateJson<T>(
+  io: FileSystemAdapter,
   file: string,
   decode: Decoder<T>,
   transform: Updater<Awaited<T>>,
@@ -78,7 +94,7 @@ export function updateJson<T>(
 ) {
   const { spaces } = options;
   const native = settings(options, 'utf8');
-  return updateText(file, async text => {
+  return updateText(io, file, async text => {
     const current = await decode(JSON.parse(text));
     native.signal?.throwIfAborted();
     const next = await transform(current);
@@ -89,6 +105,7 @@ export function updateJson<T>(
 
 /** Keep promises out of both stages of a synchronous JSON update. */
 export function updateJsonSync<T>(
+  io: FileSystemAdapter,
   file: string,
   decode: SyncDecoder<T>,
   transform: SyncUpdater<T>,
@@ -96,7 +113,7 @@ export function updateJsonSync<T>(
 ) {
   const { spaces } = options;
   const native = settings(options, 'utf8');
-  return updateTextSync(file, text => {
+  return updateTextSync(io, file, text => {
     const current = syncResult(decode(JSON.parse(text)), 'JSON decoder');
     native.signal?.throwIfAborted();
     const next = syncResult(transform(current), 'JSON updater');

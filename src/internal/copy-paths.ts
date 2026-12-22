@@ -5,12 +5,18 @@
  */
 
 import path from 'node:path';
+import { destinationPath, type FileSystemAdapter } from '../adapters/adapter';
 import type { Directory } from '../types';
 import { contains } from './paths';
 
 /** Keep the source basename when copying into a path or another context. */
-export function targetIn(source: string, directory: Directory, resolve: (file: string) => string) {
-  const base = typeof directory === 'string' ? directory : directory.pwd;
+export function targetIn(
+  io: FileSystemAdapter,
+  source: string,
+  directory: Directory,
+  resolve: (file: string) => string
+) {
+  const base = destinationPath(io, directory);
   return path.join(resolve(base), path.basename(source));
 }
 

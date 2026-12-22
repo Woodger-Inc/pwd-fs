@@ -115,16 +115,21 @@ describe('FileSystem.watch', { timeout: 5000 }, () => {
     await using root = await createTempFs();
     root.sync.write('file', 'initial');
     const watcher = root.watch('.', { signal: AbortSignal.timeout(3500) });
+    const pending = watcher.next();
+    // A native watcher can miss the first write while its subscription starts.
+    const change = () => root.sync.write('file', 'x', { flag: 'a' });
+    const updates = setInterval(change, 100);
     try {
-      const pending = watcher.next();
-      root.sync.write('file', 'changed');
+      change();
       const result = await pending;
       assert(!result.done);
       if (result.value.type === 'change') assert.strictEqual(result.value.path, 'file');
       else assert.strictEqual(result.value.path, '.');
     }
     finally {
+      clearInterval(updates);
       await watcher.return?.();
     }
+    assert((await watcher.next()).done);
   });
 });
