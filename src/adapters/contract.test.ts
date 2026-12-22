@@ -87,7 +87,8 @@ for (const [name, create] of [
       await files.symlink('src/lib/page.ts', 'src/page');
       await files.copyTo('src', 'copy');
       assert.strictEqual(files.sync.lstat('copy/page').isSymbolicLink(), true);
-      assert.strictEqual(await files.realpath('copy/page'), files.sync.realpath('src/lib/page.ts'));
+      // Windows can preserve a short name in realpathSync and expand it in realpath.
+      assert.strictEqual(await files.realpath('copy/page'), await files.realpath('src/lib/page.ts'));
       const entries = await Array.fromAsync(files.walk('copy'));
       assert.strictEqual(entries.find(entry => entry.name === 'page')?.type, 'symlink');
       assert.deepStrictEqual(files.sync.at('copy').glob('**/*.ts'), [path.join('lib', 'page.ts')]);
