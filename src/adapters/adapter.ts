@@ -12,14 +12,14 @@ type SyncMethods =
   | 'accessSync' | 'chmodSync' | 'chownSync' | 'closeSync' | 'copyFileSync'
   | 'fchmodSync' | 'fstatSync' | 'linkSync' | 'lstatSync' | 'mkdtempDisposableSync'
   | 'openAsBlob' | 'openSync' | 'readdirSync' | 'readFileSync' | 'readlinkSync'
-  | 'readSync' | 'renameSync' | 'rmdirSync' | 'rmSync'
+  | 'readSync' | 'rmSync'
   | 'statSync' | 'symlinkSync' | 'truncateSync' | 'unlinkSync'
   | 'utimesSync' | 'watch' | 'writeFileSync';
 
 type AsyncMethods =
   | 'access' | 'chmod' | 'chown' | 'copyFile' | 'link' | 'lstat'
   | 'mkdtempDisposable' | 'readdir' | 'readFile' | 'readlink'
-  | 'rename' | 'rm' | 'rmdir' | 'stat' | 'symlink'
+  | 'rm' | 'stat' | 'symlink'
   | 'truncate' | 'unlink' | 'utimes';
 
 /** Internal handles never expose a descriptor outside their own volume. */
@@ -46,6 +46,8 @@ export interface FileSystemAdapter {
     globSync(pattern: Patterns, options: fs.GlobOptionsWithFileTypes): fs.Dirent[];
     mkdirSync(dir: string, options?: DirectoryOptions): string | undefined;
     realpathSync(file: string, options?: PathOptions): string;
+    renameSync(source: string, dest: string): void;
+    rmdirSync(dir: string): void;
     statfsSync(file: string): fs.StatsFs;
   };
   readonly promises: Pick<typeof fsp, AsyncMethods> & {
@@ -53,6 +55,8 @@ export interface FileSystemAdapter {
     mkdir(dir: string, options?: DirectoryOptions): Promise<string | undefined>;
     open(file: string, flags: string | number, mode?: number): Promise<AdapterHandle>;
     realpath(file: string, options?: PathOptions): Promise<string>;
+    rename(source: string, dest: string): Promise<void>;
+    rmdir(dir: string): Promise<void>;
     statfs(file: string): Promise<fs.StatsFs>;
     writeFile(file: string, data: WriteData, options: NativeWriteOptions): Promise<void>;
   };

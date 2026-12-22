@@ -6,6 +6,7 @@
 import { createReadStream, createWriteStream, type GlobOptionsWithFileTypes } from 'node:fs';
 import path from 'node:path';
 import { memfs, type IFs } from 'memfs';
+import { ifPresentSync } from '../internal/paths';
 import { isChunk } from '../internal/write-source';
 import type { ReadOptions } from '../types';
 import type { AdapterHandle, FileSystemAdapter } from './adapter';
@@ -45,6 +46,47 @@ function temporaryDirectory(fs: IFs, prefix: string) {
   const path = fs.mkdtempSync(prefix).toString();
   const remove = () => fs.rmSync(path, { recursive: true, force: true });
   return { path, remove, [Symbol.dispose]: remove };
+}
+
+/** memfs can retain a stale child count after rename replaces an existing file. */
+function removeDirectory(fs: IFs, dir: string) {
+  try {
+    fs.rmdirSync(dir);
+  }
+  catch (error) {
+    if (!(error instanceof Error && 'code' in error && error.code === 'ENOTEMPTY')) throw error;
+    // This volume is private. Keep the emptiness check and removal in one synchronous turn.
+    if (!fs.lstatSync(dir).isDirectory() || fs.readdirSync(dir).length) throw error;
+    fs.rmdirSync(dir, { recursive: true });
+  }
+}
+
+/** memfs rename follows a source symlink. Move the link's own inode instead. */
+function renameEntry(fs: IFs, source: string, dest: string) {
+  const entry = fs.lstatSync(source);
+  if (!entry.isSymbolicLink()) return fs.renameSync(source, dest);
+  const existing = ifPresentSync(() => fs.lstatSync(dest));
+  if (existing?.ino === entry.ino) return;
+  if (existing?.isDirectory()) {
+    throw Object.assign(new Error('Cannot replace a directory with a link'), {
+      code: 'EISDIR', path: source, dest
+    });
+  }
+  if (existing) {
+    using stage = temporaryDirectory(fs, path.join(path.dirname(dest), '.pwd-fs-link-'));
+    const backup = path.join(stage.path, 'entry');
+    fs.linkSync(dest, backup);
+    fs.unlinkSync(dest);
+    try {
+      fs.linkSync(source, dest);
+    }
+    catch (cause) {
+      fs.linkSync(backup, dest);
+      throw cause;
+    }
+  }
+  else fs.linkSync(source, dest);
+  fs.unlinkSync(source);
 }
 
 /** memfs accepts individual buffers and strings. Consume streaming sources one chunk at a time. */
@@ -90,9 +132,9 @@ export function createMemoryAdapter(root: string): FileSystemAdapter {
 
   // Check the available method names even where memfs uses broader result types.
   type Sync = Omit<SyncApi, 'mkdtempDisposableSync' | 'createReadStream' | 'createWriteStream'
-    | 'mkdirSync' | 'statfsSync' | 'realpathSync' | 'readFileSync'>;
+    | 'mkdirSync' | 'statfsSync' | 'realpathSync' | 'readFileSync' | 'renameSync' | 'rmdirSync'>;
   type Async = Omit<AsyncApi, 'mkdtempDisposable' | 'open' | 'writeFile'
-    | 'mkdir' | 'statfs' | 'realpath' | 'readFile'>;
+    | 'mkdir' | 'statfs' | 'realpath' | 'readFile' | 'rename' | 'rmdir'>;
   type Methods<T> = Record<keyof T, (...args: never[]) => unknown>;
   const sync = fs satisfies Methods<Sync> as unknown as Sync;
   const promises = fs.promises satisfies Methods<Async> as unknown as Async;
@@ -115,6 +157,8 @@ export function createMemoryAdapter(root: string): FileSystemAdapter {
       mkdirSync,
       readFileSync,
       realpathSync,
+      renameSync: (source, dest) => renameEntry(fs, source, dest),
+      rmdirSync: dir => removeDirectory(fs, dir),
       statfsSync,
       writeFileSync(file, data, options) {
         if (typeof options === 'string') return sync.writeFileSync(file, data, options);
@@ -132,6 +176,8 @@ export function createMemoryAdapter(root: string): FileSystemAdapter {
       open,
       readFile,
       realpath: async (file, options) => realpathSync(file, options),
+      rename: async (source, dest) => renameEntry(fs, source, dest),
+      rmdir: async dir => removeDirectory(fs, dir),
       statfs: async file => statfsSync(file),
       mkdir: async (dir, options) => mkdirSync(dir, options),
       async mkdtempDisposable(prefix) {

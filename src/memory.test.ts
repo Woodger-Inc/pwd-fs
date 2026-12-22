@@ -67,6 +67,28 @@ describe('createMemoryFs', () => {
     assert.strictEqual(await b.read('src/data'), 'b12');
   });
 
+  it('removes a directory after atomic replacement only once it is actually empty', async () => {
+    const files = createMemoryFs({ 'work/data': 'old' });
+    await files.write('work/data', 'new', { atomic: true });
+    assert.throws(() => files.sync.remove('work'), { code: 'ENOTEMPTY' });
+    assert.strictEqual(files.sync.read('work/data'), 'new');
+    await files.remove('work', { recursive: true });
+    assert.strictEqual(files.sync.exists('work'), false);
+  });
+
+  it('moves the link itself, including when replacing an entry or moving a dangling link', async () => {
+    const files = createMemoryFs({ target: 'keep', dest: 'old' });
+    await files.symlink('target', 'link');
+    await files.move('link', 'dest', { overwrite: true });
+    assert(files.sync.lstat('dest').isSymbolicLink());
+    assert.strictEqual(files.sync.read('target'), 'keep');
+    assert.strictEqual(files.sync.exists('link'), false);
+    files.sync.remove('target');
+    files.sync.rename('dest', 'dangling');
+    assert.strictEqual(files.sync.readlink('dangling'), files.resolve('target'));
+    assert.deepStrictEqual(files.sync.readdir(), ['dangling']);
+  });
+
   it('rejects foreign destinations before changing either volume', async () => {
     await using disk = await createTempFs();
     const memory = createMemoryFs({ 'src/file': 'source', dist: null });
