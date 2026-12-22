@@ -192,6 +192,11 @@ The [CI workflow](../.github/workflows/ci.yml) runs the build, lint and
 test suite on Linux, macOS and Windows with Node.js 24.8.0 and the latest
 24.x release. POSIX mode assertions run on Linux and macOS.
 
+Linux and Windows use a separate job for each Node.js version. On macOS,
+one runner checks both versions in sequence with a fresh `npm ci` for each.
+Both versions must pass. New pushes to `develop` and updates to a pull
+request cancel earlier CI runs for the same branch or pull request.
+
 | Behavior | Tests |
 | --- | --- |
 | Shared storage behavior, volume isolation and native-only operations | [Adapter contract](../src/adapters/contract.test.ts), [memory volumes](../src/memory.test.ts) |
