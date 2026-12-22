@@ -11,18 +11,29 @@ dates correspond to the commits referenced by those tags.
 
 ## [Unreleased]
 
+## [4.3.1] - 2026-12-22
+
+The minimum Node.js version remains 24.8.0. Existing `createFs()` and
+`createTempFs()` calls still use disk storage. If you implement or mock
+`FileSystem` or `FileSystemSync`, add the required `batch()` method.
+The package now installs `memfs` as a runtime dependency.
+
 ### Added
 
 - `createMemoryFs(initial?)` creates an isolated in-memory `FileSystem`
   backed by `memfs`. The new `MemoryFiles` type accepts text, bytes and
   empty directories. Derived contexts and the synchronous API share one
   volume. Native `open()` rejects with `ENOTSUP` in memory.
-- `copyInto()`, `planChanges()` and `syncTo()` reject destination contexts
-  from a different storage adapter instance with `EXDEV`.
+- `copyInto()`, `planChanges()` and `syncTo()` raise `EXDEV` when the two
+  contexts use different memory volumes or one uses disk and the other
+  uses memory.
 - `batch(build, options?)` and `sync.batch(build, options?)` record related
   operations in a callback and return a one-use preview. Later steps see
-  earlier changes. `apply()` checks for stale inputs and reports partial
-  failures through `ERR_FS_BATCH_INCOMPLETE`.
+  earlier changes. `apply()` rejects stale plans with `ERR_FS_STALE_PLAN`.
+  If a step fails after earlier steps completed, `ERR_FS_BATCH_INCOMPLETE`
+  reports `applied`, `failed` and `cause`. Completed changes remain in place.
+- The package exports `Batch`, `BatchOptions`, `BatchChange`, `BatchPlan`,
+  `BatchPlanSync` and `BatchResult` as TypeScript types.
 
 ## [4.3.0] - 2026-12-21
 
@@ -675,7 +686,8 @@ for API replacements and changes to file permissions and recursive operations.
 - Added promise-based file operations and recursive helpers for permissions,
   copying, removal, and directory creation.
 
-[Unreleased]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.0...HEAD
+[Unreleased]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.1...HEAD
+[4.3.1]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.0...v4.3.1
 [4.3.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.2.0...v4.3.0
 [4.2.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.1.0...v4.2.0
 [4.1.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.0.0...v4.1.0

@@ -1,12 +1,27 @@
 # Roadmap
 
-The [4.3.0 release notes](../CHANGELOG.md#430---2026-12-21) cover the changes
-since 4.2.0. For upgrades from 3.x, start with the
+The [4.3.1 release notes](../CHANGELOG.md#431---2026-12-22) cover the changes
+since 4.3.0. For upgrades from 3.x, start with the
 [4.0 migration guide](./migration-3-to-4.md).
 
-## Implemented in 4.3
+## Implemented in 4.3.1
 
-Version 4.3 brings together the remaining 4.x features in one release.
+### Filesystem Adapters
+
+[`createMemoryFs()`](../readme.md#creatememoryfs) creates an isolated
+`memfs` volume. It shares the same directory API as `createFs()` through
+internal storage adapters. The [contract suite](../src/adapters/contract.test.ts)
+exercises both adapters. See [storage guarantees](./standards.md#storage-adapters)
+for volume boundaries and native handle support.
+
+### Batch Operations
+
+[`batch()`](../readme.md#batch) records related operations through a callback.
+Each step sees earlier changes in the preview. The one-use plan rechecks
+its inputs and reports completed operations on a partial failure. Individual
+writes use atomic replacement. The batch has no rollback.
+
+## Implemented in 4.3.0
 
 ### Conditional Streaming Writes
 
@@ -83,24 +98,6 @@ work after a partial failure.
 - [`checkPortability()`](../readme.md#checkportability) reports sibling
   case collisions, Windows device names, invalid characters and names
   ending with dots or spaces.
-
-## 5.0 Work in Progress
-
-### Filesystem Adapters
-
-Implemented on the development branch. [`createMemoryFs()`](../readme.md#creatememoryfs)
-and `createFs()` share the same directory API through internal storage
-adapters. The [contract suite](../src/adapters/contract.test.ts) exercises
-both adapters. See [storage guarantees](./standards.md#storage-adapters)
-for volume boundaries and native handle support.
-
-### Batch Operations
-
-Implemented on the development branch. [`batch()`](../readme.md#batch)
-records related operations through a callback. Each step sees earlier
-changes in the preview. The one-use plan rechecks its inputs and reports
-completed operations on a partial failure. Individual writes use atomic
-replacement. The batch has no rollback.
 
 ## Runtime Dependencies
 
