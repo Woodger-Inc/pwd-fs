@@ -2,6 +2,8 @@
 
 - [Getting Started](./getting-started.md) shows how to create a context,
   derive a working directory and resolve paths.
+- [Testing in Memory](../../readme.md#creatememoryfs) uses a private volume
+  to test a build function that accepts a `FileSystem`.
 - [File Workflows](./file-workflows.md) finds files by pattern, skips unchanged
   output, copies assets and stages a manifest in a temporary directory.
 - [Stream Pipelines](../../readme.md#stream-pipelines) connects `createReadStream()`

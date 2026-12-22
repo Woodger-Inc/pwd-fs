@@ -19,7 +19,9 @@ interface Reader {
 /** Subscribe on the first next() and let return() close even an outstanding next(). */
 export function watch(
   io: FileSystemAdapter,
-  pwd: string, root: string, { recursive = false, maxQueue = 2048, signal }: WatchOptions = {}
+  pwd: string,
+  root: string,
+  { recursive = false, maxQueue = 2048, signal }: WatchOptions = {}
 ): AsyncIterableIterator<WatchEvent> {
   const base = path.relative(pwd, root) || '.';
   const sameNamedChild = path.relative(pwd, path.join(root, path.basename(root))) || '.';

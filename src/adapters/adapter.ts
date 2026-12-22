@@ -10,17 +10,16 @@ import type { FileSystem, FileSystemPaths, WriteData } from '../types';
 
 type SyncMethods =
   | 'accessSync' | 'chmodSync' | 'chownSync' | 'closeSync' | 'copyFileSync'
-  | 'createReadStream' | 'createWriteStream' | 'fchmodSync' | 'fstatSync'
-  | 'globSync' | 'linkSync' | 'lstatSync' | 'mkdirSync' | 'mkdtempDisposableSync'
+  | 'fchmodSync' | 'fstatSync' | 'linkSync' | 'lstatSync' | 'mkdtempDisposableSync'
   | 'openAsBlob' | 'openSync' | 'readdirSync' | 'readFileSync' | 'readlinkSync'
-  | 'readSync' | 'realpathSync' | 'renameSync' | 'rmdirSync' | 'rmSync'
-  | 'statfsSync' | 'statSync' | 'symlinkSync' | 'truncateSync' | 'unlinkSync'
+  | 'readSync' | 'renameSync' | 'rmdirSync' | 'rmSync'
+  | 'statSync' | 'symlinkSync' | 'truncateSync' | 'unlinkSync'
   | 'utimesSync' | 'watch' | 'writeFileSync';
 
 type AsyncMethods =
-  | 'access' | 'chmod' | 'chown' | 'copyFile' | 'glob' | 'link' | 'lstat'
-  | 'mkdir' | 'mkdtempDisposable' | 'readdir' | 'readFile' | 'readlink'
-  | 'realpath' | 'rename' | 'rm' | 'rmdir' | 'stat' | 'statfs' | 'symlink'
+  | 'access' | 'chmod' | 'chown' | 'copyFile' | 'link' | 'lstat'
+  | 'mkdtempDisposable' | 'readdir' | 'readFile' | 'readlink'
+  | 'rename' | 'rm' | 'rmdir' | 'stat' | 'symlink'
   | 'truncate' | 'unlink' | 'utimes';
 
 /** Internal handles never expose a descriptor outside their own volume. */
@@ -30,10 +29,31 @@ export interface AdapterHandle extends Pick<fsp.FileHandle,
   writeFile(data: WriteData, options?: Pick<NativeWriteOptions, 'encoding' | 'signal'>): Promise<void>;
 }
 
+interface DirectoryOptions {
+  recursive?: boolean;
+  mode?: number;
+}
+
+type ReadStreamOptions = Exclude<Parameters<typeof fs.createReadStream>[1], string | undefined>;
+type WriteStreamOptions = Exclude<Parameters<typeof fs.createWriteStream>[1], string | undefined>;
+type Patterns = string | readonly string[];
+type PathOptions = { encoding?: BufferEncoding | undefined };
+
 export interface FileSystemAdapter {
-  readonly fs: Pick<typeof fs, SyncMethods>;
+  readonly fs: Pick<typeof fs, SyncMethods> & {
+    createReadStream(file: string, options: ReadStreamOptions): fs.ReadStream;
+    createWriteStream(file: string, options: WriteStreamOptions): fs.WriteStream;
+    globSync(pattern: Patterns, options: fs.GlobOptionsWithFileTypes): fs.Dirent[];
+    mkdirSync(dir: string, options?: DirectoryOptions): string | undefined;
+    realpathSync(file: string, options?: PathOptions): string;
+    statfsSync(file: string): fs.StatsFs;
+  };
   readonly promises: Pick<typeof fsp, AsyncMethods> & {
+    glob(pattern: Patterns, options: fs.GlobOptionsWithFileTypes): AsyncIterable<fs.Dirent>;
+    mkdir(dir: string, options?: DirectoryOptions): Promise<string | undefined>;
     open(file: string, flags: string | number, mode?: number): Promise<AdapterHandle>;
+    realpath(file: string, options?: PathOptions): Promise<string>;
+    statfs(file: string): Promise<fs.StatsFs>;
     writeFile(file: string, data: WriteData, options: NativeWriteOptions): Promise<void>;
   };
 

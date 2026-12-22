@@ -126,7 +126,10 @@ export interface FileSystem extends FileSystemPaths {
   /** Return metadata for the entry itself, including a dangling link. */
   lstat(path: string): Promise<Stats>;
 
-  /** Open a native file handle. Defaults to read-only. Close it explicitly or use await using. */
+  /**
+   * Open a native file handle. Defaults to read-only. Close it explicitly or use await using.
+   * Memory volumes reject with ENOTSUP.
+   */
   open(path: string, flags?: string | number, mode?: number): Promise<FileHandle>;
 
   /** Read the entire file as text. The default encoding is UTF-8. */
@@ -147,7 +150,10 @@ export interface FileSystem extends FileSystemPaths {
   /** Return a native write stream immediately. Direct writes may leave partial output. */
   createWriteStream(path: string, options?: BufferEncoding | WriteStreamOptions): WriteStream;
 
-  /** Open a file-backed Blob. Keep the file available and unchanged until reading finishes. */
+  /**
+   * Keep a disk file available and unchanged until reading its Blob finishes.
+   * Memory volumes return a snapshot of the current bytes.
+   */
   openBlob(path: string, options?: OpenBlobOptions): Promise<Blob>;
 
   /** Hash a file in blocks. Pass an algorithm name or options. Defaults to SHA-256 in hex. */

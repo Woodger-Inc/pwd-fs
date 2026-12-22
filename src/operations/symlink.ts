@@ -4,8 +4,8 @@
  * in the copy operation.
  */
 
-
 import type { FileSystemAdapter } from '../adapters/adapter';
+
 /** Inspect the Windows target before choosing between a junction and a file link. */
 export async function symlink(io: FileSystemAdapter, target: string, link: string) {
   const type = process.platform === 'win32'

@@ -84,18 +84,22 @@ work after a partial failure.
   case collisions, Windows device names, invalid characters and names
   ending with dots or spaces.
 
-## Proposed for 5.0
+## 5.0 Work in Progress
 
-### Filesystem Adapters and Batches
+### Filesystem Adapters
 
-- Separate the directory context from the storage implementation. Add an
-  in-memory filesystem for tests and run the shared contract suite against
-  both adapters. Define which path, link and error semantics carry over
-  and how to expose features specific to native handles.
-- Support `batch()` for related operations. Specify how a preview sees
-  earlier changes in the same batch and how to report a partial failure
-  during application. Per-file atomic replacement does not guarantee
-  atomicity across a whole tree.
+Implemented on the development branch. [`createMemoryFs()`](../readme.md#creatememoryfs)
+and `createFs()` share the same directory API through internal storage
+adapters. The [contract suite](../src/adapters/contract.test.ts) exercises
+both adapters. See [storage guarantees](./standards.md#storage-adapters)
+for volume boundaries and native handle support.
+
+### Proposed Batch Operations
+
+Support `batch()` for related operations. Specify how a preview sees
+earlier changes in the same batch and how to report a partial failure
+during application. Per-file atomic replacement does not guarantee
+atomicity across a whole tree.
 
 ## Runtime Dependencies
 

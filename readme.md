@@ -19,7 +19,7 @@ runs the test suite on all three platforms.
 
 ## Installation
 
-The 4.x API requires Node.js 24.8.0 or later. For upgrades, see the
+`pwd-fs` requires Node.js 24.8.0 or later. For upgrades, see the
 [3.x to 4.0 migration guide](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/migration-3-to-4.md).
 
 ```bash
@@ -75,16 +75,19 @@ Reading and writing    Traversal and search     Copying and removal
          |                       |                       |
          +-----------------------+-----------------------+
                                  v
-                          Filesystem I/O
+                       Filesystem adapter
                                  |
-         +-----------------------+.......................+
-         v                       v                       v
- node:fs/promises             node:fs          In-memory filesystem
-      (async)         (sync, streams, Blobs)    (proposed adapter)
+                 +---------------+---------------+
+                 v                               v
+           Node.js adapter                Memory adapter
+       node:fs + node:fs/promises         Private memfs volume
+       createFs(), createTempFs()         createMemoryFs()
 ```
 
-Both interfaces call Node.js directly. The proposed internal adapter
-would let tests use the same API without touching the disk.
+The factory selects the storage. Both interfaces share the same path
+checks, traversal, atomic replacement and synchronization code.
+Use [`createMemoryFs()`](#creatememoryfs) to run application code against
+an isolated set of files in a test.
 
 ## Documentation
 
@@ -99,13 +102,14 @@ would let tests use the same API without touching the disk.
 
 ## API Reference
 
-The package exports [`createFs`](#createfs), [`createTempFs`](#createtempfs)
-and [`bitmask`](#bitmask) at runtime. Import interfaces and option types
-with `import type`.
+The package exports [`createFs`](#createfs), [`createMemoryFs`](#creatememoryfs),
+[`createTempFs`](#createtempfs) and [`bitmask`](#bitmask) at runtime.
+Import interfaces and option types with `import type`.
 
 | Task | API |
 | --- | --- |
 | Set the working directory | [`createFs`](#createfs), [`pwd`](#pwd), [`at`](#at), [`resolve`](#resolve), [`sync`](#sync) |
+| Create an isolated filesystem in memory | [`createMemoryFs`](#creatememoryfs) |
 | Create temporary directories and files | [`createTempFs`](#createtempfs), [`tempDir`](#tempdir), [`tempFile`](#tempfile) |
 | Work with a native file handle | [`open`](#open) |
 | Read and write files | [`read`](#read), [`readLines`](#readlines), [`readIfExists`](#readifexists), [`readBuffer`](#readbuffer), [`openBlob`](#openblob), [`write`](#write), [`update`](#update) |
@@ -130,7 +134,7 @@ See also [copy options](#copy-options), [link policies](#symbolic-link-policies)
 
 ### Calling Conventions
 
-- `fs` denotes a `FileSystem` returned by `createFs()`. Use `await` for a
+- `fs` denotes a `FileSystem` returned by a factory. Use `await` for a
   promise and `for await...of` for an async iterator. [`createReadStream`](#createreadstream)
   and [`createWriteStream`](#createwritestream) return Node.js streams immediately.
 - `fs.sync` is a `FileSystemSync`. It returns values directly and throws
@@ -142,7 +146,9 @@ See also [copy options](#copy-options), [link policies](#symbolic-link-policies)
   as you consume them. `sync.glob` returns an array.
 - Context methods take string paths. Each relative path, including both arguments of
   a two-path operation, resolves against the calling context's `pwd`.
-  `copyInto`, `planChanges` and `syncTo` also accept a destination context.
+  `copyInto`, `planChanges` and `syncTo` also accept a destination context
+  on the same storage. Passing a context from a different memory volume
+  or mixing a disk context with a memory context raises `EXDEV`.
 - A successful `void` operation returns `undefined`. A successful
   `Promise<void>` resolves to `undefined`.
 
@@ -169,6 +175,54 @@ const output: FileSystemSync = project.sync.at('dist');
 console.log(src.pwd === project.resolve('src'));       // true
 console.log(output.pwd === project.at('dist').pwd);   // true
 ```
+
+#### `createMemoryFs`
+
+`createMemoryFs(initial?: MemoryFiles)` → `FileSystem`
+
+Creates a private filesystem backed by [memfs](https://github.com/streamich/memfs).
+Each call starts with an empty volume. Use the same application function
+with a disk context in production and a memory context in tests.
+
+```ts
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { createMemoryFs, type FileSystem } from 'pwd-fs';
+
+async function build(project: FileSystem) {
+  await project.mkdir('dist');
+  await project.copyTo('src/index.ts', 'dist/index.ts');
+}
+
+test('copies the entry point', async () => {
+  const project = createMemoryFs({
+    'package.json': '{"name":"example"}',
+    'src/index.ts': 'export const value = 42;'
+  });
+
+  await build(project);
+  assert.strictEqual(project.sync.read('dist/index.ts'), 'export const value = 42;');
+});
+```
+
+`MemoryFiles` is a `Readonly<Record<string, string | Uint8Array | null>>`.
+Keys are paths. Strings supply UTF-8 text, byte arrays supply binary data
+and `null` creates a directory. Initialization creates missing parents.
+Two files resolving to the same path raise `EEXIST`. Later writes use the
+usual [`parents` option](#write).
+
+- `pwd` starts at the platform root, such as `/` or `C:\`. The root is
+  protected from removal and emptying. Use `project.at('work')` for a
+  directory you can empty.
+- `at()`, `sync`, `tempDir()` and `tempFile()` use the same volume.
+  Absolute paths and symbolic links also resolve inside that volume.
+  A path string by itself carries no storage information.
+- [`open()`](#open) requires an OS file handle and raises `ENOTSUP` in
+  memory. Streams work on either storage. [`openBlob()`](#openblob)
+  captures a snapshot of the bytes in memory.
+- Use [`createTempFs()`](#createtempfs) to test host permissions, available
+  disk space, native glob behavior or operating system notifications.
+  See the [storage guarantees](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/standards.md#storage-adapters).
 
 #### `createTempFs`
 
@@ -306,8 +360,9 @@ console.log(output.read('message.txt')); // Ready
 
 `open(path: string, flags?: string | number, mode?: number)` → `Promise<FileHandle>`
 
-Opens a file relative to `pwd` and returns a native
+On disk, opens a file relative to `pwd` and returns a native
 [Node.js FileHandle](https://nodejs.org/docs/latest-v24.x/api/fs.html#class-filehandle).
+Memory contexts reject this call with `ENOTSUP`.
 Use it for positional I/O, truncation or synchronization. The default flag
 is `'r'` for reading. Use `'r+'` to update an existing file or `'wx+'` to
 create one exclusively for reading and writing. Numeric flags also work.
@@ -501,7 +556,7 @@ or conditional output, pass the last stage to [`write()`](#stream-pipelines).
 
 `openBlob(path: string, options?: OpenBlobOptions)` → `Promise<Blob>`
 
-Opens a file as a [file-backed Blob](https://nodejs.org/docs/latest-v24.x/api/fs.html#fsopenasblobpath-options)
+On disk, opens a file as a [file-backed Blob](https://nodejs.org/docs/latest-v24.x/api/fs.html#fsopenasblobpath-options)
 without loading its contents into memory. Pass the result to `FormData`
 or use `blob.stream()` to read it in chunks. The method follows symbolic
 links. A missing file raises `ENOENT` and a directory raises `EISDIR`.
@@ -511,7 +566,8 @@ links. A missing file raises `ENOENT` and a directory raises `EISDIR`.
 | `type?: string` | `''` | MIME type for the Blob. The filename does not determine the type. |
 | `signal?: AbortSignal` | Omitted | Request cancellation while opening the file. Later reads use the Blob's own API. |
 
-Keep the file available and unchanged until all reads or uploads finish.
+In memory, the Blob retains the bytes it contained when opened.
+On disk, keep the file available and unchanged until all reads or uploads finish.
 Changing it can cause a later read to fail with a `DOMException`. When
 using a temporary context, finish consuming the Blob before the context
 goes out of scope.
@@ -958,7 +1014,8 @@ countBuilds().catch(console.error);
 #### Update Ordering
 
 Async `update` and `updateJson` calls for the same resolved path run in
-call order across contexts sharing one loaded copy of `pwd-fs`. Each call
+call order across disk contexts sharing one loaded copy of `pwd-fs`.
+Each memory volume has its own queue shared by all its contexts. Each call
 reads the file after the preceding call finishes, even if that call failed.
 Different paths can proceed in parallel. A synchronous update or an update
 started inside an update callback raises `ERR_FS_UPDATE_BUSY` if the target
@@ -1358,9 +1415,10 @@ A missing entry still raises `ENOENT`.
 
 `statfs(path?: string)` → `Promise<StatsFs>` or `StatsFs` with `sync`
 
-Returns native filesystem statistics for the selected path, defaulting
+On disk, returns native filesystem statistics for the selected path, defaulting
 to `pwd`. Multiply `bavail` by `bsize` to estimate available bytes for
 the caller. The result describes the filesystem containing the path.
+Memory volumes report simulated capacity.
 
 #### `link`
 
@@ -1794,7 +1852,7 @@ operation already in progress.
 `watch(path?: string, options?: WatchOptions)` → `AsyncIterableIterator<WatchEvent>`
 
 Observes a file or directory, defaulting to `pwd`. The first `next()`
-opens a native watcher. Breaking out of the loop or calling `return()`
+opens a watcher on the selected volume. Breaking out of the loop or calling `return()`
 closes it and completes pending reads. The synchronous interface has
 no watcher.
 
@@ -1955,6 +2013,8 @@ expected cases. For an iterator, surround the loop with `try` and `catch`.
 | `ENOTEMPTY` | A directory still has children and removal was requested without `recursive: true`. |
 | `EACCES` or `EPERM` | The process lacks permission for the operation. |
 | `ELOOP` | Following a link creates a cycle. |
+| `EXDEV` | A native rename crossed filesystems or a destination context belongs to another storage volume. |
+| `ENOTSUP` | A memory context received `open()` or an operation encountered an unsupported entry type. |
 | `ERR_FS_PATH_OVERLAP` | The source and destination overlap during copy, move or synchronization. The error includes `path` and `dest`. |
 | `ERR_FS_PROTECTED_PATH` | Removal or replacement would delete a protected directory. The error includes `path`. |
 | `ERR_FS_ATOMIC_TARGET` | The atomic write target exists and is not a regular file. The error includes `path`. |

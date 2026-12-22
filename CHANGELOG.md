@@ -11,6 +11,15 @@ dates correspond to the commits referenced by those tags.
 
 ## [Unreleased]
 
+### Added
+
+- `createMemoryFs(initial?)` creates an isolated in-memory `FileSystem`
+  backed by `memfs`. The new `MemoryFiles` type accepts text, bytes and
+  empty directories. Derived contexts and the synchronous API share one
+  volume. Native `open()` rejects with `ENOTSUP` in memory.
+- `copyInto()`, `planChanges()` and `syncTo()` reject destination contexts
+  from a different storage adapter instance with `EXDEV`.
+
 ## [4.3.0] - 2026-12-21
 
 The minimum Node.js version remains 24.8.0. If you implement or mock
