@@ -346,6 +346,10 @@ path in follow mode waits for creation. Other lookup and read errors propagate.
 - Replacement is detected by comparing the open file's device and inode
   with the named entry and checking the open file's link count. The reader
   drains completed lines up to the old size observed at rotation.
+- On Windows, [renaming over an open file](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/ns-ntifs-_file_rename_information#remarks)
+  can fail with `EPERM`. A reader in follow mode keeps the file open between
+  reads. To rotate the log, rename it to an unused path before creating the
+  next file. The original path can be absent between these operations.
 - Shrinkage below the read position or a change in the sampled bytes
   immediately before that position (up to 64 bytes) restarts reading at zero.
   Replacement and truncation both discard any partial record.

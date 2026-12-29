@@ -347,6 +347,11 @@ for (const [name, create] of [
         await files.truncate('log');
         await files.append('log', 'rewritten\n');
         assert.strictEqual((await lines.next()).value, 'rewritten');
+        if (name === 'node' && process.platform === 'win32') {
+          // Rotate the open log so the atomic write still replaces an existing, closed file.
+          files.sync.rename('log', 'archive-2');
+          files.sync.touch('log');
+        }
         await files.write('log', 'published\n', { atomic: true });
         assert.strictEqual((await lines.next()).value, 'published');
         files.sync.remove('log');
