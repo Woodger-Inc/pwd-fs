@@ -2871,7 +2871,9 @@ By default `glob` uses the installed Node.js version's handling of dotfiles and
 directory links. In [restricted contexts](#restricted-contexts), a literal
 prefix such as `src/` in `src/**/*.ts` can follow links within `root`.
 The remaining pattern uses `path.matchesGlob` on a checked walk. Wildcards
-can match a link itself and never descend through it.
+can match a link itself and never descend through it. Exclusions apply to
+paths relative to `pwd`. For example, `exclude: ['build']` skips a child
+named `build` even when the working directory is also named `build`.
 Use [`walk`](#walk) for explicit link policies, depth
 limits or entry metadata. Cancellation cannot interrupt a native glob
 operation already in progress.

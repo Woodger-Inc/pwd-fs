@@ -96,6 +96,16 @@ for (const storage of ['disk', 'memory']) {
       }
     });
 
+    it('applies glob exclusions to children even when pwd has the excluded name', async t => {
+      const project = await fixture(t);
+      await project.write('a.ts', '', { parents: true });
+      await project.write('project/child.ts', '', { parents: true });
+      const options = { exclude: ['project'] };
+      assert.deepStrictEqual(await Array.fromAsync(project.glob('**/*.ts', options)), ['a.ts']);
+      assert.deepStrictEqual(project.sync.glob('**/*.ts', options), ['a.ts']);
+      assert.deepStrictEqual(project.sync.glob('project/*.ts', options), []);
+    });
+
     it('checks glob prefixes and searches siblings without following wildcard links', async t => {
       const project = await fixture(t);
       await project.write('src/lib/a.ts', 'file', { parents: true });
