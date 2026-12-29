@@ -7,9 +7,11 @@
 export type * from './types/batch';
 export type * from './types/copy';
 export type * from './types/directory';
+export type * from './types/duplicates';
 export type * from './types/file-system';
 export type * from './types/file-system-sync';
 export type * from './types/json';
+export type * from './types/lock';
 export type * from './types/read';
 export type * from './types/snapshot';
 export type * from './types/sync';

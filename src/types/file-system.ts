@@ -1,16 +1,28 @@
-import type { ReadStream, Stats, StatsFs, TimeLike, WriteStream } from 'node:fs';
+import type { Dir, OpenDirOptions, ReadStream, Stats, StatsFs, TimeLike, WriteStream } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import type { Batch, BatchOptions, BatchPlan } from './batch';
 import type { CopyOptions, CopyToOptions, MoveOptions } from './copy';
 import type { AccessMode, Directory, FileSystemPaths, FindUpOptions, MkdirOptions } from './directory';
+import type { DeduplicationOptions, DeduplicationPlan, DuplicateGroup, FindDuplicatesOptions } from './duplicates';
 import type { FileSystemSync } from './file-system-sync';
-import type { Decoder, JsonUpdateOptions, JsonWriteOptions } from './json';
+import type {
+  Decoder,
+  JsonLineDecoder,
+  JsonLinesAppendOptions,
+  JsonLinesReadOptions,
+  JsonLinesWriteOptions,
+  JsonUpdateOptions,
+  JsonWriteOptions
+} from './json';
+import type { LockOptions } from './lock';
 import type {
   EqualsOptions,
   HashOptions,
   OpenBlobOptions,
   ReadOptions,
-  ReadStreamOptions
+  ReadRangeOptions,
+  ReadStreamOptions,
+  TailOptions
 } from './read';
 import type {
   DirectorySnapshot,
@@ -21,7 +33,7 @@ import type {
   VerificationResult
 } from './snapshot';
 import type { SyncOptions, SyncPlan, SyncResult } from './sync';
-import type { WatchEvent, WatchOptions } from './watch';
+import type { ChangeWatcher, WatchChangesOptions, WatchEvent, WatchOptions } from './watch';
 import type { PortabilityIssue } from './portability';
 import type {
   ChownOptions,
@@ -33,6 +45,8 @@ import type {
   WalkOptions
 } from './traversal';
 import type {
+  AppendOptions,
+  TouchOptions,
   UpdateOptions,
   Updater,
   WriteData,
@@ -88,6 +102,9 @@ export interface FileSystem extends FileSystemPaths {
   /** Observe changes to a file or directory. Stop on iterator return or cancellation. */
   watch(path?: string, options?: WatchOptions): AsyncIterableIterator<WatchEvent>;
 
+  /** Yield batches of changes to directory entries, relative to pwd. */
+  watchChanges(path?: string, options?: WatchChangesOptions): ChangeWatcher;
+
   /** Report portability issues in descendant names without modifying the tree. */
   checkPortability(path?: string, options?: ScanOptions): Promise<readonly PortabilityIssue[]>;
 
@@ -106,6 +123,9 @@ export interface FileSystem extends FileSystemPaths {
   /** Set access and modification times using Dates or Unix seconds. */
   utimes(path: string, atime: TimeLike, mtime: TimeLike): Promise<void>;
 
+  /** Set timestamps on the entry itself, including a symbolic link. */
+  lutimes(path: string, atime: TimeLike, mtime: TimeLike): Promise<void>;
+
   /** Follow links and return false only for ENOENT. Other errors propagate. */
   exists(path: string): Promise<boolean>;
 
@@ -121,6 +141,21 @@ export interface FileSystem extends FileSystemPaths {
   /** Follow links and return undefined only for ENOENT. */
   statIfExists(path: string): Promise<Stats | undefined>;
 
+  /** Return the target size in bytes, following symbolic links. */
+  size(path: string): Promise<number>;
+
+  /** Sum the logical bytes of distinct regular files under a directory. Skip symbolic links. */
+  directorySize(path?: string, options?: ScanOptions): Promise<number>;
+
+  /** Group byte-identical files by their paths relative to pwd. Skip symbolic links and aliases. */
+  findDuplicates(path?: string, options?: FindDuplicatesOptions): Promise<readonly DuplicateGroup[]>;
+
+  /** Preview hard-link replacements for compatible duplicates. Only apply() changes files. */
+  planDeduplication(path: string, options: DeduplicationOptions): Promise<DeduplicationPlan>;
+
+  /** Compare device and inode after following links. Missing targets return false. */
+  sameFile(left: string, right: string): Promise<boolean>;
+
   /** Whether the target is a regular file. Missing targets return false. */
   isFile(path: string): Promise<boolean>;
 
@@ -129,6 +164,12 @@ export interface FileSystem extends FileSystemPaths {
 
   /** Return metadata for the entry itself, including a dangling link. */
   lstat(path: string): Promise<Stats>;
+
+  /** Inspect the entry itself. Only ENOENT returns undefined. */
+  lstatIfExists(path: string): Promise<Stats | undefined>;
+
+  /** Recognize dangling symbolic links. Missing entries return false. */
+  isSymlink(path: string): Promise<boolean>;
 
   /**
    * Open a native file handle. Defaults to read-only. Close it explicitly or use await using.
@@ -142,11 +183,20 @@ export interface FileSystem extends FileSystemPaths {
   /** Yield text lines without LF or CRLF. Closing the iterator closes the file. */
   readLines(path: string, options?: BufferEncoding | ReadOptions): AsyncIterableIterator<string>;
 
+  /** Read recent UTF-8 lines. Follow the name across truncation and rotation on request. */
+  tail(path: string, options?: TailOptions): AsyncIterableIterator<string>;
+
   /** Read text or return undefined only when the path is missing. */
   readIfExists(path: string, options?: BufferEncoding | ReadOptions): Promise<string | undefined>;
 
   /** Read the entire file as raw bytes. */
   readBuffer(path: string, options?: Omit<ReadOptions, 'encoding'>): Promise<Buffer>;
+
+  /** Read raw bytes or return undefined for ENOENT. */
+  readBufferIfExists(path: string, options?: Omit<ReadOptions, 'encoding'>): Promise<Buffer | undefined>;
+
+  /** Read a byte range. Stop at EOF without padding the result. */
+  readRange(path: string, options: ReadRangeOptions): Promise<Buffer>;
 
   /** Return a native file stream immediately. Open and read errors surface on the stream. */
   createReadStream(path: string, options?: BufferEncoding | ReadStreamOptions): ReadStream;
@@ -168,6 +218,15 @@ export interface FileSystem extends FileSystemPaths {
 
   /** Write text, bytes or successive chunks without inserting separators. */
   write(path: string, data: WriteData, options?: WriteOptions): Promise<WriteResult>;
+
+  /** Append to an existing file or create it. */
+  append(path: string, data: WriteData, options?: AppendOptions): Promise<WriteResult>;
+
+  /** Update both timestamps or create an empty file. Preserve existing contents. */
+  touch(path: string, options?: TouchOptions): Promise<void>;
+
+  /** Hold a sibling lock directory until the callback settles, then return its result. */
+  withLock<T>(path: string, action: () => T, options?: LockOptions): Promise<Awaited<T>>;
 
   /** Transform an existing text file. Async updates of the same resolved path run in order. */
   update(path: string, transform: Updater<string>, options?: UpdateOptions): Promise<WriteResult>;
@@ -194,6 +253,43 @@ export interface FileSystem extends FileSystemPaths {
     transform: Updater<Awaited<T>>,
     options?: JsonUpdateOptions
   ): Promise<WriteResult>;
+
+  /** Parse one JSON value per line. Errors include the path and one-based line number. */
+  readJsonLines(path: string, options?: JsonLinesReadOptions): AsyncIterableIterator<unknown>;
+
+  /** Pass each parsed record and its source location to a decoder. */
+  readJsonLines<T>(
+    path: string,
+    decode: JsonLineDecoder<T>,
+    options?: JsonLinesReadOptions
+  ): AsyncIterableIterator<Awaited<T>>;
+
+  /** Parse the selected suffix and optionally follow completed records at the same path. */
+  tailJsonLines(path: string, options?: TailOptions): AsyncIterableIterator<unknown>;
+
+  /** Number records from one within each selected file segment and await the decoder. */
+  tailJsonLines<T>(
+    path: string,
+    decode: JsonLineDecoder<T>,
+    options?: TailOptions
+  ): AsyncIterableIterator<Awaited<T>>;
+
+  /** Write compact UTF-8 JSON records with a final LF after each value. */
+  writeJsonLines(
+    path: string,
+    records: Iterable<unknown> | AsyncIterable<unknown>,
+    options?: JsonLinesWriteOptions
+  ): Promise<WriteResult>;
+
+  /** Separate the first new record from any unterminated final line. */
+  appendJsonLines(
+    path: string,
+    records: Iterable<unknown> | AsyncIterable<unknown>,
+    options?: JsonLinesAppendOptions
+  ): Promise<WriteResult>;
+
+  /** Open a directory for incremental reading. The caller owns the handle. */
+  opendir(path?: string, options?: OpenDirOptions): Promise<Dir>;
 
   /** List immediate entry names in pwd or the specified directory. Defaults to UTF-8. */
   readdir(path?: string, options?: { encoding?: BufferEncoding }): Promise<string[]>;
@@ -242,6 +338,9 @@ export interface FileSystem extends FileSystemPaths {
    * existence.
    */
   chown(path: string, options?: ChownOptions): Promise<void>;
+
+  /** Set ownership on the entry itself. Windows only checks that the entry exists. */
+  lchown(path: string, options?: Pick<ChownOptions, 'uid' | 'gid'>): Promise<void>;
 
   /** Create a link at `path`. Resolve both `target` and `path` against `pwd`. */
   symlink(target: string, path: string): Promise<void>;

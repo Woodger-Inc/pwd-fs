@@ -11,6 +11,81 @@ dates correspond to the commits referenced by those tags.
 
 ## [Unreleased]
 
+## [4.3.2] - 2026-12-29
+
+The minimum Node.js version remains 24.8.0. If you implement or mock
+`FileSystem` or `FileSystemSync`, add the new methods below. Only
+`FileSystem` adds `tail()`, `tailJsonLines()` and `watchChanges()`.
+
+### Added
+
+- `createFs()`, `createTempFs()` and `createMemoryFs()` accept
+  `{ restricted: true }` to keep derived contexts within a fixed `root`.
+  Both interfaces reject paths that leave it with `ERR_FS_OUTSIDE_ROOT`.
+  The checks help prevent accidental access outside a trusted directory.
+  Memory contexts can select an initial directory with `root`.
+- `write()` and `writeJsonLines()` support `atomic: true` with `flag: 'wx'`
+  on both interfaces. This publishes a complete file under a new name.
+  Exclusive publication requires hard links and preserves concurrent creations.
+- Both interfaces now provide `append()`, `touch()`, `size()`, `sameFile()`,
+  `readRange()`, `readBufferIfExists()` and `opendir()`.
+- `isSymlink()`, `lstatIfExists()`, `lutimes()` and `lchown()` inspect or
+  change the entry itself, including dangling symbolic links.
+- `readJsonLines()`, `writeJsonLines()` and `appendJsonLines()` process UTF-8
+  JSON records incrementally on both interfaces. Readers support typed
+  decoders, byte limits and line numbers in diagnostics.
+- Async `tail()` and `tailJsonLines()` read recent lines from the end of a
+  regular file. With `follow: true` they wait for complete lines and follow
+  the path across truncation and rotation. Both accept `TailOptions`.
+- Optional `durable: true` on `write()`, `writeJson()`, `writeJsonLines()`,
+  `append()`, `appendJsonLines()`, `update()` and `updateJson()` syncs
+  the file on disk and its containing directories on POSIX. Both
+  interfaces reject this option on memory volumes with `ENOTSUP`.
+- `copyTo()` and `copyInto()` support `atomic` and `durable` independently
+  for regular files on both interfaces. Atomic copies publish by hard link
+  for exclusive creation or by rename with `overwrite: true`.
+- The exported `WriteFinalizationError` reports the failed `phase` and
+  whether the data was already `published` when a flush, close or cleanup
+  failed. Check `published` before retrying an append.
+- `withLock()` coordinates callbacks on the same resource name across
+  cooperating disk processes or contexts on a single memory volume.
+  `LockOptions` controls retries and cancellation. `sync.withLock()`
+  accepts `SyncLockOptions` and makes one attempt.
+- Async `watchChanges()` yields batches of `SnapshotChange` entries relative
+  to the working directory. `ChangeWatcher.ready()` waits for the baseline.
+  `WatchChangesOptions` supports coalescing, periodic scans, exclusions,
+  recursive observation, content hashing and cancellation.
+- Both interfaces provide `directorySize()` for logical byte totals and
+  `findDuplicates()` for byte-verified `DuplicateGroup` results. Both scans
+  skip symbolic links and count hard links once. `FindDuplicatesOptions`
+  adds an inclusive minimum size to `ScanOptions`.
+- `planDeduplication()` on both interfaces previews hard-link replacements
+  for compatible duplicates. The required `strategy: 'hardlink'` opts into
+  shared contents and metadata. `apply()` rechecks the files and reports
+  completed replacements, including on partial failure.
+
+### Changed
+
+- Disk contexts now load without initializing `memfs`. The first call to
+  `createMemoryFs()` loads the dependency synchronously.
+- Starting a restricted recursive watcher skips individual checks of regular
+  files and scans each linked directory once per subscription.
+
+### Fixed
+
+- Streaming writes and appends, including JSON Lines, close the input
+  `Readable` when a restricted context rejects the destination path.
+- Restricted `glob()` searches no longer skip the entire tree when an
+  exclusion matches the name of the working directory.
+- `WriteFinalizationError` identifies a failed temporary file cleanup after
+  exclusive publication. A late abort of a consumed `Readable` no longer
+  hides the outcome of publication.
+- On memory volumes, exclusive atomic writes and copies now report the
+  correct link count after cleanup. This keeps eligible files visible to
+  `planDeduplication()`.
+- Async `truncate(path)` now empties files on memory volumes when the length
+  is omitted, matching the disk and synchronous interfaces.
+
 ## [4.3.1] - 2026-12-22
 
 The minimum Node.js version remains 24.8.0. Existing `createFs()` and
@@ -686,7 +761,8 @@ for API replacements and changes to file permissions and recursive operations.
 - Added promise-based file operations and recursive helpers for permissions,
   copying, removal, and directory creation.
 
-[Unreleased]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.1...HEAD
+[Unreleased]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.2...HEAD
+[4.3.2]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.1...v4.3.2
 [4.3.1]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.0...v4.3.1
 [4.3.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.2.0...v4.3.0
 [4.2.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.1.0...v4.2.0

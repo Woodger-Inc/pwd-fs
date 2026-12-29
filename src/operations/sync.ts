@@ -6,8 +6,9 @@
 import path from 'node:path';
 import type { FileSystemAdapter } from '../adapters/adapter';
 import { ifPresentSync, ignoreMissing } from '../internal/paths';
+import { createPlan, createPlanSync, stale } from '../internal/plan';
 import {
-  capture, captureSync, checkPreview, plan, stale, syncSettings, type SyncSettings
+  capture, captureSync, checkPreview, plan, syncSettings, type SyncSettings
 } from '../internal/sync-plan';
 import { entryType, statEntry, statEntrySync } from '../internal/traversal';
 import type {
@@ -205,16 +206,9 @@ export async function planChanges(
   const settings = syncSettings(io, src, dest, options);
   const state = await capture(io, settings);
   const changes = plan(state, settings.prune);
-  let used = false;
-  return Object.freeze({
-    changes,
-    async apply() {
-      if (used) throw stale();
-      used = true;
-      settings.scan.signal?.throwIfAborted();
-      checkPreview(state, await capture(io, settings));
-      return apply(io, settings, state, changes);
-    }
+  return createPlan({ changes }, settings.scan.signal, async () => {
+    checkPreview(state, await capture(io, settings));
+    return apply(io, settings, state, changes);
   });
 }
 
@@ -228,16 +222,9 @@ export function planChangesSync(
   const settings = syncSettings(io, src, dest, options);
   const state = captureSync(io, settings);
   const changes = plan(state, settings.prune);
-  let used = false;
-  return Object.freeze({
-    changes,
-    apply() {
-      if (used) throw stale();
-      used = true;
-      settings.scan.signal?.throwIfAborted();
-      checkPreview(state, captureSync(io, settings));
-      return applySync(io, settings, state, changes);
-    }
+  return createPlanSync({ changes }, settings.scan.signal, () => {
+    checkPreview(state, captureSync(io, settings));
+    return applySync(io, settings, state, changes);
   });
 }
 

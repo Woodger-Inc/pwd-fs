@@ -87,6 +87,7 @@ describe('Directory synchronization', () => {
       const plan = await files.planChanges(dest, { signal: controller.signal });
       controller.abort();
       await assertError(() => plan.apply(), { name: 'AbortError' });
+      await assertError(() => plan.apply(), { code: 'ERR_FS_STALE_PLAN' });
       assert.deepStrictEqual(dest.sync.readdir(), ['new']);
     }
   });

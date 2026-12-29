@@ -3,12 +3,12 @@
  * recorder sees caller-owned objects. Applying a plan never runs user code again.
  */
 
-import path from 'node:path';
 import type { FileSystemAdapter } from '../adapters/adapter';
 import { serialize } from '../operations/json';
 import { checkRemoval } from '../operations/remove';
 import type { Batch, WriteChunk } from '../types';
 import { checkOverlap, targetIn } from './copy-paths';
+import { resolvePath } from './paths';
 import { isChunk } from './write-source';
 
 type Transfer = {
@@ -31,7 +31,7 @@ export function recorder(io: FileSystemAdapter, pwd: string, signal?: AbortSigna
   signal?.throwIfAborted();
   const steps: Step[] = [];
   let closed = false;
-  const resolve = (file: string) => path.resolve(pwd, file);
+  const resolve = (file: string) => resolvePath(io, pwd, file);
 
   function add(step: Step) {
     if (closed) throw new TypeError('The batch callback has finished');

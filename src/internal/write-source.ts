@@ -3,8 +3,24 @@
  * on demand so the writer can consume a one-shot source with backpressure.
  */
 
+import { addAbortSignal, Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { isUint8Array } from 'node:util/types';
-import type { WriteChunk, WriteData } from '../types';
+import type { WriteChunk, WriteData, WriteResult } from '../types';
+
+/** Own a Readable before resolving the destination, including for JSON Lines encoders. */
+export function withWriteSource(
+  source: unknown,
+  signal: AbortSignal | undefined,
+  write: () => Promise<WriteResult>
+) {
+  if (!(source instanceof Readable)) return write();
+  // Cancel blocked reads, but leave publication alone once the source has ended.
+  // An already cancelled writer reports the original signal reason from writeOptions.
+  if (signal && !signal.aborted) addAbortSignal(signal, source);
+  // The writer pulls from this stream directly. Reject synchronous path errors inside the pipeline.
+  return pipeline(source, async () => write());
+}
 
 /** Strings and byte arrays are iterable but represent a single write. */
 export function isChunk(value: unknown): value is WriteChunk {
@@ -12,7 +28,7 @@ export function isChunk(value: unknown): value is WriteChunk {
 }
 
 /** Check the iterator methods without starting a one-shot source. */
-function isIterable(value: unknown) {
+export function isIterable(value: unknown) {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return false;
   return (Symbol.asyncIterator in value && typeof value[Symbol.asyncIterator] === 'function')
     || (Symbol.iterator in value && typeof value[Symbol.iterator] === 'function');

@@ -5,15 +5,16 @@
 
 import type fs from 'node:fs';
 import path from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import type { FileSystemAdapter } from '../adapters/adapter';
 import { atomicTargetMode, atomicWrite, atomicWriteSync } from '../internal/atomic-write';
+import { finishWrite, finishWriteSync } from '../internal/finish-write';
+import { openSync } from '../internal/open-sync';
 import { ifPresentSync, ignoreMissing } from '../internal/paths';
+import { writeAndClose, writeAndCloseSync } from '../internal/write-handle';
 import { writeOptions } from '../internal/write-options';
 import { isChunk, writeSource } from '../internal/write-source';
 import type { WriteChunk, WriteData, WriteOptions, WriteResult } from '../types';
-import { equals } from './content';
+import { equals, equalsSync } from './content';
 
 /** Avoid reading the target when its type or byte length rules out equality. */
 function comparisonBytes(
@@ -41,31 +42,14 @@ async function matchesTarget(
   return equals(io, file, temporary, signal ? { signal } : {});
 }
 
-/** Attach error handling to a Readable before validation can reject the write. */
+/** Compare encoded content on request and publish atomic writes only after closing the file. */
 export async function write(
   io: FileSystemAdapter,
   file: string,
-  data: WriteData,
+  input: WriteData,
   options: WriteOptions = {}
 ): Promise<WriteResult> {
-  if (!(data instanceof Readable)) return writeFile(io, file, data, options);
-
-  // Let writeOptions throw the original reason for a pre-aborted signal. Passing it
-  // to pipeline as well can replace that reason with an AbortError on Node 24.8.
-  const { signal } = options;
-  return pipeline(data, source => writeFile(io, file, source, options), {
-    signal: signal?.aborted ? undefined : signal
-  });
-}
-
-/** Compare encoded content on request and publish atomic writes only after closing the file. */
-async function writeFile(
-  io: FileSystemAdapter,
-  file: string,
-  input: WriteData,
-  options: WriteOptions
-): Promise<WriteResult> {
-  const { atomic, parents, ifChanged, native } = writeOptions(options);
+  const { atomic, durable, parents, ifChanged, native } = writeOptions(io, file, options);
   const { signal, encoding } = native;
   const compareStream = ifChanged && !isChunk(input);
   if (compareStream && !atomic) {
@@ -73,12 +57,19 @@ async function writeFile(
   }
   const data = writeSource(input, signal);
 
-  if (parents) await io.promises.mkdir(path.dirname(file), { recursive: true });
+  // Publishing the root itself durably would require opening its parent for synchronization.
+  if (parents && durable && io.boundary && io.durability === 'file-and-directory') {
+    await io.promises.stat(io.boundary.root);
+  }
+  const firstCreated = parents
+    ? await io.promises.mkdir(path.dirname(file), { recursive: true })
+    : undefined;
+  const output = { native, atomic, durable, firstCreated };
 
   let previous: number | undefined;
   if (atomic || ifChanged) {
     const stats = await (atomic ? io.promises.lstat(file) : io.promises.stat(file)).catch(ignoreMissing);
-    if (atomic) previous = atomicTargetMode(file, stats);
+    if (atomic) previous = atomicTargetMode(file, stats, native.flag);
 
     const bytes = ifChanged && isChunk(data) && comparisonBytes(stats, data, encoding);
     if (bytes) {
@@ -92,40 +83,92 @@ async function writeFile(
     const matches = compareStream
       ? (temporary: string) => matchesTarget(io, file, temporary, signal)
       : undefined;
-    return atomicWrite(io, file, data, previous, native, matches);
+    return atomicWrite(io, file, data, previous, output, matches);
   }
 
-  await io.promises.writeFile(file, data, native);
+  if (durable) {
+    const handle = await io.promises.open(file, native.flag ?? 'w', native.mode);
+    await writeAndClose(file, handle, data, undefined, output);
+    await finishWrite(io, file, output, 'written');
+  }
+  else await io.promises.writeFile(file, data, native);
   return 'written';
 }
 
-/** Perform the same byte comparison and replacement steps with synchronous filesystem calls. */
+/** Keep the public blocking writer limited to a single text or binary chunk. */
 export function writeSync(
   io: FileSystemAdapter,
   file: string,
   data: WriteChunk,
   options: WriteOptions = {}
 ): WriteResult {
-  const { atomic, parents, ifChanged, native } = writeOptions(options);
-  const { signal, encoding } = native;
+  if (!isChunk(data)) throw new TypeError('Expected a string or Uint8Array');
+  return writeFileSync(io, file, data, options);
+}
 
-  if (parents) io.fs.mkdirSync(path.dirname(file), { recursive: true });
+/** Internal record writers can supply chunks incrementally through a single descriptor. */
+export function writeFileSync(
+  io: FileSystemAdapter,
+  file: string,
+  data: WriteChunk | Iterable<WriteChunk>,
+  options: WriteOptions
+): WriteResult {
+  const { atomic, durable, parents, ifChanged, native } = writeOptions(io, file, options);
+  const { signal, encoding } = native;
+  const compareStream = ifChanged && !isChunk(data);
+  if (compareStream && !atomic) {
+    throw new TypeError('Streaming writes with ifChanged require atomic: true');
+  }
+  if (parents && durable && io.boundary && io.durability === 'file-and-directory') {
+    io.fs.statSync(io.boundary.root);
+  }
+  const firstCreated = parents ? io.fs.mkdirSync(path.dirname(file), { recursive: true }) : undefined;
+  const output = { native, atomic, durable, firstCreated };
 
   let previous: number | undefined;
   if (atomic || ifChanged) {
     const stat = atomic ? io.fs.lstatSync : io.fs.statSync;
     const stats = ifPresentSync(() => stat(file));
-    if (atomic) previous = atomicTargetMode(file, stats);
+    if (atomic) previous = atomicTargetMode(file, stats, native.flag);
 
-    const bytes = ifChanged && comparisonBytes(stats, data, encoding);
+    const bytes = ifChanged && isChunk(data) && comparisonBytes(stats, data, encoding);
     if (bytes) {
       const current = ifPresentSync(() => io.fs.readFileSync(file));
       if (current?.equals(bytes)) return 'unchanged';
     }
   }
 
+  /** Recheck the destination after the producer has finished. */
+  function matches(temporary: string) {
+    const stats = ifPresentSync(() => io.fs.lstatSync(file));
+    if (!stats) return false;
+    atomicTargetMode(file, stats);
+    return equalsSync(io, file, temporary, signal ? { signal } : {});
+  }
+
+  /** Write each chunk before requesting the next one. */
+  function writeTo(fd: number) {
+    if (isChunk(data)) return io.fs.writeFileSync(fd, data, { encoding });
+    for (const chunk of data) {
+      signal?.throwIfAborted();
+      io.fs.writeFileSync(fd, chunk, { encoding });
+    }
+    signal?.throwIfAborted();
+  }
+
   signal?.throwIfAborted();
-  if (atomic) atomicWriteSync(io, file, data, previous, native);
-  else io.fs.writeFileSync(file, data, native);
+  if (atomic) {
+    return atomicWriteSync(io, file, writeTo, previous, output, compareStream ? matches : undefined);
+  }
+  if (durable) {
+    const fd = io.fs.openSync(file, native.flag ?? 'w', native.mode);
+    writeAndCloseSync(io, file, fd, writeTo, undefined, output);
+    finishWriteSync(io, file, output, 'written');
+  }
+  else if (isChunk(data)) io.fs.writeFileSync(file, data, native);
+  else {
+    using handle = openSync(io, file, native.flag ?? 'w', native.mode);
+    writeTo(handle.fd);
+  }
   return 'written';
 }

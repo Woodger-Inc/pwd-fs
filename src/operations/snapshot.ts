@@ -63,7 +63,8 @@ export async function snapshot(
   io: FileSystemAdapter,
   root: string,
   options: SnapshotOptions = {},
-  onExclude?: (file: string) => void
+  onExclude?: (file: string) => void,
+  recursive = true
 ) {
   const { controls, includeChild, record, finish } = inventory(root, options, onExclude);
   const digest = options.hash;
@@ -73,6 +74,8 @@ export async function snapshot(
       if (entry.depth && entry.stats.isSymbolicLink()) record(entry, await io.promises.readlink(entry.path));
       else if (entry.depth && digest && entry.stats.isFile()) record(entry, await hash(io, entry.path, controls));
       else record(entry);
+      // A shallow watcher still records child directories, but never opens them.
+      return recursive || entry.depth === 0;
     }
   });
   return finish();

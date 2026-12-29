@@ -103,31 +103,37 @@ an isolated set of files in a test.
 ## API Reference
 
 The package exports [`createFs`](#createfs), [`createMemoryFs`](#creatememoryfs),
-[`createTempFs`](#createtempfs) and [`bitmask`](#bitmask) at runtime.
+[`createTempFs`](#createtempfs), [`bitmask`](#bitmask) and
+[`WriteFinalizationError`](#writefinalizationerror) at runtime.
 Import interfaces and option types with `import type`.
 
 | Task | API |
 | --- | --- |
 | Set the working directory | [`createFs`](#createfs), [`pwd`](#pwd), [`at`](#at), [`resolve`](#resolve), [`sync`](#sync) |
+| Keep operations inside a project | [Restricted contexts](#restricted-contexts) |
 | Create an isolated filesystem in memory | [`createMemoryFs`](#creatememoryfs) |
 | Create temporary directories and files | [`createTempFs`](#createtempfs), [`tempDir`](#tempdir), [`tempFile`](#tempfile) |
 | Work with a native file handle | [`open`](#open) |
-| Read and write files | [`read`](#read), [`readLines`](#readlines), [`readIfExists`](#readifexists), [`readBuffer`](#readbuffer), [`openBlob`](#openblob), [`write`](#write), [`update`](#update) |
+| Read and write files | [`read`](#read), [`readLines`](#readlines), [`readIfExists`](#readifexists), [`readBuffer`](#readbuffer), [`readBufferIfExists`](#readbufferifexists), [`readRange`](#readrange), [`openBlob`](#openblob), [`write`](#write), [`append`](#append), [`touch`](#touch), [`update`](#update) |
+| Coordinate writers across processes | [`withLock`](#withlock), [update ordering](#update-ordering) |
 | Stream files | [`createReadStream`](#createreadstream), [`createWriteStream`](#createwritestream), [streaming writes](#streaming-writes), [stream pipelines](#stream-pipelines) |
-| Hash and compare files | [`hash`](#hash), [`equals`](#equals) |
+| Hash and compare files | [`hash`](#hash), [`equals`](#equals), [`sameFile`](#samefile) |
+| Measure a directory and manage duplicate files | [`directorySize`](#directorysize), [`findDuplicates`](#findduplicates), [`planDeduplication`](#plandeduplication) |
 | Parse and serialize JSON | [`readJson`](#readjson), [`readJsonIfExists`](#readjsonifexists), [`writeJson`](#writejson), [`updateJson`](#updatejson) |
-| Work with directories | [`findUp`](#findup), [`mkdir`](#mkdir), [`readdir`](#readdir), [`walk`](#walk), [`glob`](#glob) |
+| Process JSON Lines | [`readJsonLines`](#readjsonlines), [`writeJsonLines`](#writejsonlines), [`appendJsonLines`](#appendjsonlines) |
+| Read recent lines and follow growing files | [`tail`](#tail), [`tailJsonLines`](#tailjsonlines) |
+| Work with directories | [`findUp`](#findup), [`mkdir`](#mkdir), [`readdir`](#readdir), [`opendir`](#opendir), [`walk`](#walk), [`glob`](#glob) |
 | Copy or move entries | [`copyInto`](#copyinto), [`copyTo`](#copyto), [`rename`](#rename), [`move`](#move) |
 | Compare or verify trees | [`snapshot`](#snapshot), [`diff`](#diff), [`manifest`](#manifest), [`verify`](#verify) |
 | Synchronize directories | [`planChanges`](#planchanges), [`syncTo`](#syncto) |
 | Preview and apply related operations | [`batch`](#batch) |
-| Monitor changes and check filenames | [`watch`](#watch), [`checkPortability`](#checkportability) |
-| Manage file length, timestamps, hard links and capacity | [`truncate`](#truncate), [`utimes`](#utimes), [`link`](#link), [`statfs`](#statfs) |
+| Monitor changes and check filenames | [`watch`](#watch), [`watchChanges`](#watchchanges), [`checkPortability`](#checkportability) |
+| Manage file length, timestamps, hard links and capacity | [`truncate`](#truncate), [`utimes`](#utimes), [`lutimes`](#lutimes), [`link`](#link), [`statfs`](#statfs) |
 | Delete entries | [`remove`](#remove), [`emptyDir`](#emptydir) |
-| Check access and metadata | [`exists`](#exists), [`access`](#access), [`stat`](#stat), [`statIfExists`](#statifexists), [`lstat`](#lstat) |
-| Identify a file or directory | [`isFile`](#isfile), [`isDirectory`](#isdirectory) |
+| Check access and metadata | [`exists`](#exists), [`access`](#access), [`stat`](#stat), [`statIfExists`](#statifexists), [`size`](#size), [`lstat`](#lstat), [`lstatIfExists`](#lstatifexists) |
+| Identify a file or directory | [`isFile`](#isfile), [`isDirectory`](#isdirectory), [`isSymlink`](#issymlink) |
 | Work with symbolic links | [`symlink`](#symlink), [`readlink`](#readlink), [`realpath`](#realpath) |
-| Manage permissions | [`chmod`](#chmod), [`chown`](#chown), [`bitmask`](#bitmask) |
+| Manage permissions | [`chmod`](#chmod), [`chown`](#chown), [`lchown`](#lchown), [`bitmask`](#bitmask) |
 
 See also [copy options](#copy-options), [link policies](#symbolic-link-policies),
 [concurrency and cancellation](#concurrency-and-cancellation) and
@@ -141,10 +147,12 @@ See also [copy options](#copy-options), [link policies](#symbolic-link-policies)
 - `fs.sync` is a `FileSystemSync`. It returns values directly and throws
   on failure. Synchronous I/O blocks the event loop. Only the async
   interface supports [`open`](#open), `createReadStream`, `createWriteStream`,
-  [`watch`](#watch), [`openBlob`](#openblob) and [streaming writes](#streaming-writes).
+  [`watch`](#watch), [`watchChanges`](#watchchanges), [`tail`](#tail), [`tailJsonLines`](#tailjsonlines),
+  [`openBlob`](#openblob) and [streaming writes](#streaming-writes).
 - `at`, `resolve` and `diff` return immediately on either interface. `readLines`,
-  `walk`, `watch` and asynchronous `glob` return lazy iterators. I/O errors surface
-  as you consume them. `sync.glob` returns an array.
+  `readJsonLines`, `tail`, `tailJsonLines`, `walk`, `watch`, `watchChanges` and asynchronous
+  `glob` return lazy iterators. I/O errors surface as you consume them.
+  `sync.glob` returns an array.
 - Context methods take string paths. Each relative path, including both arguments of
   a two-path operation, resolves against the calling context's `pwd`.
   `copyInto`, `planChanges` and `syncTo` also accept a destination context
@@ -157,7 +165,7 @@ See also [copy options](#copy-options), [link policies](#symbolic-link-policies)
 
 #### `createFs`
 
-`createFs(directory?: string | URL)` → `FileSystem`
+`createFs(directory?: string | URL, options?: FileSystemOptions)` → `FileSystem`
 
 Captures an absolute working directory and returns a frozen context.
 Omitting `directory` captures `process.cwd()` at the time of the call.
@@ -177,11 +185,68 @@ console.log(src.pwd === project.resolve('src'));       // true
 console.log(output.pwd === project.at('dist').pwd);   // true
 ```
 
+#### Restricted Contexts
+
+Set `restricted: true` to catch accidental access outside a project.
+The initial directory becomes the fixed `root`. Each call to `at()` changes
+the working directory of the new context while keeping that same boundary.
+`sync` and `tempDir()` inherit it too.
+
+```text
+  workspace/
+  +-- secrets.json             outside root
+  +-- project/                 root = project.pwd
+      +-- package.json         src.read('../package.json')
+      +-- src/                 src.pwd
+      |   +-- index.js ----+
+      +-- dist/            |   dist.pwd
+          +-- index.js <---+   src.copyInto('index.js', dist)
+```
+
+```ts
+import { createFs } from 'pwd-fs';
+
+const project = createFs('./workspace/project', { restricted: true });
+const src = project.at('src');
+const dist = project.at('dist');
+
+async function build() {
+  console.log(src.root === dist.root); // true
+  await src.read('../package.json');
+  await dist.mkdir();
+  await src.copyInto('index.js', dist, { overwrite: true });
+  await src.read('../../secrets.json'); // rejects with ERR_FS_OUTSIDE_ROOT
+}
+
+build().catch(console.error);
+```
+
+- `FileSystemOptions.restricted` defaults to `false`. Unrestricted contexts
+  have no `root` property. Both modes allow absolute paths and `..`.
+  A restricted context checks the normalized result against `root`, including
+  both endpoints of a transfer and paths in [batches](#batch) and [sync plans](#planchanges).
+- `resolve()` and `at()` check paths immediately without touching storage.
+  I/O checks links as it follows them. You can inspect a link with `lstat()`
+  or `readlink()` and remove it even when reading its target would fail.
+  Stream factories check the path before returning a stream.
+- [`findUp()`](#findup) stops at `root`. [`glob()`](#glob) checks the starting
+  directory of each pattern and skips directory links during wildcard traversal.
+- The parent of a missing root must already exist. Use `await project.mkdir()`
+  before [durable writes](#durable-writes) on POSIX so the write can finish
+  without opening a directory above `root`.
+
+**Use trusted directories.** A restricted context cannot isolate untrusted
+code. A path can change between a check and the operation. Hard-linked
+files may also have names outside the project. See the
+[path guarantees](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/standards.md#directory-contexts-and-paths).
+
 #### `createMemoryFs`
 
-`createMemoryFs(initial?: MemoryFiles)` → `FileSystem`
+`createMemoryFs(initial?: MemoryFiles, options?: MemoryFileSystemOptions)` → `FileSystem`
 
 Creates a private filesystem backed by [memfs](https://github.com/streamich/memfs).
+The package installs `memfs` as a dependency and loads it on the first
+call to `createMemoryFs()`.
 Each call starts with an empty volume. Use the same application function
 with a disk context in production and a memory context in tests.
 
@@ -212,26 +277,32 @@ and `null` creates a directory. Initialization creates missing parents.
 Two files resolving to the same path raise `EEXIST`. Later writes use the
 usual [`parents` option](#write).
 
-- `pwd` starts at the platform root, such as `/` or `C:\`. The root is
+- By default, `pwd` starts at the platform root, such as `/` or `C:\`. The volume root is
   protected from removal and emptying. Use `project.at('work')` for a
   directory you can empty.
+- `createMemoryFs({ 'src/main.ts': '' }, { root: 'project', restricted: true })`
+  creates `project` on the private volume and resolves initial paths from
+  there. The same [boundary](#restricted-contexts) applies during initialization.
 - `at()`, `sync`, `tempDir()` and `tempFile()` use the same volume.
   Absolute paths and symbolic links also resolve inside that volume.
   A path string by itself carries no storage information.
 - [`open()`](#open) requires an OS file handle and raises `ENOTSUP` in
   memory. Streams work on either storage. [`openBlob()`](#openblob)
   captures a snapshot of the bytes in memory.
+- [Durable writes](#durable-writes) require persistent storage. Setting
+  `durable: true` raises `ENOTSUP` before changing the volume.
 - Use [`createTempFs()`](#createtempfs) to test host permissions, available
   disk space, native glob behavior or operating system notifications.
   See the [storage guarantees](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/standards.md#storage-adapters).
 
 #### `createTempFs`
 
-`createTempFs(prefix?: string)` → `Promise<TemporaryFileSystem>`
+`createTempFs(prefix?: string, options?: FileSystemOptions)` → `Promise<TemporaryFileSystem>`
 
 Creates a unique working directory inside the system temporary directory
 returned by `os.tmpdir()`. Use `await using` to delete it and its contents
 automatically when the block exits, including when an error is thrown.
+With `restricted: true` the new directory becomes the [root](#restricted-contexts).
 
 ```ts
 import { createTempFs } from 'pwd-fs';
@@ -319,7 +390,8 @@ With a plain `const`, call `await file[Symbol.asyncDispose]()` or
 `readonly pwd: string`
 
 The absolute base directory of the context. Both interfaces implement
-`FileSystemPaths`, which exposes `pwd` and `resolve`. Reading `pwd` does
+`FileSystemPaths`, which exposes `pwd`, `resolve` and the optional
+[`readonly root?: string`](#restricted-contexts). Reading `pwd` does
 not check whether the directory still exists.
 
 #### `at`
@@ -438,6 +510,84 @@ scanLog().catch(console.error);
 
 For synchronous iteration, use `for (const line of files.sync.readLines('app.log'))`.
 
+#### `tail`
+
+`tail(path: string, options?: TailOptions)` → `AsyncIterableIterator<string>`
+
+Reads the last 10 UTF-8 lines of a regular file in their original order.
+The first iteration locates the requested suffix by scanning backwards in
+64 KiB blocks. The reader then moves forwards, keeping one unfinished line
+between reads. It strips LF and CRLF and preserves blank lines.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function followLog() {
+  await using files = await createTempFs();
+  await files.write('app.log', 'started\nready\n');
+  const recent = await Array.fromAsync(files.tail('app.log', { lines: 1 }));
+  console.log(recent); // ['ready']
+
+  const options = { lines: 1, follow: true, signal: AbortSignal.timeout(5000) };
+  for await (const line of files.tail('app.log', options)) {
+    console.log(line); // ready, then done
+    if (line === 'done') break;
+    await files.append('app.log', 'done\n');
+  }
+}
+
+followLog().catch(console.error);
+```
+
+Both `tail` and [`tailJsonLines`](#tailjsonlines) accept `TailOptions` on
+disk and memory volumes. Both are async-only.
+
+| Option | Default | Behavior |
+| --- | --- | --- |
+| `lines?: number` | `10` | Non-negative safe integer. Select the last N lines on the initial open. Zero skips completed history. |
+| `follow?: boolean` | `false` | Keep reading the same path across appends, truncation and rotation. |
+| `pollInterval?: number` | `1000` | Recheck the path after this many milliseconds without a notification. Accepts integers from 1 through 2147483647. |
+| `maxLineBytes?: number` | Unlimited | Positive safe integer. Limit each selected line in bytes, excluding LF or CRLF. A longer line raises `RangeError` with `path` and `lineNumber`. |
+| `signal?: AbortSignal` | Omitted | Stop reading and reject a pending read with the cancellation reason. |
+
+With `follow: false`, the last line counts even without a newline. A missing
+file raises `ENOENT`. With `follow: true`, the reader counts only completed
+lines and waits for LF before yielding a partial line. This includes a
+fragment already present when starting with `lines: 0`. If the path is
+missing, the reader waits for creation and starts at byte zero.
+
+```text
+        Find the last N lines
+                  |
+                  v
+       Read complete lines <---------------------+
+                  |                              |
+                  v                              |
+     Directory event or poll timer               |
+                  |                              |
+                  v                              |
+         Check path and size                     |
+                  |                              |
+      +-----------+-----------+                  |
+      |           |           |                  |
+    Append     Truncate    Replace               |
+      |           |           |                  |
+    Resume      Reset       Reopen               |
+      |           |           |                  |
+      +-----------+-----------+------------------+
+```
+
+The reader watches the parent directory and rechecks the path periodically,
+even if native notifications fail. On replacement it drains complete lines
+visible on the old handle, discards any unfinished fragment and starts the
+new file from the beginning. Detected truncation also resets the reader.
+Updates can be missed if several files rotate between checks or a rewrite
+recreates the sampled bytes. See the [platform guarantees](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/standards.md#following-files).
+
+Breaking out of the loop closes the handle and subscription. When using
+`next()` manually, call `await iterator.return?.()` to stop, including
+while a read is waiting for a change.
+
 #### `readIfExists`
 
 `readIfExists(path: string, options?: BufferEncoding | ReadOptions)`
@@ -468,6 +618,29 @@ async function readSample() {
 }
 
 readSample().catch(console.error);
+```
+
+#### `readBufferIfExists`
+
+`readBufferIfExists(path: string, options?: Omit<ReadOptions, 'encoding'>)`
+→ `Promise<Buffer | undefined>` or `Buffer | undefined` with `sync`
+
+Accepts the same options as [`readBuffer`](#readbuffer). An empty file
+returns a zero-length buffer. Only `ENOENT` returns `undefined`.
+
+#### `readRange`
+
+`readRange(path: string, options: ReadRangeOptions)`
+→ `Promise<Buffer>` or `Buffer` with `sync`
+
+Reads up to `length` bytes starting at `offset` (default `0`). Both values
+must be non-negative safe integers, as must their sum. Pass `signal` to
+request cancellation. The result ends at EOF and can be empty. The method
+opens the file even for a zero-length request.
+
+```ts
+const header = await fs.readRange('image.png', { length: 8 });
+const chunk = await fs.readRange('image.png', { offset: 8, length: 4 });
 ```
 
 #### `createReadStream`
@@ -663,7 +836,8 @@ symbolic link addresses the link's target.
 | `mode` | `number` | `0o666` | Creation permissions subject to the process umask. Existing rwx permissions are preserved. |
 | `parents` | `boolean` | `false` | Create missing parent directories using the process umask. |
 | `ifChanged` | `boolean` | `false` | Skip identical bytes. [Streaming inputs](#conditional-streaming-writes) require `atomic: true` for this option. |
-| `atomic` | `boolean` | `false` | Write a temporary file and rename it over the destination. See [atomic writes](#atomic-writes). |
+| `atomic` | `boolean` | `false` | Publish a completed temporary file by rename or exclusive link. See [atomic writes](#atomic-writes). |
+| `durable` | `boolean` | `false` | Request [file and directory synchronization](#durable-writes) where supported. |
 | `signal` | `AbortSignal` | Omitted | Request cancellation. An interrupted ordinary write can leave partial data. |
 
 `WriteResult` is `'written' | 'unchanged'`. By default, every successful
@@ -696,8 +870,9 @@ logBuild().catch(console.error);
 Pass a generator, an array of chunks or a Node.js `Readable` that yields
 strings or byte arrays to `write()`. The writer consumes the source once,
 in order. It encodes each string separately and writes bytes as supplied.
-It adds no separators. For JSON Lines (JSONL), include the newline in each
-record if the source does not already supply it.
+It adds no separators. For pre-serialized JSON Lines (JSONL), include the
+newline in each record. If your source yields JavaScript values, use
+[`writeJsonLines`](#writejsonlines) to serialize them and add the separators.
 
 ```ts
 import { createTempFs } from 'pwd-fs';
@@ -734,9 +909,10 @@ default flag creates or truncates the file.
   cancellation can leave a partial file, including an incomplete last record.
   Use [atomic writes](#atomic-writes) to publish only a completed file.
   A continuous stream must finish before atomic replacement can occur.
-- `write()` takes ownership of a Node.js `Readable` as soon as you pass it in.
-  It handles stream errors and destroys the source on failure or cancellation,
-  even if the signal was already aborted. For a custom async iterator, a
+- `write()`, `append()`, `writeJsonLines()` and `appendJsonLines()` take
+  ownership of a Node.js `Readable` as soon as you pass it in. They handle
+  stream errors and destroy the source on failure or cancellation, even if
+  the destination leaves `root` or the signal was already aborted. For a custom async iterator, a
   pending `next()` can delay cancellation. Pass the same signal to the
   producer and use it to cancel any pending reads.
 
@@ -847,20 +1023,149 @@ For a Web stream, call `blob.stream()` on the result of [`openBlob()`](#openblob
 
 #### Atomic Writes
 
-With `{ atomic: true }`, `write` and `writeJson` create a temporary file in
-the destination directory, write and close it, then rename it over the
-destination. The caller needs permission to create and rename entries there.
+With `{ atomic: true }`, `write`, `writeJson` and `writeJsonLines` create a
+temporary file in the destination directory. By default, they write and close
+it, then rename it over the destination. The caller needs permission to create
+and rename entries there.
 
 - The target must be missing or a regular file. A directory, symbolic link
   or other file type raises `ERR_FS_ATOMIC_TARGET`.
-- `write` accepts only `'w'` or an omitted `flag` in this mode. Other flags
-  raise `TypeError`.
+- `write` and `writeJsonLines` use replacement for `'w'` or an omitted `flag`.
+  They also support exclusive creation with `'wx'`. Other flags raise `TypeError`.
 - Replacement preserves existing rwx bits on POSIX. The new file has a
   different identity, so other hard links still refer to the old contents.
   Ownership and extended metadata can change.
 - A failure before the rename leaves the original entry in place. The
-  library attempts to clean up the temporary file. The operation makes
-  no guarantee of durability after power loss.
+  library attempts to clean up the temporary file. To request storage
+  synchronization as well, enable [`durable`](#durable-writes).
+
+Use `'wx'` to publish only if the name is still free when the write finishes.
+
+```ts
+await files.write('exports/report.csv', rows, {
+  atomic: true, flag: 'wx', parents: true
+});
+```
+
+```text
+   Write and close sibling
+             |
+             v
+    Link to destination
+             |
+      +------+------+
+      |             |
+   Name free     Name taken
+      |             |
+  'written'       EEXIST
+      |             |
+      +------+------+
+             v
+   Remove temporary name
+```
+
+Any existing entry, including a dangling symlink, causes `EEXIST`. A conflict
+detected up front leaves the source unread. The final hard link prevents
+overwrites even if another writer creates the destination during streaming.
+Filesystems without hard links report their native error. Exclusive creation
+cannot be combined with `ifChanged`. If publication succeeds but removing
+the temporary name fails, [`WriteFinalizationError`](#writefinalizationerror)
+reports `published: true`. Retrying exclusive creation would encounter the
+already published file.
+
+#### Durable Writes
+
+Use `atomic: true` to control when readers see the new file. Use
+`durable: true` to request a flush to storage before the call succeeds.
+Both options default to `false`. You can combine them on `write()`,
+`writeJson()`, `writeJsonLines()`, `update()`, `updateJson()` and
+[single-file copies](#atomic-and-durable-copies), including their
+synchronous versions.
+
+```ts
+import { createFs, WriteFinalizationError } from 'pwd-fs';
+
+const files = createFs('./state');
+
+files.writeJson('config.json', { port: 3000 }, {
+  parents: true,
+  atomic: true,
+  durable: true
+}).catch((error: unknown) => {
+  if (error instanceof WriteFinalizationError && error.published) {
+    console.error('Config published, flush failed', error.path, error.cause);
+  }
+  else console.error(error);
+  process.exitCode = 1;
+});
+```
+
+For an atomic write with `durable: true`, the writer finishes the file
+before changing the destination name.
+
+```text
+      Write temporary file
+      Restore existing mode
+               |
+               v
+       Sync file and close  ---- failure ---> Destination unchanged
+               |
+               v
+     Rename or link into place
+               |
+               v
+      Remove temporary name
+       (after linking only)
+               |
+               v
+     Sync directories (POSIX) -- failure ---> File already published
+               |
+               v
+           'written'
+```
+
+- Direct writes sync the open destination. Readers can see changes while
+  the write is in progress. [`append()`](#append) and
+  [`appendJsonLines()`](#appendjsonlines) accept `durable: true` on both
+  interfaces. They sync the file once after consuming the whole input.
+- Linux and macOS also sync the containing directory. With `parents: true`
+  the writer works up through the first pre-existing parent. Windows
+  syncs the file only. Memory volumes raise `ENOTSUP`.
+- An `'unchanged'` result skips synchronization of the existing file and
+  its directory. A conditional stream still syncs its temporary file
+  before comparing the bytes.
+- A sync request can add latency. Power-loss protection depends on the
+  [platform, filesystem and device](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/standards.md#durable-writes).
+  Check [`WriteFinalizationError.published`](#writefinalizationerror)
+  before retrying an operation such as an append or a counter update.
+
+#### `append`
+
+`append(path: string, data: WriteData, options?: AppendOptions)`
+→ `Promise<WriteResult>`
+
+`sync.append(path: string, data: WriteChunk, options?: AppendOptions)`
+→ `WriteResult`
+
+Equivalent to [`write`](#write) with `flag: 'a'`. Accepts `parents`, `mode`,
+`encoding`, [`durable`](#durable-writes) and `signal`. Creates a missing
+file and returns `'written'` on success. Supply your own separators.
+Partial output can remain on failure and concurrent writers can
+interleave chunks.
+
+#### `touch`
+
+`touch(path: string, options?: TouchOptions)` → `Promise<void>` or `void` with `sync`
+
+Sets access and modification times to the current time, following symbolic
+links. Existing bytes and permissions stay intact. A missing path becomes
+an empty file. Set `parents: true` to create missing directories or `mode`
+to request creation permissions for the file.
+
+```ts
+await fs.touch('logs/build.log', { parents: true, mode: 0o600 });
+await fs.append('logs/build.log', 'started\n');
+```
 
 #### `update`
 
@@ -876,9 +1181,8 @@ A missing file raises `ENOENT` without running the callback. If the callback
 fails or returns a non-string value, the operation skips the write.
 
 `UpdateOptions` accepts `encoding` for both reading and writing (default
-`'utf8'`), `atomic`, `ifChanged` and `signal`. The [write options](#write)
-and [update ordering](#update-ordering) apply. Both `atomic` and `ifChanged`
-default to `false`.
+`'utf8'`), `atomic`, `durable`, `ifChanged` and `signal`. The [write options](#write)
+and [update ordering](#update-ordering) apply. All three booleans default to `false`.
 
 ```ts
 import { createTempFs } from 'pwd-fs';
@@ -945,6 +1249,7 @@ the [`write`](#write) rules.
 | `parents?: boolean` | `false` | Create missing parents after successful serialization. |
 | `ifChanged?: boolean` | `false` | Compare serialized UTF-8 bytes including indentation. |
 | `atomic?: boolean` | `false` | Use the same [replacement rules](#atomic-writes) as `write`. |
+| `durable?: boolean` | `false` | Request the same [storage synchronization](#durable-writes) as `write`. |
 | `signal?: AbortSignal` | Omitted | Request cancellation of the write. |
 
 ```ts
@@ -983,7 +1288,7 @@ Reads existing UTF-8 JSON and passes the parsed value to the required
 receives and returns. The async interface awaits both callbacks. The sync
 interface rejects a promise from either callback with `TypeError`.
 
-`JsonUpdateOptions` accepts `spaces`, `atomic`, `ifChanged` and `signal`
+`JsonUpdateOptions` accepts `spaces`, `atomic`, `durable`, `ifChanged` and `signal`
 with the same defaults as [`writeJson`](#writejson). Only the transformed
 value is serialized, so preserve any fields you want to keep. With
 `ifChanged: true`, changes in formatting count as changes to the file.
@@ -1025,12 +1330,268 @@ path is busy.
 The queue compares absolute path strings. Other spellings of the same file,
 hard links, symbolic links, direct writes and other processes can bypass it.
 [Atomic replacement](#atomic-writes) controls when readers see the new file.
-It provides no protection against these competing writes.
+To coordinate multiple processes, have every writer use the same
+[`withLock()`](#withlock) resource around the entire read-modify-write operation.
 
 Aborting `signal` removes a waiting call from the queue. Once a callback
 starts, cancellation waits for it to settle. A cancellation before writing
 leaves the file untouched. An ordinary write interrupted in progress can
 leave partial data.
+
+#### `withLock`
+
+`withLock<T>(path: string, action: () => T, options?: LockOptions)`
+→ `Promise<Awaited<T>>`
+
+`sync.withLock<T>(path: string, action: () => T, options?: SyncLockOptions)`
+→ `T`
+
+Pass the **resource path**. For `runs.json`, the method creates a sibling
+directory named `runs.json.lock` and holds it until `action` settles.
+The resource can be missing, and [atomic replacement](#atomic-writes)
+inside the callback keeps the lock in place.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function countRuns() {
+  await using files = await createTempFs();
+  const file = 'runs.json';
+
+  function increment() {
+    return files.withLock(file, async () => {
+      const count = await files.readJsonIfExists(file, Number) ?? 0;
+      await files.writeJson(file, count + 1, { atomic: true });
+      return count + 1;
+    }, { timeout: 3000 });
+  }
+
+  await Promise.all([increment(), increment()]);
+  console.log(await files.readJson(file)); // 2
+}
+
+countRuns().catch(console.error);
+```
+
+```text
+           Writer A                         Writer B
+              |                                |
+    Create runs.json.lock                      |
+    Add owner marker                           |
+              |                      Try to create the same name
+              v                                |
+     Read, change, write                 Already exists
+              |                                |
+              v                         Wait and retry
+    Remove marker and lock                     |
+                                               v
+                                     Acquire lock and read
+                                      Writer A's changes
+```
+
+| `LockOptions` | Default | Meaning |
+| --- | --- | --- |
+| `parents?: boolean` | `false` | Create missing parents before acquisition. They remain after release. |
+| `timeout?: number` | `5000` | Maximum wait on contention in milliseconds. A non-negative safe integer. Zero tries once. |
+| `retryInterval?: number` | `50` | Milliseconds between attempts, an integer from 1 through 2147483647. |
+| `signal?: AbortSignal` | Omitted | Stop waiting or cancel before the callback starts. |
+
+The callback runs once and its result reaches the caller after release.
+Await all protected work inside it. Once it starts, the timeout and
+signal cannot release the lock early. Pass the signal to individual
+operations if they should stop too. `sync.withLock()` tries once, accepts
+only `parents` and `signal`, and rejects a promise from its callback with
+`TypeError`. Reentering the same lock from a callback raises `ERR_FS_LOCK_BUSY`.
+
+All participating processes must use the same lock name. Ordinary writes
+and alternate paths can bypass it. Memory contexts coordinate only inside
+one volume. Acquisition order is unspecified. Callback errors trigger
+cleanup, and completed file changes remain visible.
+
+**After a crash**, a lock directory may remain. Waiting longer never
+removes someone else's lock. Stop all participants and confirm that the
+directory belongs to the abandoned operation before removing it.
+See [lock ownership and recovery](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/standards.md#cooperative-locks).
+
+### JSON Lines
+
+Use [JSON Lines](https://jsonlines.org/) for logs, exported records and
+replayable event streams. Each line contains one complete JSON value.
+
+```text
+  Iterable / AsyncIterable                     readJsonLines()
+            |                                        ^
+            v                                        |
+  JSON.stringify(value)                       Optional decoder
+            |                                        ^
+            v                                        |
+         Add LF                               JSON.parse(line)
+            |                                        ^
+            v                                        |
+   writeJsonLines()   ----->  events.jsonl  ----->  Read one line
+   appendJsonLines()
+```
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function record() {
+  await using files = await createTempFs();
+  const path = 'runs/events.jsonl';
+
+  await files.writeJsonLines(path, [{ id: 1 }, { id: 2 }], {
+    parents: true, atomic: true, flag: 'wx'
+  });
+  await files.appendJsonLines(path, [{ id: 3 }]);
+
+  const ids = files.readJsonLines(path, (value, { lineNumber }) => {
+    if (value && typeof value === 'object' && 'id' in value && typeof value.id === 'number') {
+      return value.id;
+    }
+    throw new TypeError('Expected a numeric id on line ' + lineNumber);
+  }, { maxLineBytes: 64 * 1024 });
+
+  for await (const id of ids) console.log(id); // 1, 2, 3
+}
+
+record().catch(console.error);
+```
+
+#### `readJsonLines`
+
+`readJsonLines(path: string, options?: JsonLinesReadOptions)`
+→ `AsyncIterableIterator<unknown>` or `IterableIterator<unknown>` with `sync`
+
+`readJsonLines<T>(path: string, decode: JsonLineDecoder<T>, options?: JsonLinesReadOptions)`
+→ `AsyncIterableIterator<Awaited<T>>`
+
+`sync.readJsonLines<T>(path: string, decode: SyncJsonLineDecoder<T>, options?: JsonLinesReadOptions)`
+→ `IterableIterator<T>`
+
+Opens on the first iteration. Accepts LF, CRLF and a complete final value
+without a newline. An empty file yields no values. Blank lines, a byte order
+mark, invalid UTF-8 or malformed JSON raise `SyntaxError` with the absolute
+`path`, one-based `lineNumber` and original `cause`.
+
+- The optional decoder receives the parsed value and a `JsonLineInfo` object
+  with `path`, `lineNumber` and the original `line` without its line ending.
+  Async iteration awaits each decoder. Decoder errors propagate unchanged.
+- `maxLineBytes` is a positive safe integer. It limits each record in bytes,
+  excluding LF or CRLF. The reader checks unfinished lines across blocks.
+  Exceeding the limit raises `RangeError` with `path` and `lineNumber`.
+  By default a single record can grow to the runtime's memory limits.
+- `signal` requests cancellation between blocks and records. Breaking out
+  of the loop closes the file.
+
+#### `tailJsonLines`
+
+`tailJsonLines(path: string, options?: TailOptions)` → `AsyncIterableIterator<unknown>`
+
+`tailJsonLines<T>(path: string, decode: JsonLineDecoder<T>, options?: TailOptions)`
+→ `AsyncIterableIterator<Awaited<T>>`
+
+Uses the [`tail` options and rotation rules](#tail) and the strict UTF-8
+parser from [`readJsonLines`](#readjsonlines). Only selected lines are parsed.
+The decoder receives the original line, absolute path and a one-based
+`lineNumber` relative to the selected suffix. Numbering restarts after a
+detected truncation or replacement. Errors use the same numbering.
+
+With `follow: true`, even a valid JSON value waits for a newline. For
+example, writing `1` and then `2\n` yields the single number `12`.
+
+```ts
+import { createFs } from 'pwd-fs';
+
+export async function followEvents(signal: AbortSignal) {
+  const files = createFs('./recordings');
+  const events = files.tailJsonLines('events.jsonl', (value, { lineNumber }) => {
+    if (value && typeof value === 'object' && 'id' in value && typeof value.id === 'number') {
+      return value.id;
+    }
+    throw new TypeError('Missing event id on line ' + lineNumber);
+  }, { lines: 0, follow: true, maxLineBytes: 64 * 1024, signal });
+
+  for await (const id of events) console.log(id); // number
+}
+```
+
+#### `writeJsonLines`
+
+`writeJsonLines(path: string, records: Iterable<unknown> | AsyncIterable<unknown>, options?: JsonLinesWriteOptions)`
+→ `Promise<WriteResult>`
+
+`sync.writeJsonLines(path: string, records: Iterable<unknown>, options?: JsonLinesWriteOptions)`
+→ `WriteResult`
+
+Writes each input value as compact UTF-8 JSON followed by LF. The writer
+consumes the source once and waits for each write before requesting the
+next value. Pass a single value in an array. For example, `['hello']`
+writes one JSON string. Use [`write`](#write) for already encoded bytes.
+
+Supports `parents`, `mode`, `signal`, `atomic`, `durable`, `flag` (`'w'` or `'wx'`) and
+`ifChanged` from [write options](#write). Conditional writes require
+`atomic: true` and the default replacement flag. See
+[exclusive creation](#atomic-writes) to publish a complete new file.
+An empty source writes an empty file.
+
+Serialization failures such as a `bigint` or circular reference raise
+`TypeError` with `path`, the input record's one-based `lineNumber` and
+`cause`. Direct writes can leave a partial file. Atomic writes discard
+incomplete output on failure.
+
+#### `appendJsonLines`
+
+`appendJsonLines(path: string, records: Iterable<unknown> | AsyncIterable<unknown>, options?: JsonLinesAppendOptions)`
+→ `Promise<WriteResult>`
+
+`sync.appendJsonLines(path: string, records: Iterable<unknown>, options?: JsonLinesAppendOptions)`
+→ `WriteResult`
+
+Uses the same encoding and input rules as `writeJsonLines`. Accepts
+`parents`, `mode`, [`durable`](#durable-writes) and `signal`. Creates a missing
+file. Before appending the first record to a nonempty file, it reads the
+last byte and supplies a missing LF. This requires read access. Existing
+records are left unvalidated. An empty source adds no bytes.
+
+Appends are direct. A failure can leave earlier records in place. Coordinate
+concurrent writers in the application to avoid interleaving records or
+inserting extra separators.
+
+Use finite batches when recording a long-running stream. With `durable: true`,
+each successful call completes the synchronization steps for that batch.
+
+```ts
+import { createFs } from 'pwd-fs';
+
+const files = createFs();
+const batch = [{ id: 1 }, { id: 2 }];
+files.appendJsonLines('logs/events.jsonl', batch, {
+  parents: true,
+  durable: true
+}).catch(console.error);
+```
+
+```text
+     Open for append
+            |
+            v
+    Append all records ------> Readers can see new bytes
+            |
+            v
+     Sync file once ---------> Failure can leave the batch visible
+            |
+            v
+        Close file
+            |
+            v
+  Sync directories (POSIX)
+            |
+            v
+        'written'
+```
+
+If a [`WriteFinalizationError`](#writefinalizationerror) reports
+`published: true`, replaying the batch can duplicate records.
 
 ### Directories and Copies
 
@@ -1044,7 +1605,8 @@ or `'.git'`. Returns the nearest matching absolute path. Only `ENOENT`
 counts as a missing candidate. A search without a match returns `undefined`.
 
 - `stopAt?: string` includes the last directory to check. It defaults to
-  the volume root. Pass an absolute path or an ancestor relative to `pwd`.
+  the [restricted root](#restricted-contexts) or the volume root.
+  Pass an absolute path or an ancestor relative to `pwd`.
   A boundary outside the ancestor chain raises `RangeError`.
 - `type?: EntryType` selects a file, directory, symlink or other entry.
   The check inspects the link itself, including when its target is missing.
@@ -1078,6 +1640,25 @@ regular file at the requested path raises `EEXIST`.
 The OS applies its normal creation permissions by default. On POSIX,
 `MkdirOptions.umask` overrides the process mask for **every newly created directory**.
 See [creation permissions](#creation-permissions).
+
+#### `opendir`
+
+`opendir(path?: string, options?: OpenDirOptions)`
+→ `Promise<Dir>` or `Dir` with `sync`
+
+Opens the selected directory (default `pwd`) for incremental reading.
+Accepts Node.js directory options `encoding`, `bufferSize` and `recursive`.
+Async iteration closes the handle on exit. Close it yourself when reading
+entries manually, or use `using` with a blocking handle.
+
+```ts
+for await (const entry of await fs.opendir('src')) {
+  if (entry.isFile()) console.log(entry.name);
+}
+
+using directory = fs.sync.opendir('src');
+const first = directory.readSync(); // Dirent or null
+```
 
 #### `readdir`
 
@@ -1135,13 +1716,15 @@ the source is a directory.
 
 #### Copy Options
 
-Both methods recurse into directories and share `CopyOptions`. An extra
+Both methods share `CopyOptions` and recurse into directories by default. An extra
 `recursive` field in a shared options object cannot disable traversal or
 the checks before replacement.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `overwrite?: boolean` | `false` | An existing destination normally raises `EEXIST`. Set to `true` to replace the entire target entry. |
+| `atomic?: boolean` | `false` | [Publish one complete file](#atomic-and-durable-copies) by hard link or rename. |
+| `durable?: boolean` | `false` | Request [storage synchronization](#durable-writes) for one regular file. |
 | `exclude?: readonly string[]` | Include all | Skip matching source paths and their subtrees before calling `filter` or following links. |
 | `filter?: (source: string, destination: string) => boolean` | Include all | Receives absolute paths including the final name. Return `false` to skip an entry and its descendants. |
 | `symlinks?: SymlinkPolicy` | `'preserve'` | Copy links as links, follow their targets or skip them. See [link policies](#symbolic-link-policies). |
@@ -1149,7 +1732,7 @@ the checks before replacement.
 | `concurrency?: number` | `8` | Limit active branches across an asynchronous traversal. |
 | `signal?: AbortSignal` | Omitted | Request cancellation of traversal. |
 
-**Replacement removes the old target before copying.** When replacing
+**Direct replacement removes the old target before copying.** When replacing
 a directory, existing entries absent from the source disappear. A target
 link is removed as an entry, leaving its referent in place. A missing
 source or required destination parent raises `ENOENT`. Replacement respects
@@ -1195,6 +1778,80 @@ async function copyAssets() {
 
 copyAssets().catch(console.error);
 ```
+
+#### Atomic and Durable Copies
+
+Use `atomic: true` with `copyTo` or `copyInto` to publish a complete file.
+The synchronous methods accept the same options. The temporary file lives
+beside the destination, so the source can be on another filesystem.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function publishBuild() {
+  await using files = await createTempFs();
+  await files.write('build/app.js', 'export const version = 2;', { parents: true });
+  await files.write('production/app.js', 'export const version = 1;', { parents: true });
+
+  await files.copyTo('build/app.js', 'production/app.js', {
+    atomic: true,
+    overwrite: true,
+    durable: true
+  });
+
+  console.log(await files.read('production/app.js')); // export const version = 2;
+}
+
+publishBuild().catch(console.error);
+```
+
+```text
+             Source file
+                  |
+                  v
+       Copy blocks to a sibling
+                  |
+                  v
+       Apply copy permissions
+         Sync if durable
+           Close file
+                  |
+                  v
+             overwrite?
+          +-------+-------+
+          |               |
+        false            true
+          |               |
+          v               v
+    Link exclusively    Rename over
+    Remove temp name    destination
+          |               |
+          +-------+-------+
+                  v
+      Sync directories if durable
+                 (POSIX)
+```
+
+- With `overwrite: false`, an existing or concurrently created destination
+  raises `EEXIST`. Exclusive publication requires hard link support.
+- With `overwrite: true`, atomic replacement accepts a missing destination
+  or a regular file. A destination link or directory raises
+  `ERR_FS_ATOMIC_TARGET`. Copies use the [source permissions](#creation-permissions)
+  even when replacing a file. Other hard links keep the old contents.
+- On failure or cancellation before publication, the library attempts to
+  remove the temporary file and leaves the destination untouched. New parent
+  directories can remain. Concurrent source edits can affect the copied bytes.
+
+Enabling either option requires a regular source file. Directories, special
+files and preserved symbolic links raise `ENOTSUP`. Use `symlinks: 'follow'`
+to copy a link's regular target or `'skip'` to leave it out. Memory volumes
+support atomic copies and reject `durable: true` with `ENOTSUP`.
+
+With `durable: true` alone, the copy writes directly to the destination.
+Readers can see partial data and a failed copy can leave an incomplete file.
+For an atomic, durable copy, a file sync failure leaves the old file in place.
+A directory sync failure happens after publication. Check
+[`WriteFinalizationError.published`](#writefinalizationerror) before retrying.
 
 #### Creation Permissions
 
@@ -1309,7 +1966,7 @@ Use `await fs.remove('build', { recursive: true, force: true })` to remove
 a generated tree that may be absent. Removing `pwd`, any of its ancestors
 or a filesystem root raises `ERR_FS_PROTECTED_PATH`. The check covers
 normalized paths and aliases through directory links. Neither option
-disables it. A context still permits operations outside `pwd`.
+disables it. A [restricted context](#restricted-contexts) also checks `root`.
 
 #### `emptyDir`
 
@@ -1390,6 +2047,228 @@ in bytes and [`bitmask(stats.mode)`](#bitmask) for its permission bits.
 Follows links like [`stat`](#stat). Returns `undefined` only for `ENOENT`,
 including a missing link target. Other filesystem errors propagate.
 
+#### `size`
+
+`size(path: string)` → `Promise<number>` or `number` with `sync`
+
+Returns [`stat(path)`](#stat)'s size in bytes. Follows symbolic links.
+A missing target raises `ENOENT`. Directory sizes depend on the filesystem.
+Use [`directorySize`](#directorysize) to sum the files inside a directory.
+
+#### `directorySize`
+
+`directorySize(path?: string, options?: ScanOptions)`
+→ `Promise<number>` or `number` with `sync`
+
+Recursively sums the logical lengths of regular files using metadata alone.
+Each independent copy contributes its full size. Multiple hard links to the
+same file count once. Sparse files and compression can make the space used
+on disk differ from this total. An empty directory returns `0`.
+
+```text
+assets/                         Bytes counted
+  +-- logo.svg                        6
+  +-- second.svg  (hard link)         0
+  +-- shortcut.svg -> logo.svg        0
+  +-- backup/
+  |     +-- logo.svg  (copy)          6
+  +-- index.txt                       4
+  +-- cache/      (excluded)          0
+                                     --
+  directorySize('assets', ...)       16
+```
+
+Both `directorySize` and [`findDuplicates`](#findduplicates) default to `'.'`.
+They skip symbolic links and special files. A file or symbolic link at
+the scan root raises `ENOTDIR`. A missing root raises `ENOENT`.
+`exclude` patterns match paths relative to the selected directory. Matching
+directories are skipped with their contents. Both methods accept
+[`signal` and `concurrency`](#concurrency-and-cancellation) and raise
+`RangeError` if a returned byte count would exceed `Number.MAX_SAFE_INTEGER`.
+
+#### `findDuplicates`
+
+`findDuplicates(path?: string, options?: FindDuplicatesOptions)`
+→ `Promise<readonly DuplicateGroup[]>` or `readonly DuplicateGroup[]` with `sync`
+
+Returns one group per set of two or more distinct files with identical
+bytes. Each `DuplicateGroup` contains the `size` of one file in bytes and
+the `paths` of all copies. As with [`walk`](#walk), paths are relative to
+`pwd` and can be passed to `read` or `stat`. Paths outside `pwd` can
+contain `..` or be absolute on another Windows drive.
+
+Paths use native separators and sort in JavaScript code unit order.
+Groups sort by their first path. For hard links, only the first included
+name in that order appears. A scan with no duplicates returns `[]`.
+
+`FindDuplicatesOptions` extends `ScanOptions` with `minSize`, an inclusive
+minimum in bytes. It defaults to `0`, so empty files qualify. Pass a
+non-negative safe integer. Other values raise `RangeError`.
+
+```text
+       Regular files after exclusions
+                     |
+                     v
+        Count hard links once
+          and apply minSize
+                     |
+                     v
+              Group by size  ------> Skip unique sizes
+                     |
+                     v
+             Group by SHA-256 -----> Skip unique digests
+                     |
+                     v
+           Compare bytes in blocks
+                     |
+                     v
+          Sorted duplicate groups
+```
+
+```ts
+import { createMemoryFs } from 'pwd-fs';
+
+async function inspectAssets() {
+  const files = createMemoryFs({
+    'assets/logo.svg': '<svg/>',
+    'assets/backup/logo.svg': '<svg/>',
+    'assets/index.txt': 'list',
+    'assets/cache/draft.svg': '<svg/>'
+  });
+  await files.link('assets/logo.svg', 'assets/second.svg');
+  await files.symlink('assets/logo.svg', 'assets/shortcut.svg');
+
+  const options = { exclude: ['cache'], concurrency: 4 };
+  console.log(await files.directorySize('assets', options)); // 16
+  const groups = await files.findDuplicates('assets', { ...options, minSize: 4 });
+  for (const { size, paths } of groups) console.log(size, paths);
+  // On POSIX this prints 6 [ 'assets/backup/logo.svg', 'assets/logo.svg' ]
+}
+
+inspectAssets().catch(console.error);
+```
+
+The search keeps file metadata in memory. [Hashing](#hash) and
+[byte comparison](#equals) read in blocks under the same concurrency limit.
+Both scans are read-only and observe the tree over time. A concurrent
+change can affect the result or cause a filesystem error. Recheck files
+before acting on a report.
+
+#### `planDeduplication`
+
+`planDeduplication(path: string, options: DeduplicationOptions)`
+→ `Promise<DeduplicationPlan>` or `DeduplicationPlanSync` with `sync`
+
+Previews which byte-identical copies could share one file. Pass `'.'` to
+scan the current directory. The preview leaves all names and contents
+intact. Only `plan.apply()` changes the directory.
+
+**Hard links share contents and metadata.** An append, in-place write or
+permission change through any linked name affects all of them. Use this
+operation for files that can safely share future edits. Use
+[`findDuplicates()`](#findduplicates) to inspect independent copies.
+
+```ts
+import { createMemoryFs } from 'pwd-fs';
+
+async function shareAssets() {
+  const files = createMemoryFs({
+    'assets/logo.svg': '<svg/>',
+    'assets/archive.svg': '<svg/>',
+    'assets/cache/preview.svg': '<svg/>'
+  });
+  const plan = await files.planDeduplication('assets', {
+    strategy: 'hardlink',
+    minSize: 1,
+    exclude: ['cache']
+  });
+
+  console.log(plan.changes);
+  console.log(plan.reclaimableBytes); // 6
+  const result = await plan.apply();
+  console.log(result.applied.length); // 1
+
+  await files.append('assets/logo.svg', '\n');
+  console.log(await files.size('assets/archive.svg')); // 7
+  console.log(await files.size('assets/cache/preview.svg')); // 6
+}
+
+shareAssets().catch(console.error);
+```
+
+`DeduplicationOptions` requires `strategy: 'hardlink'`. Omitting the strategy
+or providing another value raises `TypeError`. The other options are the
+same as for `findDuplicates`. The inclusive `minSize` defaults to `0`,
+`exclude` patterns are relative to the scan directory, `concurrency` limits
+the asynchronous search and `signal` covers both planning and application.
+
+The search skips symbolic links, special files and files with multiple hard
+links, including links outside the scan. Within each device, files must have
+matching owner, group and mode as reported by Node.js. The first path in
+each compatible group in JavaScript code unit order becomes the source.
+
+| Preview field | Meaning |
+| --- | --- |
+| `changes` | Frozen list of `DeduplicationChange` entries. Each entry has `source` and `destination` relative to `pwd` and `size` in bytes. |
+| `reclaimableBytes` | Sum of the logical lengths of the copies to replace. Actual disk savings depend on the filesystem and open handles. |
+
+```text
+            planDeduplication()
+                     |
+                     v
+         Filter compatible files
+         Compare size, hash, bytes
+                     |
+                     v
+           Review frozen changes
+                     |
+                plan.apply()
+                     |
+                     v
+       Recheck all planned files ----> Stale plan stops here
+                     |
+                     v
+           For each replacement
+                     |
+                     v
+        Create a temporary hard link
+                     |
+                     v
+        Compare bytes and recheck ----> Discard link on failure
+                     |
+                     v
+         Rename over destination
+                     |
+                     v
+         Record completed change
+```
+
+`apply()` returns `Promise<DeduplicationResult>` or `DeduplicationResult`
+with `sync`. Its `applied` list contains the completed changes. Each plan
+allows one attempt, including cancellation or failure. A second attempt
+or a stale preview raises `ERR_FS_STALE_PLAN`. Unrelated files can change
+between preview and application.
+
+Each rename publishes one replacement on filesystems with atomic rename.
+If a later step fails, `ERR_FS_DEDUPLICATION_INCOMPLETE` includes `applied`
+and the original `cause`. Completed replacements remain in place. Review
+the current files before preparing a fresh plan.
+
+Keep other writers out of the tree during application. A path can change
+between the final check and rename. The destination loses its own metadata,
+including modification time, ACLs and extended attributes. The preview only
+checks the ownership and permission fields exposed by Node.js. See the
+[platform guarantees](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/standards.md#hard-link-deduplication).
+
+#### `sameFile`
+
+`sameFile(left: string, right: string)` → `Promise<boolean>` or `boolean` with `sync`
+
+Follows symbolic links and compares device and inode numbers using bigint
+statistics. Hard links to one file return `true`. Separate copies with
+identical bytes return `false`. Use [`equals`](#equals) to compare contents.
+A missing target on either side returns `false`. Other errors propagate.
+
 #### `isFile`
 
 `isFile(path: string)` → `Promise<boolean>` or `boolean` with `sync`
@@ -1411,6 +2290,20 @@ another file type returns `false`. Other filesystem errors propagate.
 Inspects the final directory entry itself. For a symbolic link,
 `stats.isSymbolicLink()` is `true` even if the link's target is missing.
 A missing entry still raises `ENOENT`.
+
+#### `lstatIfExists`
+
+`lstatIfExists(path: string)` → `Promise<Stats | undefined>` or `Stats | undefined` with `sync`
+
+Returns the same metadata as [`lstat`](#lstat), including for a dangling
+link. Only a missing entry (`ENOENT`) returns `undefined`.
+
+#### `isSymlink`
+
+`isSymlink(path: string)` → `Promise<boolean>` or `boolean` with `sync`
+
+Returns `true` for a symbolic link even when its target is missing.
+A missing entry or another file type returns `false`.
 
 #### `statfs`
 
@@ -1461,6 +2354,15 @@ async function editFile() {
 
 editFile().catch(console.error);
 ```
+
+#### `lutimes`
+
+`lutimes(path: string, atime: TimeLike, mtime: TimeLike)`
+→ `Promise<void>` or `void` with `sync`
+
+Accepts the same timestamps as [`utimes`](#utimes). Sets them on the final
+entry itself, leaving a symbolic link's target untouched. Filesystem errors
+propagate when link timestamps cannot be changed.
 
 #### `symlink`
 
@@ -1552,6 +2454,15 @@ group.
 `PermissionOptions` extends [`TraversalOptions`](#concurrency-and-cancellation).
 `ChownOptions` adds `uid` and `gid`. Neither method accepts `'preserve'`
 for `symlinks`.
+
+#### `lchown`
+
+`lchown(path: string, options?: Pick<ChownOptions, 'uid' | 'gid'>)`
+→ `Promise<void>` or `void` with `sync`
+
+Changes ownership of one entry, including a dangling symbolic link.
+Omitted IDs keep their current values. Windows only checks that the
+entry exists.
 
 #### `bitmask`
 
@@ -1933,7 +2844,7 @@ method. An unmatched pattern produces no results. Order is unspecified.
 | `GlobOptions` | Default | Meaning |
 | --- | --- | --- |
 | `type?: EntryType` | All types | Select `'file'`, `'directory'`, `'symlink'` or `'other'`. A directory named `lib.ts` can also match `'**/*.ts'`. |
-| `exclude?: readonly string[]` | Include all | Exclude patterns relative to `pwd` using the native glob engine. |
+| `exclude?: readonly string[]` | Include all | Exclude patterns relative to `pwd`. |
 | `signal?: AbortSignal` | Omitted | Check cancellation before starting and between asynchronous matches. |
 
 ```ts
@@ -1956,8 +2867,14 @@ async function listModules() {
 listModules().catch(console.error);
 ```
 
-`glob` uses the installed Node.js version's handling of dotfiles and
-directory links. Use [`walk`](#walk) for explicit link policies, depth
+By default `glob` uses the installed Node.js version's handling of dotfiles and
+directory links. In [restricted contexts](#restricted-contexts), a literal
+prefix such as `src/` in `src/**/*.ts` can follow links within `root`.
+The remaining pattern uses `path.matchesGlob` on a checked walk. Wildcards
+can match a link itself and never descend through it. Exclusions apply to
+paths relative to `pwd`. For example, `exclude: ['build']` skips a child
+named `build` even when the working directory is also named `build`.
+Use [`walk`](#walk) for explicit link policies, depth
 limits or entry metadata. Cancellation cannot interrupt a native glob
 operation already in progress.
 
@@ -2021,6 +2938,93 @@ Notifications can be coalesced or lost by the OS without an explicit
 warning. Reconcile periodically when completeness matters. Reopen a
 file watcher after replacing the watched file, or watch the containing
 directory. See [Node.js watch caveats](https://nodejs.org/docs/latest-v24.x/api/fs.html#caveats).
+Use [`watchChanges()`](#watchchanges) to compare directory contents automatically.
+
+#### `watchChanges`
+
+`watchChanges(path?: string, options?: WatchChangesOptions)` → `ChangeWatcher`
+
+Yields nonempty batches of `readonly SnapshotChange[]` for a directory,
+defaulting to `pwd`. A batch describes the differences between two scans.
+Each entry has a `path` relative to `pwd` and a `type` of `'added'`,
+`'removed'`, `'modified'` or `'typeChanged'`. Paths use native separators
+and sort in code unit order. A rename appears as removal and addition.
+
+The first `next()` starts observation and takes the initial snapshot.
+Existing entries form the baseline. If your own code will make the first
+change, call `await watcher.ready()` first. It starts the same subscription
+and waits for the baseline without consuming a batch.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function observeChanges() {
+  await using files = await createTempFs();
+  await files.mkdir('src');
+  const watcher = files.watchChanges('src', {
+    recursive: true,
+    exclude: ['**/node_modules'],
+    debounce: 100,
+    rescanInterval: 1000,
+    signal: AbortSignal.timeout(5000)
+  });
+
+  try {
+    await watcher.ready();
+    await files.write('src/main.ts', 'export {}');
+    for await (const changes of watcher) {
+      for (const change of changes) console.log(change.type, change.path);
+      break;
+    }
+  } finally {
+    await watcher.return();
+  }
+}
+
+observeChanges().catch(console.error);
+```
+
+```text
+     watch() notifications           Periodic check
+              |                         (optional)
+              v                             |
+      Wait for quiet                        |
+              |                             |
+              +-------------+---------------+
+                            |
+                            v
+   Previous snapshot    Current snapshot
+           |                    |
+           +---------+----------+
+                     |
+                     v
+                   diff()
+                     |
+                     v
+              Nonempty batch
+```
+
+| `WatchChangesOptions` | Default | Meaning |
+| --- | --- | --- |
+| `recursive?: boolean` | `false` | Scan immediate children. Enable to include descendants. |
+| `debounce?: number` | `100` | Wait for this many milliseconds of quiet after a notification. Zero schedules an immediate scan. |
+| `rescanInterval?: number` | `0` | Periodically check for missed notifications. Zero disables polling. |
+| `exclude?: readonly string[]` | Include all | Skip matching entries and subtrees. Patterns are relative to the selected directory. |
+| `hash?: boolean` | `false` | Compare SHA-256 digests instead of modification times for equal-sized files. Reads every selected file on every scan. |
+| `concurrency?: number` | `8` | Limit active scan branches to a positive safe integer. |
+| `maxQueue?: number` | `2048` | Bound the underlying [`watch()`](#watch) queue. An overflow requests a fresh scan. |
+| `signal?: AbortSignal` | Omitted | Close the subscription and reject pending reads with the cancellation reason. |
+
+Both delays accept integers from 0 through 2147483647 milliseconds.
+The periodic check can trigger a scan during a continuous burst. While
+the consumer processes a batch, the watcher remembers the need to scan
+again. A new scan waits for the next read. Breaking out of the loop or
+calling `return()` closes the watcher and completes pending reads.
+
+A file created and deleted between scans can go unseen. A scan can
+also observe a tree mid-update. The [snapshot rules](#snapshot) apply
+to symbolic links. For raw notifications about a single file, use
+[`watch()`](#watch).
 
 #### `checkPortability`
 
@@ -2086,7 +3090,8 @@ A walk must start at a directory. A file or a preserved link at the starting
 path raises `ENOTDIR`. With `'skip'` a starting link yields nothing.
 Use `'follow'` to start from a link to a directory.
 
-Following a link can take an operation outside `pwd`. A cycle in the current
+Following a link can take an operation outside `pwd`. A [restricted context](#restricted-contexts)
+rejects a link that leads outside `root` when followed. A cycle in the current
 chain of directories raises `ELOOP`. Independent links to the same directory
 can each be visited. Following a dangling link normally raises `ENOENT`.
 
@@ -2105,10 +3110,11 @@ can each be visited. Following a dangling link normally raises `ENOENT`.
   branches and waits for active branches to settle before rejecting. Changes
   already made can remain on disk.
 
-`createReadStream`, `createWriteStream`, `readLines`, `findUp`, `walk`, `watch`
-and `glob` accept `signal` without a concurrency setting.
+`createReadStream`, `createWriteStream`, `readLines`, `tail`, `tailJsonLines`,
+`findUp`, `walk`, `watch` and `glob` accept `signal` without a concurrency setting.
+[`watchChanges`](#watchchanges) applies `concurrency` to each directory scan.
 `read`, `readIfExists`, `readBuffer`, `openBlob`, `hash`, `equals`, `write`,
-`writeJson`, `update` and `updateJson` also accept a signal.
+`writeJson`, `update`, `updateJson` and `withLock` also accept a signal.
 A synchronous call can check a signal that has already been aborted, but
 cannot process a timer while it blocks the event loop.
 
@@ -2128,17 +3134,28 @@ expected cases. For an iterator, surround the loop with `try` and `catch`.
 | `EACCES` or `EPERM` | The process lacks permission for the operation. |
 | `ELOOP` | Following a link creates a cycle. |
 | `EXDEV` | A native rename crossed filesystems or a destination context belongs to another storage volume. |
-| `ENOTSUP` | A memory context received `open()`, a batch encountered an intermediate link or an operation encountered an unsupported entry type. |
+| `ENOTSUP` | A memory context received `open()` or `durable: true`, a batch encountered an intermediate link or an operation encountered an unsupported entry type. |
 | `ERR_FS_PATH_OVERLAP` | The source and destination overlap during copy, move or synchronization. The error includes `path` and `dest`. |
+| `ERR_FS_OUTSIDE_ROOT` | A path or a followed link left the [restricted root](#restricted-contexts). The error includes `path` and `root`. |
 | `ERR_FS_PROTECTED_PATH` | Removal or replacement would delete a protected directory. The error includes `path`. |
-| `ERR_FS_ATOMIC_TARGET` | The atomic write target exists and is not a regular file. The error includes `path`. |
+| `ERR_FS_ATOMIC_TARGET` | The atomic replacement target exists and is not a regular file. The error includes `path`. |
+| `ERR_FS_WRITE_FINALIZATION` | A [write finalization error](#writefinalizationerror) whose cause has no system code. |
 | `ERR_FS_MOVE_CHANGED` | The source changed before a cross-device move could publish its copy. |
 | `ERR_FS_MOVE_INCOMPLETE` | The destination was published and source cleanup failed. |
 | `ERR_FS_SYNC_CONFLICT` | Changing the entry type requires pruning or would delete an excluded path. |
 | `ERR_FS_STALE_PLAN` | The preview was already used or no longer describes the trees. |
+| `ERR_FS_DEDUPLICATION_INCOMPLETE` | Deduplication stopped after one or more replacements. See `applied` and `cause`. |
 | `ERR_FS_SYNC_INCOMPLETE` | Synchronization stopped after some entries were applied. |
 | `ERR_FS_BATCH_INCOMPLETE` | A batch stopped after completing one or more steps. See `applied`, `failed` and `cause`. |
 | `ERR_FS_UPDATE_BUSY` | A synchronous or nested update would have to wait for an active update. The error includes `path`. |
+| `ERR_FS_LOCK_BUSY` | A single attempt found the lock occupied, or a callback tried to acquire a lock it already holds. |
+| `ERR_FS_LOCK_TIMEOUT` | The wait for a lock expired before the callback started. |
+| `ERR_FS_LOCK_LOST` | The lock or owner marker was missing or replaced at release. The callback may have already changed files. |
+
+Lock errors include the absolute resource `path` and the directory
+`lockPath`. Other filesystem errors keep their native codes. If both the
+callback and release fail, `SuppressedError.suppressed` holds the callback
+failure and `SuppressedError.error` holds the release failure.
 
 This example treats only a missing configuration as optional. Invalid JSON
 and permission errors still reach the caller.
@@ -2153,6 +3170,25 @@ async function readOptionalConfig(): Promise<unknown> {
 
 readOptionalConfig().then(console.log).catch(console.error);
 ```
+
+#### `WriteFinalizationError`
+
+Check `error instanceof WriteFinalizationError` when deciding whether a
+failed call can be retried. The error carries the absolute destination
+`path`, the original `cause`, its system `code` when available and the
+failed `phase`.
+
+| `phase` | What failed | `published` |
+| --- | --- | --- |
+| `file-sync` | Flushing the file during a durable write | `false` for atomic writes, `true` for direct writes |
+| `close` | Closing the file after a successful flush | `false` for atomic writes, `true` for direct writes |
+| `cleanup` | Removing a temporary name | `true` after exclusive creation, `false` after matching the destination |
+| `directory-sync` | Resolving, opening, syncing or closing a containing directory | `true` |
+
+If cleanup and directory sync both fail after linking, the directory error
+includes the earlier `cleanupError`. A failure during writing or publication
+still takes precedence over cleanup. Other errors from direct writes can
+leave partial data even when the error has no `published` field.
 
 ## License
 

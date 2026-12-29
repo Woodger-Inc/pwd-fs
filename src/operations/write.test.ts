@@ -163,7 +163,20 @@ describe('FileSystem', () => {
       assert.strictEqual(files.sync.readdir().length, 2);
     });
 
-    for (const flag of ['a', 'wx']) {
+    it('never falls back to replacement when hard links are unavailable', async t => {
+      const files = pfs.at(tmpDir);
+      const failure = Object.assign(new Error('no links'), { code: 'ENOTSUP' });
+      t.mock.method(fs.promises, 'link', async () => { throw failure; });
+      t.mock.method(fs, 'linkSync', () => { throw failure; });
+      for (const { files: view, assertError } of fileSystemCases(files)) {
+        await assertError(() => view.write('new', 'data', { atomic: true, flag: 'wx' }), {
+          code: 'ENOTSUP'
+        });
+      }
+      assert.deepStrictEqual(files.sync.readdir(), []);
+    });
+
+    for (const flag of ['a', 'r+']) {
       it(`rejects flag '${flag}' before an atomic or conditional write`, async () => {
         const files = pfs.at(tmpDir);
         files.sync.write('original', 'hello');
@@ -180,6 +193,18 @@ describe('FileSystem', () => {
         assert.strictEqual(files.sync.exists('out'), false);
       });
     }
+
+    it('rejects exclusive conditional writes before creating parents', async () => {
+      const files = pfs.at(tmpDir);
+      for (const { files: view, assertError } of fileSystemCases(files)) {
+        for (const atomic of [false, true]) {
+          await assertError(() => view.write('out/file', 'x', {
+            parents: true, atomic, flag: 'wx', ifChanged: true
+          }), { name: 'TypeError' });
+        }
+      }
+      assert.strictEqual(files.sync.exists('out'), false);
+    });
 
     it('leaves the original file intact on cancellation of an atomic write', async () => {
       const files = pfs.at(tmpDir);

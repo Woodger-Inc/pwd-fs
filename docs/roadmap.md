@@ -1,8 +1,50 @@
 # Roadmap
 
-The [4.3.1 release notes](../CHANGELOG.md#431---2026-12-22) cover the changes
-since 4.3.0. For upgrades from 3.x, start with the
+The [4.3.2 release notes](../CHANGELOG.md#432---2026-12-29) cover the changes
+since 4.3.1. For upgrades from 3.x, start with the
 [4.0 migration guide](./migration-3-to-4.md).
+
+## Implemented in 4.3.2
+
+- [Restricted contexts](../readme.md#restricted-contexts) keep an optional
+  fixed `root` across `at()`, `sync` and temporary directories on disk and
+  in memory. See [path checks and limitations](./standards.md#restricted-contexts).
+- The first call to [`createMemoryFs()`](../readme.md#creatememoryfs)
+  loads `memfs`. Applications that only use disk storage avoid loading it.
+- [Atomic creation](../readme.md#atomic-writes) publishes a complete file
+  under a new name and fails if a concurrent writer takes that name first.
+- [Durable writes](../readme.md#durable-writes) request storage synchronization
+  on both interfaces. [WriteFinalizationError](../readme.md#writefinalizationerror)
+  reports whether the new contents were published. See the
+  [platform guarantees](./standards.md#durable-writes).
+- [`append()`](../readme.md#append) and [`appendJsonLines()`](../readme.md#appendjsonlines)
+  support `durable: true` for a complete batch of chunks or records.
+- [Atomic and durable copies](../readme.md#atomic-and-durable-copies)
+  publish a single regular file with `copyTo()` or `copyInto()`. Callers
+  can request exclusive creation or replacement.
+- [`withLock()`](../readme.md#withlock) coordinates callbacks across
+  cooperating processes on disk and across contexts on one memory volume.
+  See [lock ownership and recovery](./standards.md#cooperative-locks).
+- [`append()`](../readme.md#append), [`touch()`](../readme.md#touch),
+  `readBufferIfExists()`, [`readRange()`](../readme.md#readrange) and
+  [`opendir()`](../readme.md#opendir) cover common file and directory work.
+- `size()` and [`sameFile()`](../readme.md#samefile) inspect the target.
+  `lstatIfExists()`, `isSymlink()`, `lutimes()` and `lchown()` work with
+  the final entry itself.
+- [JSON Lines](../readme.md#json-lines) supports incremental reading, writing
+  and appending with a decoder and an optional byte limit on input lines.
+- [`tail()`](../readme.md#tail) and [`tailJsonLines()`](../readme.md#tailjsonlines)
+  read recent lines and optionally follow a growing file across truncation
+  and rotation. See [following files](./standards.md#following-files) for limits.
+- [`watchChanges()`](../readme.md#watchchanges) compares directory snapshots
+  after bursts of notifications. Optional periodic scans detect persistent
+  changes even when the host misses an event.
+- [`directorySize()`](../readme.md#directorysize) sums logical file lengths.
+  [`findDuplicates()`](../readme.md#findduplicates) reports byte-identical
+  copies. Both scans count hard links once and skip symbolic links.
+- [`planDeduplication()`](../readme.md#plandeduplication) previews hard-link
+  replacements and estimates the logical bytes in redundant copies. A one-use
+  plan rechecks the files and reports completed replacements on failure.
 
 ## Implemented in 4.3.1
 
@@ -106,60 +148,6 @@ For example, a mature streaming codec can provide a compression format
 that Node.js lacks. Evaluate its correctness, maintenance, platform
 coverage and transitive dependencies. Keep path resolution, error
 handling, cancellation and resource ownership consistent in `pwd-fs`.
-
-## Deferred Design Work
-
-These proposals need separate design decisions and have no target release.
-
-### Other Operations Under Consideration
-
-- Evaluate `opendir()`, `lutimes()` and `lchown()` for callers that need
-  direct access to directory handles and symbolic link metadata.
-- Consider `readJsonLines()`, `writeJsonLines()`, `readRange()` and `tail()`
-  for processing large files. Define how to handle incomplete records.
-- Evaluate helpers such as `touch()`, `size()` and `append()` against the
-  existing API. [`write()`](../readme.md#write) already supports `flag: 'a'`.
-- Specify how `deduplicate()` would verify identical content and how
-  `lock()` would handle abandoned locks on each supported platform.
-
-### Restricting Paths to a Directory
-
-Today, a [directory context](./standards.md#directory-contexts-and-paths)
-accepts absolute paths, and `..` or a symbolic link can lead outside `pwd`.
-An opt-in `restricted` mode could help applications catch accidental access
-outside a project directory.
-
-Decide how the restriction applies to derived contexts, both endpoints of
-a copy or rename, and links in intermediate directories. Document what
-happens if a path changes during an operation before making any isolation
-guarantees.
-
-### Atomic Writes and Durability
-
-The current [atomic write](../readme.md#atomic-writes) implementation writes
-and closes a temporary file in the destination directory, then calls
-`rename()` to replace the destination. The [current guarantees](./standards.md#replacement-and-failure)
-cover what readers see during replacement. The proposed `durable` option
-would address data loss after a power failure.
-
-```ts
-// Proposed API. Only `atomic` is available today.
-await fs.writeJson('config.json', config, {
-  atomic: true,
-  durable: true
-});
-```
-
-- `atomic` controls visibility. On filesystems that support atomic replacement,
-  readers opening the destination see either the complete old file or the
-  complete new file. See [POSIX `rename()`](https://man7.org/linux/man-pages/man3/rename.3p.html).
-- `durable` would request synchronization with persistent storage, subject
-  to platform and filesystem support. On Linux, persisting the replacement
-  also requires syncing the parent directory. See [Linux `fsync()`](https://man7.org/linux/man-pages/man2/fsync.2.html).
-
-Define the synchronization steps for `write` and `writeJson` on each supported
-platform. Specify how callers can distinguish a failure before replacement
-from a sync failure after the new file is already visible.
 
 ## Implemented in 4.2
 

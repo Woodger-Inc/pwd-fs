@@ -9,7 +9,7 @@ import type { FileSystemAdapter } from '../adapters/adapter';
 import { preview } from '../internal/batch-plan';
 import { captureBatch, captureBatchSync, scopeOf, type Tree } from '../internal/batch-state';
 import { recorder, type Step } from '../internal/batch-steps';
-import { stale } from '../internal/sync-plan';
+import { createPlan, createPlanSync, stale } from '../internal/plan';
 import { syncResult } from '../internal/sync-result';
 import type {
   BatchChange, BatchOptions, BatchPlan, BatchPlanSync, FileSystem, FileSystemSync
@@ -49,7 +49,7 @@ function execute(
   }
 }
 
-/** A plan is spent as soon as apply starts, including a stale or cancelled attempt. */
+/** Retain the expected tree before each step and report partial application in order. */
 function prepare(
   pwd: string,
   initial: { base: string; tree: Tree },
@@ -57,12 +57,6 @@ function prepare(
   options: BatchOptions
 ) {
   const { pending, changes } = preview(pwd, initial.tree, steps, options);
-  let used = false;
-  function begin() {
-    if (used) throw stale();
-    used = true;
-    options.signal?.throwIfAborted();
-  }
   function check(now: typeof initial, expected = initial.tree) {
     options.signal?.throwIfAborted();
     if (initial.base !== now.base || !isDeepStrictEqual(expected, now.tree)) throw stale();
@@ -75,7 +69,7 @@ function prepare(
       failed: changes[index]
     });
   }
-  return { pending, changes, begin, check, failed };
+  return { pending, changes, check, failed };
 }
 
 export async function batch(
@@ -98,22 +92,18 @@ export async function batch(
   const scope = scopeOf(pwd, recording.steps);
   const initial = await captureBatch(io, pwd, scope, options);
   const plan = prepare(pwd, initial, recording.steps, options);
-  return Object.freeze({
-    changes: plan.changes,
-    async apply() {
-      plan.begin();
-      plan.check(await captureBatch(io, pwd, scope, options));
-      for (const [index, item] of plan.pending.entries()) {
-        try {
-          if (index) plan.check(await captureBatch(io, pwd, item.scope, options), item.before);
-          await execute(files, item.step, item.change, options);
-        }
-        catch (cause) {
-          plan.failed(cause, index);
-        }
+  return createPlan({ changes: plan.changes }, signal, async () => {
+    plan.check(await captureBatch(io, pwd, scope, options));
+    for (const [index, item] of plan.pending.entries()) {
+      try {
+        if (index) plan.check(await captureBatch(io, pwd, item.scope, options), item.before);
+        await execute(files, item.step, item.change, options);
       }
-      return { applied: plan.changes };
+      catch (cause) {
+        plan.failed(cause, index);
+      }
     }
+    return { applied: plan.changes };
   });
 }
 
@@ -136,21 +126,17 @@ export function batchSync(
   const scope = scopeOf(pwd, recording.steps);
   const initial = captureBatchSync(io, pwd, scope, options);
   const plan = prepare(pwd, initial, recording.steps, options);
-  return Object.freeze({
-    changes: plan.changes,
-    apply() {
-      plan.begin();
-      plan.check(captureBatchSync(io, pwd, scope, options));
-      for (const [index, item] of plan.pending.entries()) {
-        try {
-          if (index) plan.check(captureBatchSync(io, pwd, item.scope, options), item.before);
-          void syncResult(execute(files, item.step, item.change, options), 'batch operation');
-        }
-        catch (cause) {
-          plan.failed(cause, index);
-        }
+  return createPlanSync({ changes: plan.changes }, signal, () => {
+    plan.check(captureBatchSync(io, pwd, scope, options));
+    for (const [index, item] of plan.pending.entries()) {
+      try {
+        if (index) plan.check(captureBatchSync(io, pwd, item.scope, options), item.before);
+        void syncResult(execute(files, item.step, item.change, options), 'batch operation');
       }
-      return { applied: plan.changes };
+      catch (cause) {
+        plan.failed(cause, index);
+      }
     }
+    return { applied: plan.changes };
   });
 }

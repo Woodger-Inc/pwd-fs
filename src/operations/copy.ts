@@ -16,6 +16,7 @@ import {
   createDirectory,
   createDirectorySync
 } from './copy-entry';
+import { copyRegularFile, copyRegularFileSync } from './copy-regular-file';
 import { remove, removeSync } from './remove';
 
 /** Check the selected tree before replacement and finalize directory modes after their children. */
@@ -27,7 +28,7 @@ export async function copy(
   options: CopyOptions = {},
   parents = false
 ) {
-  const plan = planCopy(src, dest, options, parents);
+  const plan = planCopy(io, src, dest, options, parents);
   if (!plan) return;
 
   const { tree, umask, replacement, destination, includeChild } = plan;
@@ -39,7 +40,7 @@ export async function copy(
     /** Finish checks at the root before changing the destination. */
     async enter(entry) {
       if (entry.depth === 0) {
-        if (!plan.includeRoot()) return false;
+        if (!plan.includeRoot(entry)) return false;
         target = await checkDestination(io, plan, entry);
       }
 
@@ -48,6 +49,10 @@ export async function copy(
       }
 
       tree.signal?.throwIfAborted();
+      if (plan.singleFile) {
+        await copyRegularFile(io, pwd, entry, plan);
+        return false;
+      }
       if (entry.depth === 0 && replacement) {
         await remove(io, pwd, dest, replacement);
         tree.signal?.throwIfAborted();
@@ -95,7 +100,7 @@ export function copySync(
   options: CopyOptions = {},
   parents = false
 ) {
-  const plan = planCopy(src, dest, options, parents);
+  const plan = planCopy(io, src, dest, options, parents);
   if (!plan) return;
 
   const { tree, umask, replacement, destination, includeChild } = plan;
@@ -107,7 +112,7 @@ export function copySync(
     /** Finish checks at the root before changing the destination. */
     enter(entry) {
       if (entry.depth === 0) {
-        if (!plan.includeRoot()) return false;
+        if (!plan.includeRoot(entry)) return false;
         target = checkDestinationSync(io, plan, entry);
       }
 
@@ -116,6 +121,10 @@ export function copySync(
       }
 
       tree.signal?.throwIfAborted();
+      if (plan.singleFile) {
+        copyRegularFileSync(io, pwd, entry, plan);
+        return false;
+      }
       if (entry.depth === 0 && replacement) {
         removeSync(io, pwd, dest, replacement);
       }

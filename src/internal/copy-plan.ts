@@ -19,18 +19,23 @@ import {
   traverseSync,
   type Entry
 } from './traversal';
+import { checkDurability } from './write-options';
 
 /** Only copyTo can opt into creating missing parents. Both methods always recurse. */
-export function planCopy(src: string, dest: string, options: CopyOptions, parents: boolean) {
+export function planCopy(io: FileSystemAdapter, src: string, dest: string, options: CopyOptions, parents: boolean) {
   const controls = traversalOptions(options);
   controls.signal?.throwIfAborted();
+  const { atomic = false, durable = false } = options;
+  if (typeof atomic !== 'boolean') throw new TypeError('atomic must be a boolean');
+  checkDurability(io, dest, durable);
+  const singleFile = atomic || durable;
   const { exclude, filter, overwrite, symlinks = 'preserve', umask } = options;
   const excluded = exclusions(src, exclude);
   if (excluded(src)) return undefined;
 
   const tree = { ...controls, recursive: true, symlinks };
   const replacement = overwrite ? { ...controls, recursive: true, force: true } : undefined;
-  const preflight = Boolean(
+  const preflight = !singleFile && Boolean(
     (overwrite && (filter || exclude?.length))
     || ((overwrite || parents) && symlinks === 'follow')
   );
@@ -52,9 +57,10 @@ export function planCopy(src: string, dest: string, options: CopyOptions, parent
   }
 
   /** Check the root after stat, before resolving a destination the filter might skip. */
-  function includeRoot() {
+  function includeRoot(entry: Entry) {
     if (!include(src)) return false;
     checkOverlap(src, dest);
+    if (singleFile) requireRegularFile(src, entry.stats);
     return true;
   }
 
@@ -72,12 +78,21 @@ export function planCopy(src: string, dest: string, options: CopyOptions, parent
   }
 
   return {
-    src, dest, parent: path.dirname(dest), parents, umask, tree, replacement,
+    src, dest, parent: path.dirname(dest), parents, umask, tree, replacement, atomic, durable, singleFile,
     preflight, refreshRoot: Boolean(filter), includeRoot, includeChild, destination
   };
 }
 
-type CopyPlan = NonNullable<ReturnType<typeof planCopy>>;
+export type CopyPlan = NonNullable<ReturnType<typeof planCopy>>;
+
+/** Never descend into a tree or open a special file for single-file publication. */
+export function requireRegularFile(file: string, stats: fs.Stats | fs.BigIntStats) {
+  if (!stats.isFile()) {
+    throw Object.assign(new Error('Atomic and durable copies require a regular file: ' + file), {
+      code: 'ENOTSUP', path: file
+    });
+  }
+}
 
 // The filter can replace the root directory. Use its current identity for cycle
 // checks and retain only permissions allowed before and after the filter ran.
@@ -108,7 +123,10 @@ export async function checkDestination(io: FileSystemAdapter, plan: CopyPlan, ro
     });
   }
 
-  if (plan.refreshRoot && root.stats.isDirectory()) {
+  if (plan.refreshRoot && plan.singleFile) {
+    requireRegularFile(src, await statEntry(io, src, tree.symlinks));
+  }
+  else if (plan.refreshRoot && root.stats.isDirectory()) {
     refreshDirectory(root, await statEntry(io, src, tree.symlinks));
   }
   // Replacing a preserved link's own target would break the source link.
@@ -136,7 +154,10 @@ export function checkDestinationSync(io: FileSystemAdapter, plan: CopyPlan, root
     });
   }
 
-  if (plan.refreshRoot && root.stats.isDirectory()) {
+  if (plan.refreshRoot && plan.singleFile) {
+    requireRegularFile(src, statEntrySync(io, src, tree.symlinks));
+  }
+  else if (plan.refreshRoot && root.stats.isDirectory()) {
     refreshDirectory(root, statEntrySync(io, src, tree.symlinks));
   }
   if (plan.replacement && root.stats.isSymbolicLink()) {

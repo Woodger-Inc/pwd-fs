@@ -8,11 +8,20 @@ export interface CopyOptions extends TraversalOptions {
    */
   exclude?: readonly string[];
 
-  /**
-   * Remove an existing destination before copying. Defaults to false. Directories are never
-   * merged.
-   */
+  /** Replace an existing destination. Defaults to false. Directories are never merged. */
   overwrite?: boolean;
+
+  /**
+   * Publish one regular file by rename with overwrite or by hard link for exclusive creation.
+   * Defaults to false. Directories and preserved source links are unsupported.
+   */
+  atomic?: boolean;
+
+  /**
+   * Sync the copied regular file before close and its containing directories on POSIX.
+   * Defaults to false. Memory volumes reject with ENOTSUP.
+   */
+  durable?: boolean;
 
   /** On POSIX, mask the source rwx bits. Omit to let the OS apply the process umask. */
   umask?: number;

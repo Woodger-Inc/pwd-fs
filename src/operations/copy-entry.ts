@@ -12,7 +12,7 @@ import { ignoreMissing } from '../internal/paths';
 import type { Entry } from '../internal/traversal';
 
 /** Restrict the requested mode to source rwx bits allowed by the optional mask. */
-function copyMode(entry: Entry, umask = 0) {
+export function copyMode(entry: Entry, umask = 0) {
   return Number(entry.stats.mode) & 0o777 & ~umask;
 }
 
@@ -75,6 +75,17 @@ export async function copyFile(io: FileSystemAdapter, entry: Entry, dest: string
   }
 }
 
+/** Move bytes between open descriptors without loading the full source into memory. */
+export function copyBlocksSync(io: FileSystemAdapter, source: number, target: number, signal?: AbortSignal) {
+  const buffer = Buffer.allocUnsafe(64 * 1024);
+  for (;;) {
+    signal?.throwIfAborted();
+    const length = io.fs.readSync(source, buffer);
+    if (length === 0) break;
+    io.fs.writeFileSync(target, buffer.subarray(0, length));
+  }
+}
+
 /** Copy in bounded chunks on POSIX and remove only destinations created by this transfer. */
 export function copyFileSync(io: FileSystemAdapter, entry: Entry, dest: string, umask?: number) {
   if (process.platform === 'win32' || !entry.stats.isFile()) {
@@ -89,14 +100,7 @@ export function copyFileSync(io: FileSystemAdapter, entry: Entry, dest: string, 
 
   try {
     using output = target;
-    const buffer = Buffer.allocUnsafe(64 * 1024);
-
-    for (;;) {
-      const length = io.fs.readSync(source.fd, buffer);
-      if (length === 0) break;
-      io.fs.writeFileSync(output.fd, buffer.subarray(0, length));
-    }
-
+    copyBlocksSync(io, source.fd, output.fd);
     if (umask !== undefined) io.fs.fchmodSync(output.fd, mode);
   }
   catch (reason) {

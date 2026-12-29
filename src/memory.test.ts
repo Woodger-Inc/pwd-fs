@@ -1,9 +1,22 @@
 import { strict as assert } from 'node:assert';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { createMemoryFs, createTempFs, type FileSystem, type MemoryFiles } from './index';
 
 describe('createMemoryFs', () => {
+  it('loads memfs only when the first memory volume is created', () => {
+    execFileSync(process.execPath, ['--input-type=commonjs', '-e', `
+      const { strict: assert } = require('node:assert');
+      const { createFs, createMemoryFs } = require('pwd-fs');
+      const dependency = require.resolve('memfs');
+      createFs().sync.stat('.');
+      assert.equal(require.cache[dependency], undefined);
+      createMemoryFs();
+      assert.ok(require.cache[dependency]);
+    `]);
+  });
+
   it('seeds text, byte views and empty directories on a private volume', async () => {
     const bytes = new Uint8Array([0, 1, 2, 3]);
     const initial: MemoryFiles = {

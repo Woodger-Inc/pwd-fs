@@ -19,10 +19,11 @@ const queues = new WeakMap<FileSystemAdapter, UpdateQueue>();
 
 /** Keep independent volumes out of each other's queues and nested update checks. */
 function queueFor(io: FileSystemAdapter) {
-  let queue = queues.get(io);
+  const volume = io.boundary?.volume ?? io;
+  let queue = queues.get(volume);
   if (!queue) {
     queue = { pending: new Map(), owner: new AsyncLocalStorage() };
-    queues.set(io, queue);
+    queues.set(volume, queue);
   }
   return queue;
 }

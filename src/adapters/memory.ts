@@ -4,9 +4,11 @@
  */
 
 import { createReadStream, createWriteStream, type GlobOptionsWithFileTypes } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
-import { memfs, type IFs } from 'memfs';
+import type { IFs } from 'memfs';
 import { ifPresentSync } from '../internal/paths';
+import { unsupportedDurability } from '../internal/write-options';
 import { isChunk } from '../internal/write-source';
 import type { ReadOptions } from '../types';
 import type { AdapterHandle, FileSystemAdapter } from './adapter';
@@ -98,6 +100,7 @@ function handleOpener(fs: IFs): AsyncApi['open'] {
       close,
       [Symbol.asyncDispose]: close,
       chmod: mode => handle.chmod(mode),
+      sync: () => Promise.reject(unsupportedDurability(file)),
       createReadStream: handle.createReadStream.bind(handle) as AdapterHandle['createReadStream'],
       read: handle.read.bind(handle) as AdapterHandle['read'],
       stat: handle.stat.bind(handle) as AdapterHandle['stat'],
@@ -117,6 +120,8 @@ function handleOpener(fs: IFs): AsyncApi['open'] {
 
 /** Keep the differences in native overloads and memfs declarations at the adapter boundary. */
 export function createMemoryAdapter(root: string): FileSystemAdapter {
+  // Keep the factory synchronous without loading memfs for disk-only callers.
+  const { memfs } = createRequire(__filename)('memfs') as typeof import('memfs');
   const { fs } = memfs();
   const mkdirSync = directoryCreator(fs);
   const open = handleOpener(fs);
@@ -139,6 +144,14 @@ export function createMemoryAdapter(root: string): FileSystemAdapter {
   const sync = fs satisfies Methods<Sync> as unknown as Sync;
   const promises = fs.promises satisfies Methods<Async> as unknown as Async;
 
+  // memfs rm drops the temporary name after exclusive publication but leaves nlink too high.
+  const rmSync: SyncApi['rmSync'] = (file, options) => {
+    if (!options?.recursive && ifPresentSync(() => sync.lstatSync(file))?.isFile()) {
+      return sync.unlinkSync(file);
+    }
+    sync.rmSync(file, options);
+  };
+
   const readFileSync = ((file: string, options?: BufferEncoding | ReadOptions) => {
     return fs.readFileSync(file, readSettings(options));
   }) as SyncApi['readFileSync'];
@@ -159,6 +172,7 @@ export function createMemoryAdapter(root: string): FileSystemAdapter {
       realpathSync,
       renameSync: (source, dest) => renameEntry(fs, source, dest),
       rmdirSync: dir => removeDirectory(fs, dir),
+      rmSync,
       statfsSync,
       writeFileSync(file, data, options) {
         if (typeof options === 'string') return sync.writeFileSync(file, data, options);
@@ -178,7 +192,10 @@ export function createMemoryAdapter(root: string): FileSystemAdapter {
       realpath: async (file, options) => realpathSync(file, options),
       rename: async (source, dest) => renameEntry(fs, source, dest),
       rmdir: async dir => removeDirectory(fs, dir),
+      rm: async (file, options) => rmSync(file, options),
       statfs: async file => statfsSync(file),
+      // An explicit undefined confuses the memfs callback overload.
+      truncate: (file, length = 0) => promises.truncate(file, length),
       mkdir: async (dir, options) => mkdirSync(dir, options),
       async mkdtempDisposable(prefix) {
         const dir = temporaryDirectory(fs, prefix.toString());

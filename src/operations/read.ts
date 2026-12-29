@@ -5,6 +5,7 @@
 
 import { StringDecoder } from 'node:string_decoder';
 import type { FileSystemAdapter } from '../adapters/adapter';
+import { openSync } from '../internal/open-sync';
 import type { OpenBlobOptions, ReadOptions } from '../types';
 
 /** Pass only file opening and cancellation settings to a byte reader. */
@@ -41,13 +42,12 @@ function lineReader(options?: BufferEncoding | ReadOptions) {
   const { encoding, flag = 'r', signal } = textOptions(options);
   signal?.throwIfAborted();
   const decoder = new StringDecoder(encoding);
-  const buffer = Buffer.allocUnsafe(64 * 1024);
   let partial = '';
 
   /** Scan only the new text. A CR can belong to the previous block. */
-  function* lines(length: number) {
+  function* lines(block: Buffer) {
     signal?.throwIfAborted();
-    const text = length === 0 ? decoder.end() : decoder.write(buffer.subarray(0, length));
+    const text = block.length === 0 ? decoder.end() : decoder.write(block);
     let start = 0;
 
     for (;;) {
@@ -62,49 +62,68 @@ function lineReader(options?: BufferEncoding | ReadOptions) {
     }
 
     partial += text.slice(start);
-    if (length === 0 && partial) {
+    if (block.length === 0 && partial) {
       yield partial;
       signal?.throwIfAborted();
     }
   }
 
-  return { buffer, flag, signal, lines };
+  return { flag, signal, lines };
 }
 
-/** Read on demand and dispose of the handle even when the caller breaks out of the loop. */
-export async function* readLines(
+/** Reuse the buffer between reads. An empty final block flushes any partial line. */
+export async function* readBlocks(
   io: FileSystemAdapter,
   file: string,
-  options?: BufferEncoding | ReadOptions
+  flag: string,
+  signal?: AbortSignal
 ) {
-  const { buffer, flag, signal, lines } = lineReader(options);
+  const buffer = Buffer.allocUnsafe(64 * 1024);
   await using handle = await io.promises.open(file, flag);
 
   for (;;) {
     signal?.throwIfAborted();
     const { bytesRead } = await handle.read(buffer);
-    yield* lines(bytesRead);
+    signal?.throwIfAborted();
+    yield buffer.subarray(0, bytesRead);
     if (bytesRead === 0) return;
   }
 }
 
-/** Close the blocking descriptor on completion, early return or failure. */
+/** Close the descriptor on completion, early return or failure. */
+export function* readBlocksSync(
+  io: FileSystemAdapter,
+  file: string,
+  flag: string,
+  signal?: AbortSignal
+) {
+  const buffer = Buffer.allocUnsafe(64 * 1024);
+  using handle = openSync(io, file, flag);
+
+  for (;;) {
+    signal?.throwIfAborted();
+    const length = io.fs.readSync(handle.fd, buffer);
+    yield buffer.subarray(0, length);
+    if (length === 0) return;
+  }
+}
+
+/** Decode text on demand across block boundaries. */
+export async function* readLines(
+  io: FileSystemAdapter,
+  file: string,
+  options?: BufferEncoding | ReadOptions
+) {
+  const { flag, signal, lines } = lineReader(options);
+  for await (const block of readBlocks(io, file, flag, signal)) yield* lines(block);
+}
+
+/** Apply the same decoder to blocking reads. */
 export function* readLinesSync(
   io: FileSystemAdapter,
   file: string,
   options?: BufferEncoding | ReadOptions
 ) {
-  const { buffer, flag, lines } = lineReader(options);
-  const fd = io.fs.openSync(file, flag);
-
-  try {
-    for (;;) {
-      const length = io.fs.readSync(fd, buffer);
-      yield* lines(length);
-      if (length === 0) return;
-    }
-  }
-  finally {
-    io.fs.closeSync(fd);
-  }
+  const { flag, signal, lines } = lineReader(options);
+  for (const block of readBlocksSync(io, file, flag, signal)) yield* lines(block);
 }

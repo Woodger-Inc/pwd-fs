@@ -57,3 +57,33 @@ export interface EqualsOptions {
   /** Request cancellation before opening files or between reads. */
   signal?: AbortSignal;
 }
+
+/** Read at most length bytes from a zero-based position without decoding them. */
+export interface ReadRangeOptions {
+  /** Position of the first byte. Defaults to zero. */
+  offset?: number;
+
+  /** Maximum number of bytes to return. */
+  length: number;
+
+  /** Request cancellation before opening the file or between reads. */
+  signal?: AbortSignal;
+}
+
+/** Select recent UTF-8 lines and optionally keep reading the named file. */
+export interface TailOptions {
+  /** Initial lines to return. Defaults to 10. Use zero to follow only new records. */
+  lines?: number;
+
+  /** Wait for more LF-terminated lines, following the path across rotation. Defaults to false. */
+  follow?: boolean;
+
+  /** Recheck the path after this many milliseconds without a notification. Defaults to 1000. */
+  pollInterval?: number;
+
+  /** Positive maximum line size in bytes, excluding LF or CRLF. Unlimited by default. */
+  maxLineBytes?: number;
+
+  /** Close the iterator and reject pending reads with the cancellation reason. */
+  signal?: AbortSignal;
+}

@@ -56,6 +56,31 @@ export function contains(parent: string, entry: string) {
   return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
 }
 
+/** Recognize the literal boundary before parsing link components or glob metacharacters. */
+export function hasRootPrefix(root: string, file: string) {
+  if (!path.isAbsolute(file) || file.length < root.length) return false;
+  if (file.length > root.length && !root.endsWith(path.sep) && file[root.length] !== path.sep) return false;
+  const prefix = file.slice(0, root.length);
+  return prefix === root || (process.platform === 'win32' && prefix.toLowerCase() === root.toLowerCase());
+}
+
+export function outsideRoot(root: string, file: string) {
+  return Object.assign(new Error('Path is outside the filesystem root: ' + file), {
+    code: 'ERR_FS_OUTSIDE_ROOT', path: file, root
+  });
+}
+
+/** Apply the same lexical boundary to caller paths and internally generated paths. */
+export function insideRoot(root: string, file: string) {
+  if (!contains(root, file)) throw outsideRoot(root, file);
+  return file;
+}
+
+export function resolvePath(io: FileSystemAdapter, pwd: string, file: string) {
+  const resolved = path.resolve(pwd, file);
+  return io.boundary ? insideRoot(io.boundary.root, resolved) : resolved;
+}
+
 // Paths passed here are absolute. Resolve aliases in the existing prefix
 // before creating anything under a missing directory.
 export async function realpathWithMissing(io: FileSystemAdapter, file: string) {
@@ -69,6 +94,7 @@ export async function realpathWithMissing(io: FileSystemAdapter, file: string) {
     catch (reason) {
       const parent = path.dirname(current);
       if (parent === current || !isMissing(reason)) throw reason;
+      if (current === io.boundary?.root) return file;
 
       current = parent;
     }
@@ -87,6 +113,7 @@ export function realpathWithMissingSync(io: FileSystemAdapter, file: string) {
     catch (reason) {
       const parent = path.dirname(current);
       if (parent === current || !isMissing(reason)) throw reason;
+      if (current === io.boundary?.root) return file;
 
       current = parent;
     }
