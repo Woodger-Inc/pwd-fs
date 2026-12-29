@@ -1,4 +1,4 @@
-# pwd-fs 4.4.0
+# pwd-fs 4.3.2
 
 Record events as JSON Lines, follow a rotating log and publish complete
 files without overwriting another writer's output. This release also adds
@@ -75,7 +75,7 @@ path across truncation and rotation.
 - On memory volumes, `await files.truncate(path)` now empties the file when
   the length is omitted. Durable operations require disk storage.
 
-[API reference](https://github.com/Woodger-Inc/pwd-fs/blob/22479890a2782177b58eabd9550f431045c8fd95/readme.md#api-reference)
-· [Platform guarantees](https://github.com/Woodger-Inc/pwd-fs/blob/22479890a2782177b58eabd9550f431045c8fd95/docs/standards.md)
-· [Release notes](https://github.com/Woodger-Inc/pwd-fs/blob/22479890a2782177b58eabd9550f431045c8fd95/CHANGELOG.md#440---2026-12-29)
-· [Compare with v4.3.1](https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.1...22479890a2782177b58eabd9550f431045c8fd95)
+[API reference](https://github.com/Woodger-Inc/pwd-fs/blob/aff0f78abd5b60a00ade7774e78e955cdca61498/readme.md#api-reference)
+· [Platform guarantees](https://github.com/Woodger-Inc/pwd-fs/blob/aff0f78abd5b60a00ade7774e78e955cdca61498/docs/standards.md)
+· [Release notes](https://github.com/Woodger-Inc/pwd-fs/blob/aff0f78abd5b60a00ade7774e78e955cdca61498/CHANGELOG.md#432---2026-12-29)
+· [Compare with v4.3.1](https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.1...aff0f78abd5b60a00ade7774e78e955cdca61498)
