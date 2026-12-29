@@ -206,8 +206,16 @@ Use `/` in patterns on all platforms. The matching base depends on the operation
 | --- | --- | --- |
 | `glob` | [Node.js glob](https://nodejs.org/docs/latest-v24.x/api/fs.html#fspromisesglobpattern-options), including its dotfile and link behavior | `pwd` |
 | `walk` | [`path.matchesGlob`](https://nodejs.org/download/release/v24.22.3/docs/api/path.html#pathmatchesglobpath-pattern) | The starting directory |
+| `directorySize` and `findDuplicates` | `path.matchesGlob` | The selected directory |
 | `copyTo` and `copyInto` | `path.matchesGlob` | The source directory for descendants and the basename for the source itself |
 | Snapshot, `watchChanges`, manifest, portability and sync scans | `path.matchesGlob` | The selected directory on each side |
+
+[`directorySize`](../readme.md#directorysize) and [`findDuplicates`](../readme.md#findduplicates)
+skip symbolic links and count regular files by device and inode after
+exclusions. The size is the logical byte length. Duplicate reports keep
+the first included path per file in JavaScript code unit order. A matching
+SHA-256 digest still requires a byte comparison. Concurrent changes can
+invalidate the observations between these steps.
 
 [Directory snapshots](../readme.md#snapshot) preserve links and sort paths
 by JavaScript code unit order. Manifests sort after converting native
@@ -316,6 +324,7 @@ request cancel earlier CI runs for the same branch or pull request.
 | Line endings, decoding, file handle closure, byte ranges, stream pipelines and file-backed Blobs | [readLines, createReadStream and openBlob](../src/operations/read.test.ts) |
 | Direct stream output, positioning, descriptor ownership and cancellation | [createWriteStream](../src/operations/streams.test.ts) |
 | File digests, short reads and byte comparisons | [hash and equals](../src/operations/content.test.ts) |
+| Logical directory sizes, hard links and duplicate groups | [Directory scans](../src/operations/directory-scan.test.ts), [adapter contract](../src/adapters/contract.test.ts) |
 | Update ordering, callback failures and cancellation | [update and updateJson](../src/operations/update.test.ts) |
 | Interprocess exclusion, timeouts, owner changes and recovery | [withLock](../src/operations/lock.test.ts), [adapter contract](../src/adapters/contract.test.ts) |
 | Creation masks, copying, streaming writes and replacement | [mkdir](../src/operations/mkdir.test.ts), [copy](../src/operations/copy.test.ts), [write](../src/operations/write.test.ts) |

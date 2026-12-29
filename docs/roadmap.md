@@ -31,6 +31,9 @@ since 4.3.0. For upgrades from 3.x, start with the
 - [`watchChanges()`](../readme.md#watchchanges) compares directory snapshots
   after bursts of notifications. Optional periodic scans detect persistent
   changes even when the host misses an event.
+- [`directorySize()`](../readme.md#directorysize) sums logical file lengths.
+  [`findDuplicates()`](../readme.md#findduplicates) reports byte-identical
+  copies. Both scans count hard links once and skip symbolic links.
 
 ## Implemented in 4.3.1
 
@@ -141,7 +144,8 @@ These proposals need separate design decisions and have no target release.
 
 ### Other Operations Under Consideration
 
-- Specify how `deduplicate()` would verify identical content.
+- Decide how `deduplicate()` would recheck a duplicate report before
+  changing files and how it would handle existing hard links.
 
 ### Restricting Paths to a Directory
 

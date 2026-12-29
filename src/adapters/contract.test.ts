@@ -157,6 +157,38 @@ for (const [name, create] of [
       }
     });
 
+    it('counts distinct files and reports the first included name of each duplicate', async () => {
+      await using root = await create();
+      const assets = root.sync.at('assets');
+      assets.write('sub/copy', 'π', { parents: true });
+      assets.write('z', 'π');
+      assets.link('z', 'a');
+      assets.link('z', '0.tmp');
+      assets.write('b', 'π');
+      assets.write('different', 'xx');
+      assets.write('cache/ignored', 'π', { parents: true });
+      assets.write('empty2', '');
+      assets.write('empty1', '');
+      assets.symlink('a', 'alias');
+      root.sync.write('outside/data', 'outside', { parents: true });
+      root.sync.symlink('outside', 'assets/linked-dir');
+
+      const options = { exclude: ['cache', '*.tmp'], concurrency: 2 };
+      for (const { files } of fileSystemCases(root)) {
+        assert.strictEqual(await files.directorySize('assets', options), 8);
+        assert.deepStrictEqual(await files.findDuplicates(files.resolve('assets'), options), [
+          { size: 2, paths: ['a', 'b', 'sub/copy'].map(file => path.join('assets', file)) },
+          { size: 0, paths: [path.join('assets', 'empty1'), path.join('assets', 'empty2')] }
+        ]);
+
+        const child = files.at('assets');
+        assert.strictEqual(await child.directorySize(), 10);
+        assert.deepStrictEqual(await child.findDuplicates('.', { ...options, minSize: 2 }), [
+          { size: 2, paths: ['a', 'b', path.join('sub', 'copy')] }
+        ]);
+      }
+    });
+
     it('opens a directory relative to the context for incremental reads', async () => {
       await using root = await create();
       root.sync.write('sub/data', '', { parents: true });

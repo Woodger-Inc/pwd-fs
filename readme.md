@@ -117,6 +117,7 @@ Import interfaces and option types with `import type`.
 | Coordinate writers across processes | [`withLock`](#withlock), [update ordering](#update-ordering) |
 | Stream files | [`createReadStream`](#createreadstream), [`createWriteStream`](#createwritestream), [streaming writes](#streaming-writes), [stream pipelines](#stream-pipelines) |
 | Hash and compare files | [`hash`](#hash), [`equals`](#equals), [`sameFile`](#samefile) |
+| Measure a directory and find duplicate files | [`directorySize`](#directorysize), [`findDuplicates`](#findduplicates) |
 | Parse and serialize JSON | [`readJson`](#readjson), [`readJsonIfExists`](#readjsonifexists), [`writeJson`](#writejson), [`updateJson`](#updatejson) |
 | Process JSON Lines | [`readJsonLines`](#readjsonlines), [`writeJsonLines`](#writejsonlines), [`appendJsonLines`](#appendjsonlines) |
 | Read recent lines and follow growing files | [`tail`](#tail), [`tailJsonLines`](#tailjsonlines) |
@@ -1874,6 +1875,106 @@ including a missing link target. Other filesystem errors propagate.
 
 Returns [`stat(path)`](#stat)'s size in bytes. Follows symbolic links.
 A missing target raises `ENOENT`. Directory sizes depend on the filesystem.
+Use [`directorySize`](#directorysize) to sum the files inside a directory.
+
+#### `directorySize`
+
+`directorySize(path?: string, options?: ScanOptions)`
+→ `Promise<number>` or `number` with `sync`
+
+Recursively sums the logical lengths of regular files using metadata alone.
+Each independent copy contributes its full size. Multiple hard links to the
+same file count once. Sparse files and compression can make the space used
+on disk differ from this total. An empty directory returns `0`.
+
+```text
+assets/                         Bytes counted
+  +-- logo.svg                        6
+  +-- second.svg  (hard link)         0
+  +-- shortcut.svg -> logo.svg        0
+  +-- backup/
+  |     +-- logo.svg  (copy)          6
+  +-- index.txt                       4
+  +-- cache/      (excluded)          0
+                                     --
+  directorySize('assets', ...)       16
+```
+
+Both `directorySize` and [`findDuplicates`](#findduplicates) default to `'.'`.
+They skip symbolic links and special files. A file or symbolic link at
+the scan root raises `ENOTDIR`. A missing root raises `ENOENT`.
+`exclude` patterns match paths relative to the selected directory. Matching
+directories are skipped with their contents. Both methods accept
+[`signal` and `concurrency`](#concurrency-and-cancellation) and raise
+`RangeError` if a returned byte count would exceed `Number.MAX_SAFE_INTEGER`.
+
+#### `findDuplicates`
+
+`findDuplicates(path?: string, options?: FindDuplicatesOptions)`
+→ `Promise<readonly DuplicateGroup[]>` or `readonly DuplicateGroup[]` with `sync`
+
+Returns one group per set of two or more distinct files with identical
+bytes. Each `DuplicateGroup` contains the `size` of one file in bytes and
+the `paths` of all copies. As with [`walk`](#walk), paths are relative to
+`pwd` and can be passed to `read` or `stat`. Paths outside `pwd` can
+contain `..` or be absolute on another Windows drive.
+
+Paths use native separators and sort in JavaScript code unit order.
+Groups sort by their first path. For hard links, only the first included
+name in that order appears. A scan with no duplicates returns `[]`.
+
+`FindDuplicatesOptions` extends `ScanOptions` with `minSize`, an inclusive
+minimum in bytes. It defaults to `0`, so empty files qualify. Pass a
+non-negative safe integer. Other values raise `RangeError`.
+
+```text
+       Regular files after exclusions
+                     |
+                     v
+        Count hard links once
+          and apply minSize
+                     |
+                     v
+              Group by size  ------> Skip unique sizes
+                     |
+                     v
+             Group by SHA-256 -----> Skip unique digests
+                     |
+                     v
+           Compare bytes in blocks
+                     |
+                     v
+          Sorted duplicate groups
+```
+
+```ts
+import { createMemoryFs } from 'pwd-fs';
+
+async function inspectAssets() {
+  const files = createMemoryFs({
+    'assets/logo.svg': '<svg/>',
+    'assets/backup/logo.svg': '<svg/>',
+    'assets/index.txt': 'list',
+    'assets/cache/draft.svg': '<svg/>'
+  });
+  await files.link('assets/logo.svg', 'assets/second.svg');
+  await files.symlink('assets/logo.svg', 'assets/shortcut.svg');
+
+  const options = { exclude: ['cache'], concurrency: 4 };
+  console.log(await files.directorySize('assets', options)); // 16
+  const groups = await files.findDuplicates('assets', { ...options, minSize: 4 });
+  for (const { size, paths } of groups) console.log(size, paths);
+  // On POSIX this prints 6 [ 'assets/backup/logo.svg', 'assets/logo.svg' ]
+}
+
+inspectAssets().catch(console.error);
+```
+
+The search keeps file metadata in memory. [Hashing](#hash) and
+[byte comparison](#equals) read in blocks under the same concurrency limit.
+Both scans are read-only and observe the tree over time. A concurrent
+change can affect the result or cause a filesystem error. Recheck files
+before acting on a report.
 
 #### `sameFile`
 

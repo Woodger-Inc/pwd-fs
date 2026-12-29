@@ -17,6 +17,8 @@ import { accessMode } from './operations/access';
 import { batch } from './operations/batch';
 import { equals, hash, readRange } from './operations/content';
 import { copy } from './operations/copy';
+import { directorySize } from './operations/directory-scan';
+import { findDuplicates } from './operations/find-duplicates';
 import { findUp } from './operations/find-up';
 import { glob } from './operations/glob';
 import { jsonReader, serialize } from './operations/json';
@@ -200,6 +202,14 @@ export function createContext(io: FileSystemAdapter, pwd: string): FileSystem {
     /** Read the byte length of the target. */
     async size(file) {
       return (await fs.stat(resolve(file))).size;
+    },
+    /** Measure regular files without opening their contents. */
+    async directorySize(dir = '.', options) {
+      return directorySize(io, resolve(dir), options);
+    },
+    /** Keep reported paths relative to the calling context. */
+    async findDuplicates(dir = '.', options) {
+      return findDuplicates(io, pwd, resolve(dir), options);
     },
     /** Keep full precision for device and inode numbers. */
     async sameFile(left, right) {

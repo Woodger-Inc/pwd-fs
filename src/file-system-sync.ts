@@ -13,6 +13,8 @@ import { accessMode } from './operations/access';
 import { batchSync } from './operations/batch';
 import { equalsSync, hashSync, readRangeSync } from './operations/content';
 import { copySync } from './operations/copy';
+import { directorySizeSync } from './operations/directory-scan';
+import { findDuplicatesSync } from './operations/find-duplicates';
 import { findUpSync } from './operations/find-up';
 import { globSync } from './operations/glob';
 import { jsonReaderSync, serialize } from './operations/json';
@@ -142,6 +144,10 @@ export function createSync(io: FileSystemAdapter, pwd: string): FileSystemSync {
     statIfExists,
     /** Read the byte length of the target. */
     size: file => fs.statSync(resolve(file)).size,
+    /** Measure regular files without opening their contents. */
+    directorySize: (dir = '.', options) => directorySizeSync(io, resolve(dir), options),
+    /** Keep reported paths relative to the calling context. */
+    findDuplicates: (dir = '.', options) => findDuplicatesSync(io, pwd, resolve(dir), options),
     /** Keep full precision for device and inode numbers. */
     sameFile(left, right) {
       const a = ifPresentSync(() => fs.statSync(resolve(left), { bigint: true }));

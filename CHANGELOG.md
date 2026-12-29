@@ -43,6 +43,10 @@ to implement the new methods below. Only `FileSystem` adds `tail()`,
   to the working directory. `ChangeWatcher.ready()` waits for the baseline.
   `WatchChangesOptions` supports coalescing, periodic scans, exclusions,
   recursive observation, content hashing and cancellation.
+- Both interfaces provide `directorySize()` for logical byte totals and
+  `findDuplicates()` for byte-verified `DuplicateGroup` results. Both scans
+  skip symbolic links and count hard links once. `FindDuplicatesOptions`
+  adds an inclusive minimum size to `ScanOptions`.
 
 ### Changed
 

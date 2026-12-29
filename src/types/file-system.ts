@@ -3,6 +3,7 @@ import type { FileHandle } from 'node:fs/promises';
 import type { Batch, BatchOptions, BatchPlan } from './batch';
 import type { CopyOptions, CopyToOptions, MoveOptions } from './copy';
 import type { AccessMode, Directory, FileSystemPaths, FindUpOptions, MkdirOptions } from './directory';
+import type { DuplicateGroup, FindDuplicatesOptions } from './duplicates';
 import type { FileSystemSync } from './file-system-sync';
 import type {
   Decoder,
@@ -142,6 +143,12 @@ export interface FileSystem extends FileSystemPaths {
 
   /** Return the target size in bytes, following symbolic links. */
   size(path: string): Promise<number>;
+
+  /** Sum the logical bytes of distinct regular files under a directory. Skip symbolic links. */
+  directorySize(path?: string, options?: ScanOptions): Promise<number>;
+
+  /** Group byte-identical files by their paths relative to pwd. Skip symbolic links and aliases. */
+  findDuplicates(path?: string, options?: FindDuplicatesOptions): Promise<readonly DuplicateGroup[]>;
 
   /** Compare device and inode after following links. Missing targets return false. */
   sameFile(left: string, right: string): Promise<boolean>;

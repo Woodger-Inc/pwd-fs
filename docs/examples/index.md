@@ -6,6 +6,8 @@
   to test a build function that accepts a `FileSystem`.
 - [File Workflows](./file-workflows.md) finds files by pattern, skips unchanged
   output, copies assets and stages a manifest in a temporary directory.
+- [Directory Size](../../readme.md#directorysize) and [Duplicate Files](../../readme.md#findduplicates)
+  show how copies, hard links and exclusions affect an asset directory.
 - [Stream Pipelines](../../readme.md#stream-pipelines) connects `createReadStream()`
   to gzip and writes the compressed file atomically.
 - [Durable Writes](../../readme.md#durable-writes) saves a configuration
