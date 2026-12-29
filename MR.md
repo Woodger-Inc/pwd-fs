@@ -1,79 +1,81 @@
-# pwd-fs 4.3.1
+# pwd-fs 4.4.0
 
-Run filesystem code against an isolated set of files with `createMemoryFs()`.
-Use `batch()` to preview related operations in order and decide whether to
-apply them. Both features work with the async and synchronous APIs.
+Record events as JSON Lines, follow a rotating log and publish complete
+files without overwriting another writer's output. This release also adds
+restricted directory contexts, change batches and a preview for replacing
+duplicate files with hard links.
 
-## Upgrading from 4.3.0
+## Record a build and read the last event
 
-- Node.js **24.8.0** remains the minimum. Existing `createFs()` and
-  `createTempFs()` calls continue to use the host filesystem.
-- **TypeScript compatibility** — custom implementations and mocks of
-  `FileSystem` and `FileSystemSync` must now provide `batch()`. The async
-  method returns `Promise<BatchPlan>`. The sync method returns `BatchPlanSync`.
-- The package now installs `memfs` as a runtime dependency. Each call
-  to `createMemoryFs()` creates a private volume.
-
-## Preview a build in memory
-
-This example prepares a site and a backup. The final copy sees both files
-created earlier in the batch. The caller can inspect the preview before
-anything appears in the output directory.
+A build can create its log exclusively, append a batch of events and read
+just the final record. The initial write fails with `EEXIST` if another
+writer already claimed the name.
 
 ```text
-       createMemoryFs()
-              |
-              v
-         files.batch()
-              |
-              v
-         plan.changes ----> Stop here to keep the original files
-              |
-              v
-          plan.apply()
-              |
-              v
-        result.applied
+    writeJsonLines()        appendJsonLines()        tailJsonLines()
+    atomic + wx             durable                  lines = 1
+          |                       |                       |
+          v                       v                       v
+       started  -------->  compiled, tested  -------->  tested
 ```
 
 ```ts
-import { createMemoryFs } from 'pwd-fs';
+import { createTempFs } from 'pwd-fs';
 
-async function build() {
-  const files = createMemoryFs({ 'src/index.html': '<h1>Hello</h1>' });
+async function recordBuild() {
+  await using files = await createTempFs('build-', { restricted: true });
+  const log = 'events.jsonl';
 
-  const plan = await files.batch(b => {
-    b.mkdir('dist');
-    b.copyTo('src/index.html', 'dist/index.html');
-    b.writeJson('dist/build.json', { version: 1 });
-    b.copyTo('dist', 'backup');
+  await files.writeJsonLines(log, [{ step: 'started' }], {
+    atomic: true,
+    flag: 'wx'
   });
+  await files.appendJsonLines(log, [
+    { step: 'compiled' },
+    { step: 'tested' }
+  ], { durable: true });
 
-  console.table(plan.changes);
-  console.log(await files.exists('dist')); // false
-
-  const result = await plan.apply();
-  console.log(result.applied.length); // 4
-  console.log(await files.equals('dist/index.html', 'backup/index.html')); // true
+  for await (const event of files.tailJsonLines(log, { lines: 1 })) {
+    console.log(event); // { step: 'tested' }
+  }
 }
 
-build().catch(console.error);
+recordBuild().catch(console.error);
 ```
 
-## Storage and failure handling
+Use `readJsonLines()` to process the full history. With `follow: true`,
+`tail()` and `tailJsonLines()` wait for complete lines and follow the
+path across truncation and rotation.
 
-- Seed a memory volume with strings, byte arrays or `null` for directories.
-  Derived contexts and `files.sync` share the same files. Native `open()`
-  requires an OS file handle and raises `ENOTSUP` in memory.
-- `copyInto()`, `planChanges()` and `syncTo()` raise `EXDEV` across separate
-  memory volumes or between memory and disk.
-- Call `apply()` once. If inputs changed before application or the plan
-  was already used, create a new preview after `ERR_FS_STALE_PLAN`.
-- Batch writes use atomic replacement. A later failure leaves earlier
-  changes in place. On `ERR_FS_BATCH_INCOMPLETE`, inspect `applied`,
-  `failed` and `cause` before deciding which steps to retry.
+## Files, writers and directories
 
-[Memory filesystems](https://github.com/Woodger-Inc/pwd-fs/blob/c5fdc3f6cefd435ec9b52fdad27315fe7b14ce8f/readme.md#creatememoryfs)
-· [Batch operations](https://github.com/Woodger-Inc/pwd-fs/blob/c5fdc3f6cefd435ec9b52fdad27315fe7b14ce8f/readme.md#batch)
-· [Release notes](https://github.com/Woodger-Inc/pwd-fs/blob/c5fdc3f6cefd435ec9b52fdad27315fe7b14ce8f/CHANGELOG.md#431---2026-12-22)
-· [Compare with v4.3.0](https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.0...c5fdc3f6cefd435ec9b52fdad27315fe7b14ce8f)
+- **Control publication and flushing separately.** `atomic` publishes a
+  complete file. `durable` requests a flush to storage. Both options work
+  together on writes and single-file copies. Check `WriteFinalizationError.published`
+  before retrying a failed operation.
+- **Coordinate writers.** Use `withLock()` around a read, update or append
+  when multiple processes agree to lock the same resource name.
+- **Keep a fixed root.** Set `restricted: true` to catch paths outside the
+  project, including in derived contexts. Use trusted directories because
+  entries can change between a path check and the operation.
+- **Track directory changes.** `watchChanges()` compares snapshots and yields
+  batches of changes. Call `ready()` to wait for the initial snapshot.
+- **Inspect storage use.** `directorySize()` counts logical bytes and
+  `findDuplicates()` verifies equal contents byte for byte. Review
+  `planDeduplication()` before calling `apply()`. Hard-linked names share
+  file contents and metadata.
+
+## Upgrading from 4.3.1
+
+- The minimum Node.js version remains **24.8.0**. The package loads
+  `memfs` on the first call to `createMemoryFs()`.
+- Custom implementations and mocks need 18 new methods on both interfaces,
+  including `append()`, `readRange()` and `opendir()`. The async interface also
+  adds `tail()`, `tailJsonLines()` and `watchChanges()`.
+- On memory volumes, `await files.truncate(path)` now empties the file when
+  the length is omitted. Durable operations require disk storage.
+
+[API reference](https://github.com/Woodger-Inc/pwd-fs/blob/22479890a2782177b58eabd9550f431045c8fd95/readme.md#api-reference)
+· [Platform guarantees](https://github.com/Woodger-Inc/pwd-fs/blob/22479890a2782177b58eabd9550f431045c8fd95/docs/standards.md)
+· [Release notes](https://github.com/Woodger-Inc/pwd-fs/blob/22479890a2782177b58eabd9550f431045c8fd95/CHANGELOG.md#440---2026-12-29)
+· [Compare with v4.3.1](https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.1...22479890a2782177b58eabd9550f431045c8fd95)
