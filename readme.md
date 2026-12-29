@@ -1016,8 +1016,9 @@ already published file.
 Use `atomic: true` to control when readers see the new file. Use
 `durable: true` to request a flush to storage before the call succeeds.
 Both options default to `false`. You can combine them on `write()`,
-`writeJson()`, `writeJsonLines()`, `update()` and `updateJson()`,
-including their synchronous versions.
+`writeJson()`, `writeJsonLines()`, `update()`, `updateJson()` and
+[single-file copies](#atomic-and-durable-copies), including their
+synchronous versions.
 
 ```ts
 import { createFs, WriteFinalizationError } from 'pwd-fs';
@@ -1652,13 +1653,15 @@ the source is a directory.
 
 #### Copy Options
 
-Both methods recurse into directories and share `CopyOptions`. An extra
+Both methods share `CopyOptions` and recurse into directories by default. An extra
 `recursive` field in a shared options object cannot disable traversal or
 the checks before replacement.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `overwrite?: boolean` | `false` | An existing destination normally raises `EEXIST`. Set to `true` to replace the entire target entry. |
+| `atomic?: boolean` | `false` | [Publish one complete file](#atomic-and-durable-copies) by hard link or rename. |
+| `durable?: boolean` | `false` | Request [storage synchronization](#durable-writes) for one regular file. |
 | `exclude?: readonly string[]` | Include all | Skip matching source paths and their subtrees before calling `filter` or following links. |
 | `filter?: (source: string, destination: string) => boolean` | Include all | Receives absolute paths including the final name. Return `false` to skip an entry and its descendants. |
 | `symlinks?: SymlinkPolicy` | `'preserve'` | Copy links as links, follow their targets or skip them. See [link policies](#symbolic-link-policies). |
@@ -1666,7 +1669,7 @@ the checks before replacement.
 | `concurrency?: number` | `8` | Limit active branches across an asynchronous traversal. |
 | `signal?: AbortSignal` | Omitted | Request cancellation of traversal. |
 
-**Replacement removes the old target before copying.** When replacing
+**Direct replacement removes the old target before copying.** When replacing
 a directory, existing entries absent from the source disappear. A target
 link is removed as an entry, leaving its referent in place. A missing
 source or required destination parent raises `ENOENT`. Replacement respects
@@ -1712,6 +1715,80 @@ async function copyAssets() {
 
 copyAssets().catch(console.error);
 ```
+
+#### Atomic and Durable Copies
+
+Use `atomic: true` with `copyTo` or `copyInto` to publish a complete file.
+The synchronous methods accept the same options. The temporary file lives
+beside the destination, so the source can be on another filesystem.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function publishBuild() {
+  await using files = await createTempFs();
+  await files.write('build/app.js', 'export const version = 2;', { parents: true });
+  await files.write('production/app.js', 'export const version = 1;', { parents: true });
+
+  await files.copyTo('build/app.js', 'production/app.js', {
+    atomic: true,
+    overwrite: true,
+    durable: true
+  });
+
+  console.log(await files.read('production/app.js')); // export const version = 2;
+}
+
+publishBuild().catch(console.error);
+```
+
+```text
+             Source file
+                  |
+                  v
+       Copy blocks to a sibling
+                  |
+                  v
+       Apply copy permissions
+         Sync if durable
+           Close file
+                  |
+                  v
+             overwrite?
+          +-------+-------+
+          |               |
+        false            true
+          |               |
+          v               v
+    Link exclusively    Rename over
+    Remove temp name    destination
+          |               |
+          +-------+-------+
+                  v
+      Sync directories if durable
+                 (POSIX)
+```
+
+- With `overwrite: false`, an existing or concurrently created destination
+  raises `EEXIST`. Exclusive publication requires hard link support.
+- With `overwrite: true`, atomic replacement accepts a missing destination
+  or a regular file. A destination link or directory raises
+  `ERR_FS_ATOMIC_TARGET`. Copies use the [source permissions](#creation-permissions)
+  even when replacing a file. Other hard links keep the old contents.
+- On failure or cancellation before publication, the library attempts to
+  remove the temporary file and leaves the destination untouched. New parent
+  directories can remain. Concurrent source edits can affect the copied bytes.
+
+Enabling either option requires a regular source file. Directories, special
+files and preserved symbolic links raise `ENOTSUP`. Use `symlinks: 'follow'`
+to copy a link's regular target or `'skip'` to leave it out. Memory volumes
+support atomic copies and reject `durable: true` with `ENOTSUP`.
+
+With `durable: true` alone, the copy writes directly to the destination.
+Readers can see partial data and a failed copy can leave an incomplete file.
+For an atomic, durable copy, a file sync failure leaves the old file in place.
+A directory sync failure happens after publication. Check
+[`WriteFinalizationError.published`](#writefinalizationerror) before retrying.
 
 #### Creation Permissions
 

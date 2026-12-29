@@ -12,6 +12,9 @@
   to gzip and writes the compressed file atomically.
 - [Durable Writes](../../readme.md#durable-writes) saves a configuration
   and detects failures after publication.
+- [Durable Appends](../../readme.md#appendjsonlines) records a batch of events.
+- [Atomic and Durable Copies](../../readme.md#atomic-and-durable-copies)
+  publishes a build output while keeping the previous file available during copying.
 - [Cooperative Locks](../../readme.md#withlock) increments a shared counter
   without losing concurrent updates.
 - [JSON Lines](../../readme.md#json-lines) records events, appends more

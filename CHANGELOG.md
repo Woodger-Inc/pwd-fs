@@ -33,6 +33,9 @@ to implement the new methods below. Only `FileSystem` adds `tail()`,
   `append()`, `appendJsonLines()`, `update()` and `updateJson()` syncs
   the file on disk and its containing directories on POSIX. Both
   interfaces reject this option on memory volumes with `ENOTSUP`.
+- `copyTo()` and `copyInto()` support `atomic` and `durable` independently
+  for regular files on both interfaces. Atomic copies publish by hard link
+  for exclusive creation or by rename with `overwrite: true`.
 - `WriteFinalizationError` reports the failed step and whether the caller's
   data was already published when a flush, close or cleanup failed.
 - `withLock()` coordinates callbacks on the same resource name across

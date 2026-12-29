@@ -29,6 +29,27 @@ for (const [name, create] of [
       assert.strictEqual(dist.statIfExists('.'), undefined);
     });
 
+    it('publishes a complete copy exclusively and replaces only the selected name', async () => {
+      await using root = await create();
+      const block = 64 * 1024;
+      const bytes = Buffer.concat([Buffer.alloc(block, 0xff), Buffer.alloc(block, 1), Buffer.of(42)]);
+      root.sync.write('asset', bytes);
+      root.sync.write('empty', '');
+      for (const { files, api, assertError } of fileSystemCases(root)) {
+        const out = files.at(api);
+        const dest = path.join(api, 'asset');
+        await files.copyTo('empty', dest, { atomic: true, parents: true });
+        assert.strictEqual(await out.size('asset'), 0);
+        await assertError(() => files.copyInto('asset', out, { atomic: true }), { code: 'EEXIST' });
+        await out.link('asset', 'previous');
+        await files.copyInto('asset', out, { atomic: true, overwrite: true });
+        assert.deepStrictEqual(await out.readBuffer('asset'), bytes);
+        assert.strictEqual(await out.size('previous'), 0);
+        assert.strictEqual(await files.sameFile('asset', dest), false);
+        assert.deepStrictEqual((await out.readdir()).sort(), ['asset', 'previous']);
+      }
+    });
+
     it('distinguishes missing paths, empty files and invalid JSON', async () => {
       await using files = await create();
       assert.strictEqual(await files.readIfExists('missing'), undefined);

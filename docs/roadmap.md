@@ -16,6 +16,9 @@ since 4.3.0. For upgrades from 3.x, start with the
   [platform guarantees](./standards.md#durable-writes).
 - [`append()`](../readme.md#append) and [`appendJsonLines()`](../readme.md#appendjsonlines)
   support `durable: true` for a complete batch of chunks or records.
+- [Atomic and durable copies](../readme.md#atomic-and-durable-copies)
+  publish a single regular file with `copyTo()` or `copyInto()`. Callers
+  can request exclusive creation or replacement.
 - [`withLock()`](../readme.md#withlock) coordinates callbacks across
   cooperating processes on disk and across contexts on one memory volume.
   See [lock ownership and recovery](./standards.md#cooperative-locks).

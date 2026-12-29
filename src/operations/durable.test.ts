@@ -105,6 +105,59 @@ describe('Durable writes', () => {
     }
   });
 
+  it('syncs the complete copy before replacement and all newly created names after publication', async t => {
+    await using root = await createTempFs();
+    root.sync.write('source', 'bytes');
+    const calls: (string | number)[] = [];
+    let dest: string;
+    observeSync(t, stats => {
+      if (stats.isDirectory()) {
+        assert.strictEqual(root.sync.read(dest), 'bytes');
+        calls.push(stats.ino);
+      }
+      else {
+        assert.strictEqual(stats.size, 5);
+        calls.push(root.sync.readIfExists(dest) ?? 'missing');
+      }
+    });
+    for (const { files, api } of fileSystemCases(root)) {
+      const dir = api + '/new';
+      dest = dir + '/source';
+      const dirs = process.platform === 'win32' ? [] : [dir, api, '.'];
+      await files.copyTo('source', dest, { atomic: true, durable: true, parents: true });
+      assert.deepStrictEqual(calls.splice(0), ['missing', ...dirs.map(d => root.sync.stat(d).ino)]);
+      const parent = process.platform === 'win32' ? [] : [root.sync.stat(dir).ino];
+      root.sync.write(dest, 'before');
+      await files.copyInto('source', dir, { overwrite: true, atomic: true, durable: true });
+      assert.deepStrictEqual(calls.splice(0), ['before', ...parent]);
+      await files.copyTo('source', dest, { overwrite: true, durable: true });
+      assert.deepStrictEqual(calls.splice(0), ['bytes', ...parent]);
+    }
+  });
+
+  it('distinguishes a failed copy flush from a failure after rename', async t => {
+    await using root = await createTempFs();
+    root.sync.write('src', 'new');
+    const cause = Object.assign(new Error('sync failed'), { code: 'EIO' });
+    let published = false;
+    observeSync(t, stats => {
+      if (stats.isDirectory() === published) throw cause;
+    });
+    const options = { atomic: true, durable: true, overwrite: true };
+    for (published of process.platform === 'win32' ? [false] : [false, true]) {
+      const expected = {
+        name: 'WriteFinalizationError', phase: published ? 'directory-sync' : 'file-sync',
+        published, code: 'EIO', path: root.resolve('dest'), cause
+      };
+      for (const { files, assertError } of fileSystemCases(root)) {
+        root.sync.write('dest', 'old');
+        await assertError(() => files.copyTo('src', 'dest', options), expected);
+        assert.strictEqual(root.sync.read('dest'), published ? 'new' : 'old');
+        assert.deepStrictEqual(root.sync.readdir().sort(), ['dest', 'src']);
+      }
+    }
+  });
+
   it('leaves an identical destination alone even when a stream needs staging', async t => {
     await using files = await createTempFs();
     files.sync.write('text', '1');
@@ -208,6 +261,7 @@ describe('Durable writes', () => {
       await assertError(() => context.writeJsonLines('new/data', records, options), expected);
       await assertError(() => context.append('new/data', 'text', options), expected);
       await assertError(() => context.appendJsonLines('new/data', records, options), expected);
+      await assertError(() => context.copyTo('original', 'new/data', options), expected);
       await assertError(() => context.update('original', fail, options), { code: 'ENOTSUP' });
       await assertError(() => context.updateJson('original', Number, fail, options), { code: 'ENOTSUP' });
       // @ts-expect-error JavaScript callers can pass a string in place of a boolean.

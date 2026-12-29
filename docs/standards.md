@@ -89,7 +89,8 @@ See [Node.js file modes](https://nodejs.org/docs/latest-v24.x/api/fs.html#file-m
 | `write` or `writeJsonLines` with `atomic: true, flag: 'wx'` | Publishes the closed sibling with a [hard link](https://man7.org/linux/man-pages/man2/link.2.html) and removes the temporary name. Existing entries cause `EEXIST`, including concurrent creations. Unsupported filesystems report the link error. |
 | [Streaming `write`](../readme.md#streaming-writes) | Writes each chunk before requesting the next. Ordinary writes may leave a partial file on failure. Atomic writes publish only after the source finishes successfully. |
 | `write`, `writeJson` or `writeJsonLines` with `ifChanged: true` | Compares encoded bytes. An identical file keeps its identity and modification time. Another writer can change it after the comparison. [Streaming inputs](../readme.md#conditional-streaming-writes) require `atomic: true` and a temporary file for the full output. Without it, the call raises `TypeError` before iteration. |
-| Copy with `overwrite: true` | Removes the old target before copying the new entry. Failure can leave a partial tree. |
+| Direct copy with `overwrite: true` | Removes the old target before copying the new entry. Failure can leave a partial tree. |
+| [Atomic file copy](../readme.md#atomic-and-durable-copies) | Publishes a closed sibling by hard link for exclusive creation or by rename with `overwrite: true`. Applies source permissions and the copy mask. Source contents can change during the read. |
 | `rename` | Uses the native operation. Moving between filesystems can fail with `EXDEV`. |
 | [`move`](../readme.md#move) | Only `EXDEV` triggers staging beside the destination. Source removal follows publication. A cleanup failure reports both paths and the cause. |
 | [`syncTo`](../readme.md#syncto) and `plan.apply()` | Publish individual files by rename. Prune only with explicit consent, preserving excluded entries. Completed operations remain visible on failure. |
@@ -159,6 +160,12 @@ existing mode bits before [`FileHandle.sync()`](https://nodejs.org/download/rele
 or `fsyncSync()`, then closes the descriptor. Atomic writes publish by
 rename or link only after both steps succeed. Direct writes expose the
 bytes as they arrive.
+
+For `copyTo` and `copyInto`, either `atomic: true` or `durable: true`
+requires a regular file after applying the link policy. A durable copy
+syncs the destination descriptor after applying copy permissions. With
+atomic publication, sync and close must both succeed before rename or
+link. A direct copy can leave partial output.
 
 With `durable: true`, [`append`](../readme.md#append) and
 [`appendJsonLines`](../readme.md#appendjsonlines) sync the file once at
@@ -333,7 +340,7 @@ request cancel earlier CI runs for the same branch or pull request.
 | Logical directory sizes, hard links and duplicate groups | [Directory scans](../src/operations/directory-scan.test.ts), [adapter contract](../src/adapters/contract.test.ts) |
 | Update ordering, callback failures and cancellation | [update and updateJson](../src/operations/update.test.ts) |
 | Interprocess exclusion, timeouts, owner changes and recovery | [withLock](../src/operations/lock.test.ts), [adapter contract](../src/adapters/contract.test.ts) |
-| Creation masks, copying, streaming writes and replacement | [mkdir](../src/operations/mkdir.test.ts), [copy](../src/operations/copy.test.ts), [write](../src/operations/write.test.ts) |
+| Creation masks, copying, streaming writes and replacement | [mkdir](../src/operations/mkdir.test.ts), [copy](../src/operations/copy.test.ts), [atomic copy](../src/operations/atomic-copy.test.ts), [write](../src/operations/write.test.ts) |
 | File and directory sync, cleanup and failures after publication | [Durable writes](../src/operations/durable.test.ts), [write finalization](../src/operations/write-finalization.test.ts) |
 | Links, patterns and deletion | [walk](../src/operations/walk.test.ts), [glob](../src/operations/glob.test.ts), [remove](../src/operations/remove.test.ts) |
 | JSON and disposal | [JSON](../src/operations/json.test.ts), [temporary contexts](../src/temp-dir.test.ts) |
