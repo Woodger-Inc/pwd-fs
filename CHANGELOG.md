@@ -11,17 +11,21 @@ dates correspond to the commits referenced by those tags.
 
 ## [Unreleased]
 
-Custom implementations and mocks of `FileSystem` and `FileSystemSync` need
-to implement the new methods below. Only `FileSystem` adds `tail()`,
-`tailJsonLines()` and `watchChanges()`.
+## [4.4.0] - 2026-12-29
+
+The minimum Node.js version remains 24.8.0. If you implement or mock
+`FileSystem` or `FileSystemSync`, add the new methods below. Only
+`FileSystem` adds `tail()`, `tailJsonLines()` and `watchChanges()`.
 
 ### Added
 
 - `createFs()`, `createTempFs()` and `createMemoryFs()` accept
   `{ restricted: true }` to keep derived contexts within a fixed `root`.
   Both interfaces reject paths that leave it with `ERR_FS_OUTSIDE_ROOT`.
+  The checks help prevent accidental access outside a trusted directory.
   Memory contexts can select an initial directory with `root`.
-- `write()` and `sync.write()` now support `atomic: true` with `flag: 'wx'`.
+- `write()` and `writeJsonLines()` support `atomic: true` with `flag: 'wx'`
+  on both interfaces. This publishes a complete file under a new name.
   Exclusive publication requires hard links and preserves concurrent creations.
 - Both interfaces now provide `append()`, `touch()`, `size()`, `sameFile()`,
   `readRange()`, `readBufferIfExists()` and `opendir()`.
@@ -40,8 +44,9 @@ to implement the new methods below. Only `FileSystem` adds `tail()`,
 - `copyTo()` and `copyInto()` support `atomic` and `durable` independently
   for regular files on both interfaces. Atomic copies publish by hard link
   for exclusive creation or by rename with `overwrite: true`.
-- `WriteFinalizationError` reports the failed step and whether the caller's
-  data was already published when a flush, close or cleanup failed.
+- The exported `WriteFinalizationError` reports the failed `phase` and
+  whether the data was already `published` when a flush, close or cleanup
+  failed. Check `published` before retrying an append.
 - `withLock()` coordinates callbacks on the same resource name across
   cooperating disk processes or contexts on a single memory volume.
   `LockOptions` controls retries and cancellation. `sync.withLock()`
@@ -753,7 +758,8 @@ for API replacements and changes to file permissions and recursive operations.
 - Added promise-based file operations and recursive helpers for permissions,
   copying, removal, and directory creation.
 
-[Unreleased]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.1...HEAD
+[Unreleased]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.4.0...HEAD
+[4.4.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.1...v4.4.0
 [4.3.1]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.0...v4.3.1
 [4.3.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.2.0...v4.3.0
 [4.2.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.1.0...v4.2.0

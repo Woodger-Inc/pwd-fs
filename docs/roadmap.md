@@ -1,16 +1,16 @@
 # Roadmap
 
-The [4.3.1 release notes](../CHANGELOG.md#431---2026-12-22) cover the changes
-since 4.3.0. For upgrades from 3.x, start with the
+The [4.4.0 release notes](../CHANGELOG.md#440---2026-12-29) cover the changes
+since 4.3.1. For upgrades from 3.x, start with the
 [4.0 migration guide](./migration-3-to-4.md).
 
-## Implemented Since 4.3.1
+## Implemented in 4.4.0
 
 - [Restricted contexts](../readme.md#restricted-contexts) keep an optional
   fixed `root` across `at()`, `sync` and temporary directories on disk and
   in memory. See [path checks and limitations](./standards.md#restricted-contexts).
-- Disk contexts load `memfs` only when the application first calls
-  [`createMemoryFs()`](../readme.md#creatememoryfs).
+- The first call to [`createMemoryFs()`](../readme.md#creatememoryfs)
+  loads `memfs`. Applications that only use disk storage avoid loading it.
 - [Atomic creation](../readme.md#atomic-writes) publishes a complete file
   under a new name and fails if a concurrent writer takes that name first.
 - [Durable writes](../readme.md#durable-writes) request storage synchronization
