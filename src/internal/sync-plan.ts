@@ -10,6 +10,7 @@ import type { Directory, DirectorySnapshot, SnapshotEntry, SyncChange, SyncOptio
 import { checkOverlap } from './copy-paths';
 import { exclusionPatterns } from './exclude';
 import { ifPresentSync, ignoreMissing, realpathWithMissing, realpathWithMissingSync, resolvePath } from './paths';
+import { stale } from './plan';
 import { traversalOptions } from './traversal';
 
 /** Capture options and root paths before asynchronous work starts. */
@@ -132,9 +133,4 @@ export function checkPreview(before: State, now: State) {
     || (before.target && now.target && diff(before.target, now.target).length)) {
     throw stale();
   }
-}
-
-/** Report a stale preview without guessing how the caller wants to resolve a conflict. */
-export function stale() {
-  return Object.assign(new Error('Directory state changed since preview'), { code: 'ERR_FS_STALE_PLAN' });
 }

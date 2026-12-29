@@ -5,7 +5,7 @@ import path from 'node:path';
 import { byteCount } from '../operations/directory-scan';
 import type { DuplicateSelection } from '../operations/find-duplicates';
 import type { DeduplicationChange, DeduplicationOptions, DuplicateGroup } from '../types';
-import { stale } from './sync-plan';
+import { stale } from './plan';
 
 interface MatchedFile {
   file: string;
@@ -68,12 +68,7 @@ export function prepareDeduplication(
   }
   const changes = Object.freeze(steps.map(step => step.change));
   const reclaimableBytes = byteCount(bytes);
-  let used = false;
-  function begin() {
-    if (used) throw stale();
-    used = true;
-  }
-  return { steps, selected, changes, reclaimableBytes, begin };
+  return { steps, selected, changes, reclaimableBytes };
 }
 
 export type DeduplicationState = ReturnType<typeof prepareDeduplication>;

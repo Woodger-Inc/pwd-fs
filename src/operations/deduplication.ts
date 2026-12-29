@@ -9,7 +9,7 @@ import {
   checkFailure, checkFile, incomplete, prepareDeduplication, selectFiles,
   type DeduplicationFile, type DeduplicationState
 } from '../internal/deduplication-plan';
-import { stale } from '../internal/sync-plan';
+import { createPlan, createPlanSync, stale } from '../internal/plan';
 import type {
   DeduplicationChange, DeduplicationOptions, DeduplicationPlan, DeduplicationPlanSync
 } from '../types';
@@ -41,8 +41,6 @@ function inspectSync(io: FileSystemAdapter, entry: DeduplicationFile, links = 1n
 }
 
 async function apply(io: FileSystemAdapter, state: DeduplicationState, signal?: AbortSignal) {
-  state.begin();
-  signal?.throwIfAborted();
   const read = signal ? { signal } : {};
   for (const entry of state.selected) {
     await inspect(io, entry);
@@ -78,8 +76,6 @@ async function apply(io: FileSystemAdapter, state: DeduplicationState, signal?: 
 }
 
 function applySync(io: FileSystemAdapter, state: DeduplicationState, signal?: AbortSignal) {
-  state.begin();
-  signal?.throwIfAborted();
   const read = signal ? { signal } : {};
   for (const entry of state.selected) {
     inspectSync(io, entry);
@@ -121,10 +117,8 @@ export async function planDeduplication(
   const groups = await findDuplicates(io, pwd, root, options, selection);
   const state = prepareDeduplication(groups, files, root, await io.promises.realpath(root));
   signal?.throwIfAborted();
-  return Object.freeze({
-    changes: state.changes, reclaimableBytes: state.reclaimableBytes,
-    apply: () => apply(io, state, signal)
-  });
+  const { changes, reclaimableBytes } = state;
+  return createPlan({ changes, reclaimableBytes }, signal, () => apply(io, state, signal));
 }
 
 /** Preview without mutating the volume, then apply serially on the calling thread. */
@@ -135,8 +129,6 @@ export function planDeduplicationSync(
   const groups = findDuplicatesSync(io, pwd, root, options, selection);
   const state = prepareDeduplication(groups, files, root, io.fs.realpathSync(root));
   signal?.throwIfAborted();
-  return Object.freeze({
-    changes: state.changes, reclaimableBytes: state.reclaimableBytes,
-    apply: () => applySync(io, state, signal)
-  });
+  const { changes, reclaimableBytes } = state;
+  return createPlanSync({ changes, reclaimableBytes }, signal, () => applySync(io, state, signal));
 }

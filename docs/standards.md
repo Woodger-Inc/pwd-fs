@@ -129,6 +129,11 @@ See [Node.js file modes](https://nodejs.org/docs/latest-v24.x/api/fs.html#file-m
 | [`syncTo`](../readme.md#syncto) and `plan.apply()` | Publish individual files by rename. Prune only with explicit consent, preserving excluded entries. Completed operations remain visible on failure. |
 | [`batch`](../readme.md#batch) | Records calls without changing storage. A one-use plan applies effective operations in callback order. Writes use atomic replacement. Completed steps remain visible on failure. |
 
+`planChanges()`, `batch()` and `planDeduplication()` allow one `apply()`
+attempt per plan. The first call consumes the plan before checking for
+cancellation or changes to its inputs. A second call raises `ERR_FS_STALE_PLAN`
+even while the first call is still running.
+
 Batch previews inspect the selected entries and their parents. Tree
 operations include descendants. Comparisons use entry types, file digests
 and stored link targets. Changes to permissions or timestamps alone do
