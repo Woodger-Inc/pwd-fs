@@ -10,6 +10,8 @@
   to gzip and writes the compressed file atomically.
 - [JSON Lines](../../readme.md#json-lines) records events, appends more
   and validates each value during replay.
+- [Follow a log](../../readme.md#tail) or [decode new events](../../readme.md#tailjsonlines)
+  as complete lines arrive, including after file rotation.
 - [Directory Snapshots](../../readme.md#snapshot) and [Verification](../../readme.md#verify)
   compare build outputs and detect unexpected files.
 - [Preview and Apply](../../readme.md#planchanges) synchronizes two contexts

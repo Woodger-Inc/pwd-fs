@@ -12,7 +12,8 @@ dates correspond to the commits referenced by those tags.
 ## [Unreleased]
 
 Custom implementations and mocks of `FileSystem` and `FileSystemSync` need
-to implement the new methods below.
+to implement the new methods below. Only `FileSystem` adds `tail()` and
+`tailJsonLines()`.
 
 ### Added
 
@@ -25,6 +26,9 @@ to implement the new methods below.
 - `readJsonLines()`, `writeJsonLines()` and `appendJsonLines()` process UTF-8
   JSON records incrementally on both interfaces. Readers support typed
   decoders, byte limits and line numbers in diagnostics.
+- Async `tail()` and `tailJsonLines()` read recent lines from the end of a
+  regular file. With `follow: true` they wait for complete lines and follow
+  the path across truncation and rotation. Both accept `TailOptions`.
 
 ### Changed
 

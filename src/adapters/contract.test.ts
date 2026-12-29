@@ -159,6 +159,68 @@ for (const [name, create] of [
       }
     });
 
+    it('reads UTF-8 suffixes across block boundaries, blank lines and a final fragment', async () => {
+      await using root = await create();
+      const files = root.at('logs');
+      const long = 'x'.repeat(65535) + '🌍';
+      await files.write('log', 'ignored\n' + long + '\r\n\nlast', { parents: true });
+      assert.deepStrictEqual(await Array.fromAsync(files.tail('log', { lines: 3 })), [long, '', 'last']);
+      await files.append('log', '\n');
+      assert.deepStrictEqual(await Array.fromAsync(files.tail('log', { lines: 2 })), ['', 'last']);
+      assert.deepStrictEqual(await Array.fromAsync(files.tail('log', { lines: 0 })), []);
+      await files.truncate('log');
+      assert.deepStrictEqual(await Array.fromAsync(files.tail('log')), []);
+    });
+
+    it('follows complete records across appends, rotation, truncation and replacement', async () => {
+      await using files = await create();
+      await files.write('log', 'ignored\nready\npartial');
+      const options = { lines: 1, follow: true, signal: AbortSignal.timeout(5000) };
+      const lines = files.tail('log', options);
+      try {
+        assert.strictEqual((await lines.next()).value, 'ready');
+        files.sync.append('log', ' end\norphan');
+        files.sync.rename('log', 'archive');
+        files.sync.write('log', 'new\n');
+        assert.strictEqual((await lines.next()).value, 'partial end');
+        assert.strictEqual((await lines.next()).value, 'new');
+        await files.truncate('log');
+        await files.append('log', 'rewritten\n');
+        assert.strictEqual((await lines.next()).value, 'rewritten');
+        await files.write('log', 'published\n', { atomic: true });
+        assert.strictEqual((await lines.next()).value, 'published');
+        files.sync.remove('log');
+        files.sync.write('log', 'recreated\n');
+        assert.strictEqual((await lines.next()).value, 'recreated');
+      }
+      finally {
+        await lines.return?.();
+      }
+    });
+
+    it('waits for JSON line endings and resets the decoder on rotation', async () => {
+      await using files = await create();
+      await files.write('events', 'skipped\n1\n2');
+      const options = { lines: 1, follow: true, signal: AbortSignal.timeout(5000) };
+      const events: AsyncIterableIterator<string> = files.tailJsonLines('events', async (value, info) => {
+        assert.strictEqual(info.path, files.resolve('events'));
+        assert.strictEqual(typeof value, 'number');
+        return String(info.lineNumber) + '=' + info.line;
+      }, options);
+      try {
+        assert.strictEqual((await events.next()).value, '1=1');
+        await files.append('events', '3\r\n{');
+        assert.strictEqual((await events.next()).value, '2=23');
+        await files.rename('events', 'old');
+        await files.writeJsonLines('events', [4, 5]);
+        assert.strictEqual((await events.next()).value, '1=4');
+        assert.strictEqual((await events.next()).value, '2=5');
+      }
+      finally {
+        await events.return?.();
+      }
+    });
+
     it('streams bytes across block boundaries and preserves identical atomic targets', async () => {
       await using files = await create();
       const bytes = Buffer.alloc(65537, 0x61);

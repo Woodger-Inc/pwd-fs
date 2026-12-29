@@ -167,6 +167,28 @@ One notification cannot establish a rename.
 and sibling case checks on all platforms. They identify potential
 conflicts without predicting every filesystem's behavior.
 
+## Following Files
+
+[`tail`](../readme.md#tail) and [`tailJsonLines`](../readme.md#tailjsonlines)
+read regular files on the selected volume. Finite reads include a final
+unterminated line. In follow mode, LF completes a record. An unfinished
+record survives appends, including split UTF-8 characters and CRLF.
+
+The reader follows the resolved name. Directory notifications wake it early.
+Periodic checks continue if notifications are lost or unavailable. A missing
+path in follow mode waits for creation. Other lookup and read errors propagate.
+
+- Replacement is detected by comparing the open file's device and inode
+  with the named entry and checking the open file's link count. The reader
+  drains completed lines up to the old size observed at rotation.
+- Shrinkage below the read position or a change in the sampled bytes
+  immediately before that position (up to 64 bytes) restarts reading at zero.
+  Replacement and truncation both discard any partial record.
+- Multiple rotations between checks, rewrites with an identical sample
+  and writes to an old handle after rotation can escape detection. In-place
+  changes to the sample can cause a replay. Consumers that need to detect
+  gaps or duplicates should include record identifiers.
+
 ## JavaScript and JSON
 
 - Most asynchronous I/O uses [ECMAScript](https://262.ecma-international.org/)
@@ -229,4 +251,5 @@ request cancel earlier CI runs for the same branch or pull request.
 | Preview, pruning, cancellation and resuming after failure | [Directory synchronization](../src/operations/sync.test.ts) |
 | Ordered previews, stale inputs and partial application | [Batch operations](../src/operations/batch.test.ts) |
 | Event delivery, overflow and disposal | [watch](../src/operations/watch.test.ts) |
+| Recent lines, rotation and cancellation | [tail](../src/operations/tail.test.ts) and [adapter contracts](../src/adapters/contract.test.ts) |
 | Cross-platform filename diagnostics | [checkPortability](../src/operations/portability.test.ts) |

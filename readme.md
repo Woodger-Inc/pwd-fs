@@ -117,6 +117,7 @@ Import interfaces and option types with `import type`.
 | Hash and compare files | [`hash`](#hash), [`equals`](#equals), [`sameFile`](#samefile) |
 | Parse and serialize JSON | [`readJson`](#readjson), [`readJsonIfExists`](#readjsonifexists), [`writeJson`](#writejson), [`updateJson`](#updatejson) |
 | Process JSON Lines | [`readJsonLines`](#readjsonlines), [`writeJsonLines`](#writejsonlines), [`appendJsonLines`](#appendjsonlines) |
+| Read recent lines and follow growing files | [`tail`](#tail), [`tailJsonLines`](#tailjsonlines) |
 | Work with directories | [`findUp`](#findup), [`mkdir`](#mkdir), [`readdir`](#readdir), [`opendir`](#opendir), [`walk`](#walk), [`glob`](#glob) |
 | Copy or move entries | [`copyInto`](#copyinto), [`copyTo`](#copyto), [`rename`](#rename), [`move`](#move) |
 | Compare or verify trees | [`snapshot`](#snapshot), [`diff`](#diff), [`manifest`](#manifest), [`verify`](#verify) |
@@ -142,10 +143,12 @@ See also [copy options](#copy-options), [link policies](#symbolic-link-policies)
 - `fs.sync` is a `FileSystemSync`. It returns values directly and throws
   on failure. Synchronous I/O blocks the event loop. Only the async
   interface supports [`open`](#open), `createReadStream`, `createWriteStream`,
-  [`watch`](#watch), [`openBlob`](#openblob) and [streaming writes](#streaming-writes).
+  [`watch`](#watch), [`tail`](#tail), [`tailJsonLines`](#tailjsonlines),
+  [`openBlob`](#openblob) and [streaming writes](#streaming-writes).
 - `at`, `resolve` and `diff` return immediately on either interface. `readLines`,
-  `readJsonLines`, `walk`, `watch` and asynchronous `glob` return lazy iterators. I/O errors surface
-  as you consume them. `sync.glob` returns an array.
+  `readJsonLines`, `tail`, `tailJsonLines`, `walk`, `watch` and asynchronous
+  `glob` return lazy iterators. I/O errors surface as you consume them.
+  `sync.glob` returns an array.
 - Context methods take string paths. Each relative path, including both arguments of
   a two-path operation, resolves against the calling context's `pwd`.
   `copyInto`, `planChanges` and `syncTo` also accept a destination context
@@ -440,6 +443,84 @@ scanLog().catch(console.error);
 ```
 
 For synchronous iteration, use `for (const line of files.sync.readLines('app.log'))`.
+
+#### `tail`
+
+`tail(path: string, options?: TailOptions)` → `AsyncIterableIterator<string>`
+
+Reads the last 10 UTF-8 lines of a regular file in their original order.
+The first iteration locates the requested suffix by scanning backwards in
+64 KiB blocks. The reader then moves forwards, keeping one unfinished line
+between reads. It strips LF and CRLF and preserves blank lines.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function followLog() {
+  await using files = await createTempFs();
+  await files.write('app.log', 'started\nready\n');
+  const recent = await Array.fromAsync(files.tail('app.log', { lines: 1 }));
+  console.log(recent); // ['ready']
+
+  const options = { lines: 1, follow: true, signal: AbortSignal.timeout(5000) };
+  for await (const line of files.tail('app.log', options)) {
+    console.log(line); // ready, then done
+    if (line === 'done') break;
+    await files.append('app.log', 'done\n');
+  }
+}
+
+followLog().catch(console.error);
+```
+
+Both `tail` and [`tailJsonLines`](#tailjsonlines) accept `TailOptions` on
+disk and memory volumes. Both are async-only.
+
+| Option | Default | Behavior |
+| --- | --- | --- |
+| `lines?: number` | `10` | Non-negative safe integer. Select the last N lines on the initial open. Zero skips completed history. |
+| `follow?: boolean` | `false` | Keep reading the same path across appends, truncation and rotation. |
+| `pollInterval?: number` | `1000` | Recheck the path after this many milliseconds without a notification. Accepts integers from 1 through 2147483647. |
+| `maxLineBytes?: number` | Unlimited | Positive safe integer. Limit each selected line in bytes, excluding LF or CRLF. A longer line raises `RangeError` with `path` and `lineNumber`. |
+| `signal?: AbortSignal` | Omitted | Stop reading and reject a pending read with the cancellation reason. |
+
+With `follow: false`, the last line counts even without a newline. A missing
+file raises `ENOENT`. With `follow: true`, the reader counts only completed
+lines and waits for LF before yielding a partial line. This includes a
+fragment already present when starting with `lines: 0`. If the path is
+missing, the reader waits for creation and starts at byte zero.
+
+```text
+        Find the last N lines
+                  |
+                  v
+       Read complete lines <---------------------+
+                  |                              |
+                  v                              |
+     Directory event or poll timer               |
+                  |                              |
+                  v                              |
+         Check path and size                     |
+                  |                              |
+      +-----------+-----------+                  |
+      |           |           |                  |
+    Append     Truncate    Replace               |
+      |           |           |                  |
+    Resume      Reset       Reopen               |
+      |           |           |                  |
+      +-----------+-----------+------------------+
+```
+
+The reader watches the parent directory and rechecks the path periodically,
+even if native notifications fail. On replacement it drains complete lines
+visible on the old handle, discards any unfinished fragment and starts the
+new file from the beginning. Detected truncation also resets the reader.
+Updates can be missed if several files rotate between checks or a rewrite
+recreates the sampled bytes. See the [platform guarantees](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/standards.md#following-files).
+
+Breaking out of the loop closes the handle and subscription. When using
+`next()` manually, call `await iterator.return?.()` to stop, including
+while a read is waiting for a change.
 
 #### `readIfExists`
 
@@ -1187,6 +1268,38 @@ mark, invalid UTF-8 or malformed JSON raise `SyntaxError` with the absolute
   By default a single record can grow to the runtime's memory limits.
 - `signal` requests cancellation between blocks and records. Breaking out
   of the loop closes the file.
+
+#### `tailJsonLines`
+
+`tailJsonLines(path: string, options?: TailOptions)` → `AsyncIterableIterator<unknown>`
+
+`tailJsonLines<T>(path: string, decode: JsonLineDecoder<T>, options?: TailOptions)`
+→ `AsyncIterableIterator<Awaited<T>>`
+
+Uses the [`tail` options and rotation rules](#tail) and the strict UTF-8
+parser from [`readJsonLines`](#readjsonlines). Only selected lines are parsed.
+The decoder receives the original line, absolute path and a one-based
+`lineNumber` relative to the selected suffix. Numbering restarts after a
+detected truncation or replacement. Errors use the same numbering.
+
+With `follow: true`, even a valid JSON value waits for a newline. For
+example, writing `1` and then `2\n` yields the single number `12`.
+
+```ts
+import { createFs } from 'pwd-fs';
+
+export async function followEvents(signal: AbortSignal) {
+  const files = createFs('./recordings');
+  const events = files.tailJsonLines('events.jsonl', (value, { lineNumber }) => {
+    if (value && typeof value === 'object' && 'id' in value && typeof value.id === 'number') {
+      return value.id;
+    }
+    throw new TypeError('Missing event id on line ' + lineNumber);
+  }, { lines: 0, follow: true, maxLineBytes: 64 * 1024, signal });
+
+  for await (const id of events) console.log(id); // number
+}
+```
 
 #### `writeJsonLines`
 
@@ -2370,8 +2483,8 @@ can each be visited. Following a dangling link normally raises `ENOENT`.
   branches and waits for active branches to settle before rejecting. Changes
   already made can remain on disk.
 
-`createReadStream`, `createWriteStream`, `readLines`, `findUp`, `walk`, `watch`
-and `glob` accept `signal` without a concurrency setting.
+`createReadStream`, `createWriteStream`, `readLines`, `tail`, `tailJsonLines`,
+`findUp`, `walk`, `watch` and `glob` accept `signal` without a concurrency setting.
 `read`, `readIfExists`, `readBuffer`, `openBlob`, `hash`, `equals`, `write`,
 `writeJson`, `update` and `updateJson` also accept a signal.
 A synchronous call can check a signal that has already been aborted, but

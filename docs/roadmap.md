@@ -18,6 +18,9 @@ since 4.3.0. For upgrades from 3.x, start with the
   the final entry itself.
 - [JSON Lines](../readme.md#json-lines) supports incremental reading, writing
   and appending with a decoder and an optional byte limit on input lines.
+- [`tail()`](../readme.md#tail) and [`tailJsonLines()`](../readme.md#tailjsonlines)
+  read recent lines and optionally follow a growing file across truncation
+  and rotation. See [following files](./standards.md#following-files) for limits.
 
 ## Implemented in 4.3.1
 
@@ -128,8 +131,6 @@ These proposals need separate design decisions and have no target release.
 
 ### Other Operations Under Consideration
 
-- Consider `tail()` for growing files. Define how to handle incomplete
-  records and file rotation.
 - Specify how `deduplicate()` would verify identical content and how
   `lock()` would handle abandoned locks on each supported platform.
 

@@ -19,7 +19,8 @@ import type {
   OpenBlobOptions,
   ReadOptions,
   ReadRangeOptions,
-  ReadStreamOptions
+  ReadStreamOptions,
+  TailOptions
 } from './read';
 import type {
   DirectorySnapshot,
@@ -168,6 +169,9 @@ export interface FileSystem extends FileSystemPaths {
   /** Yield text lines without LF or CRLF. Closing the iterator closes the file. */
   readLines(path: string, options?: BufferEncoding | ReadOptions): AsyncIterableIterator<string>;
 
+  /** Read recent UTF-8 lines. Follow the name across truncation and rotation on request. */
+  tail(path: string, options?: TailOptions): AsyncIterableIterator<string>;
+
   /** Read text or return undefined only when the path is missing. */
   readIfExists(path: string, options?: BufferEncoding | ReadOptions): Promise<string | undefined>;
 
@@ -241,6 +245,16 @@ export interface FileSystem extends FileSystemPaths {
     path: string,
     decode: JsonLineDecoder<T>,
     options?: JsonLinesReadOptions
+  ): AsyncIterableIterator<Awaited<T>>;
+
+  /** Parse the selected suffix and optionally follow completed records at the same path. */
+  tailJsonLines(path: string, options?: TailOptions): AsyncIterableIterator<unknown>;
+
+  /** Number records from one within each selected file segment and await the decoder. */
+  tailJsonLines<T>(
+    path: string,
+    decode: JsonLineDecoder<T>,
+    options?: TailOptions
   ): AsyncIterableIterator<Awaited<T>>;
 
   /** Write compact UTF-8 JSON records with a final LF after each value. */

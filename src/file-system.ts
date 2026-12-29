@@ -28,6 +28,7 @@ import { jsonLinesReader } from './operations/read-json-lines';
 import { remove } from './operations/remove';
 import { createReadStream, createWriteStream } from './operations/streams';
 import { symlink } from './operations/symlink';
+import { jsonTailReader, tail } from './operations/tail';
 import { tempFile } from './operations/temp-file';
 import { touch } from './operations/touch';
 import { update, updateJson } from './operations/update';
@@ -237,6 +238,8 @@ export function createContext(io: FileSystemAdapter, pwd: string): FileSystem {
     read,
     /** Let the iterator open and close the file as the caller consumes lines. */
     readLines: (file, options) => readLines(io, resolve(file), options),
+    /** Resolve once and follow this name through file replacements. */
+    tail: (file, options) => tail(io, resolve(file), options),
     readIfExists,
     /** Force a binary result regardless of text defaults. */
     async readBuffer(file, options) {
@@ -295,6 +298,7 @@ export function createContext(io: FileSystemAdapter, pwd: string): FileSystem {
       return updateJson(io, resolve(file), decode, transform, options);
     },
     readJsonLines: jsonLinesReader(io, resolve),
+    tailJsonLines: jsonTailReader(io, resolve),
     /** Stream compact JSON records through the file writer. */
     async writeJsonLines(file, records, options) {
       return writeJsonLines(io, resolve(file), records, options);
