@@ -1062,8 +1062,9 @@ before changing the destination name.
 ```
 
 - Direct writes sync the open destination. Readers can see changes while
-  the write is in progress. For a durable append use `write()` with
-  `{ flag: 'a', durable: true }`.
+  the write is in progress. [`append()`](#append) and
+  [`appendJsonLines()`](#appendjsonlines) accept `durable: true` on both
+  interfaces. They sync the file once after consuming the whole input.
 - Linux and macOS also sync the containing directory. With `parents: true`
   the writer works up through the first pre-existing parent. Windows
   syncs the file only. Memory volumes raise `ENOTSUP`.
@@ -1084,9 +1085,10 @@ before changing the destination name.
 → `WriteResult`
 
 Equivalent to [`write`](#write) with `flag: 'a'`. Accepts `parents`, `mode`,
-`encoding` and `signal`. Creates a missing file and returns `'written'` on
-success. Supply your own separators. Partial output can remain on failure
-and concurrent writers can interleave chunks.
+`encoding`, [`durable`](#durable-writes) and `signal`. Creates a missing
+file and returns `'written'` on success. Supply your own separators.
+Partial output can remain on failure and concurrent writers can
+interleave chunks.
 
 #### `touch`
 
@@ -1483,14 +1485,50 @@ incomplete output on failure.
 → `WriteResult`
 
 Uses the same encoding and input rules as `writeJsonLines`. Accepts
-`parents`, `mode` and `signal`. Creates a missing file. Before appending the
-first record to a nonempty file, it reads the last byte and supplies a
-missing LF. This requires read access. Existing records are left unvalidated.
-An empty source adds no bytes.
+`parents`, `mode`, [`durable`](#durable-writes) and `signal`. Creates a missing
+file. Before appending the first record to a nonempty file, it reads the
+last byte and supplies a missing LF. This requires read access. Existing
+records are left unvalidated. An empty source adds no bytes.
 
 Appends are direct. A failure can leave earlier records in place. Coordinate
 concurrent writers in the application to avoid interleaving records or
 inserting extra separators.
+
+Use finite batches when recording a long-running stream. With `durable: true`,
+each successful call completes the synchronization steps for that batch.
+
+```ts
+import { createFs } from 'pwd-fs';
+
+const files = createFs();
+const batch = [{ id: 1 }, { id: 2 }];
+files.appendJsonLines('logs/events.jsonl', batch, {
+  parents: true,
+  durable: true
+}).catch(console.error);
+```
+
+```text
+     Open for append
+            |
+            v
+    Append all records ------> Readers can see new bytes
+            |
+            v
+     Sync file once ---------> Failure can leave the batch visible
+            |
+            v
+        Close file
+            |
+            v
+  Sync directories (POSIX)
+            |
+            v
+        'written'
+```
+
+If a [`WriteFinalizationError`](#writefinalizationerror) reports
+`published: true`, replaying the batch can duplicate records.
 
 ### Directories and Copies
 

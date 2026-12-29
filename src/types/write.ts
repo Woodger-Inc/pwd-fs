@@ -74,7 +74,7 @@ export interface WriteOptions {
 }
 
 /** Settings for appending one or more chunks without replacing the file. */
-export type AppendOptions = Pick<WriteOptions, 'parents' | 'mode' | 'encoding' | 'signal'>;
+export type AppendOptions = Pick<WriteOptions, 'parents' | 'mode' | 'encoding' | 'durable' | 'signal'>;
 
 /** Creation settings used when touching a missing path. */
 export type TouchOptions = Pick<WriteOptions, 'parents' | 'mode'>;

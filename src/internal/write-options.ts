@@ -57,6 +57,6 @@ export function jsonWriteOptions(options: JsonWriteOptions): WriteOptions {
 
 /** Only accept settings that leave the destination open for append. */
 export function appendOptions(options: AppendOptions = {}): WriteOptions {
-  const { parents = false, mode = 0o666, encoding = 'utf8', signal } = options;
-  return { flag: 'a', parents, mode, encoding, ...(signal && { signal }) };
+  const { parents = false, mode = 0o666, encoding = 'utf8', durable = false, signal } = options;
+  return { flag: 'a', parents, mode, encoding, durable, ...(signal && { signal }) };
 }

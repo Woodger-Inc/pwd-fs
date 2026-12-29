@@ -160,6 +160,12 @@ or `fsyncSync()`, then closes the descriptor. Atomic writes publish by
 rename or link only after both steps succeed. Direct writes expose the
 bytes as they arrive.
 
+With `durable: true`, [`append`](../readme.md#append) and
+[`appendJsonLines`](../readme.md#appendjsonlines) sync the file once at
+the end of each successful input sequence. An interrupted sequence can
+leave a partial append. A failed flush reports `published: true` because
+the bytes have already been written.
+
 | Platform | Synchronization steps |
 | --- | --- |
 | Linux and macOS | Sync the file before closing. Sync the containing directory after publication and removal of any temporary name. For parents created by this call, also sync the directory containing each new name, deepest first. |

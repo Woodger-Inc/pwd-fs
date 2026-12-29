@@ -14,6 +14,8 @@ since 4.3.0. For upgrades from 3.x, start with the
   on both interfaces. [WriteFinalizationError](../readme.md#writefinalizationerror)
   reports whether the new contents were published. See the
   [platform guarantees](./standards.md#durable-writes).
+- [`append()`](../readme.md#append) and [`appendJsonLines()`](../readme.md#appendjsonlines)
+  support `durable: true` for a complete batch of chunks or records.
 - [`withLock()`](../readme.md#withlock) coordinates callbacks across
   cooperating processes on disk and across contexts on one memory volume.
   See [lock ownership and recovery](./standards.md#cooperative-locks).

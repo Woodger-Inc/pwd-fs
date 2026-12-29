@@ -72,6 +72,39 @@ describe('Durable writes', () => {
     }
   });
 
+  it('flushes once per append after all chunks or JSON records and their separators', async t => {
+    await using files = await createTempFs();
+    const calls: (number | string)[] = [];
+    observeSync(t, stats => calls.push(stats.isDirectory() ? 'directory' : stats.size));
+    const directories = process.platform === 'win32' ? [] : ['directory'];
+    for (const { files: context, api } of fileSystemCases(files)) {
+      await context.append(api, '1');
+      assert.deepStrictEqual(calls, []);
+      const result = api === 'async'
+        ? await context.append(api, ['2', '3'], { durable: true })
+        : context.append(api, '23', { durable: true });
+      assert.strictEqual(result, 'written');
+      assert.deepStrictEqual(calls.splice(0), [3, ...directories]);
+      assert.strictEqual(await context.appendJsonLines(api, [4, 5], { durable: true }), 'written');
+      assert.deepStrictEqual(calls.splice(0), [8, ...directories]);
+      assert.strictEqual(files.sync.read(api), '123\n4\n5\n');
+    }
+  });
+
+  it('reports an appended batch as published when its file sync fails', async t => {
+    await using files = await createTempFs();
+    const cause = Object.assign(new Error('sync failed'), { code: 'EIO' });
+    observeSync(t, () => { throw cause; });
+    for (const { files: context, api, assertError } of fileSystemCases(files)) {
+      const expected = {
+        name: 'WriteFinalizationError', phase: 'file-sync', published: true,
+        path: files.resolve(api), code: 'EIO', cause
+      };
+      await assertError(() => context.appendJsonLines(api, [1, 2], { durable: true }), expected);
+      assert.strictEqual(files.sync.read(api), '1\n2\n');
+    }
+  });
+
   it('leaves an identical destination alone even when a stream needs staging', async t => {
     await using files = await createTempFs();
     files.sync.write('text', '1');
@@ -173,6 +206,8 @@ describe('Durable writes', () => {
     for (const { files: context, assertError } of fileSystemCases(files)) {
       const expected = { code: 'ENOTSUP', path: files.resolve('new/data') };
       await assertError(() => context.writeJsonLines('new/data', records, options), expected);
+      await assertError(() => context.append('new/data', 'text', options), expected);
+      await assertError(() => context.appendJsonLines('new/data', records, options), expected);
       await assertError(() => context.update('original', fail, options), { code: 'ENOTSUP' });
       await assertError(() => context.updateJson('original', Number, fail, options), { code: 'ENOTSUP' });
       // @ts-expect-error JavaScript callers can pass a string in place of a boolean.

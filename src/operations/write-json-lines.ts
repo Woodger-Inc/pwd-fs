@@ -13,8 +13,10 @@ type Records = Iterable<unknown> | AsyncIterable<unknown>;
 
 /** JSON Lines always uses UTF-8. An append cannot opt into replacement or comparison. */
 function settings(options: JsonLinesWriteOptions, append: boolean): WriteOptions {
-  const { parents = false, mode = 0o666, signal } = options;
-  if (append) return { flag: 'a', parents, mode, ...(signal && { signal }) };
+  if (append) {
+    const { parents = false, mode = 0o666, durable = false, signal } = options;
+    return { flag: 'a', parents, mode, durable, ...(signal && { signal }) };
+  }
   const { flag = 'w' } = options;
   if (flag !== 'w' && flag !== 'wx') throw new TypeError('JSON Lines writes require \'w\' or \'wx\'');
   return { ...jsonWriteOptions(options), flag };

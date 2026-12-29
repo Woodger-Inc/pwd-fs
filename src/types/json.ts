@@ -48,4 +48,4 @@ export interface JsonLinesWriteOptions extends Omit<JsonWriteOptions, 'spaces'> 
 }
 
 /** Append records to a JSON Lines file with optional parent creation. */
-export type JsonLinesAppendOptions = Pick<WriteOptions, 'parents' | 'mode' | 'signal'>;
+export type JsonLinesAppendOptions = Pick<WriteOptions, 'parents' | 'mode' | 'durable' | 'signal'>;
