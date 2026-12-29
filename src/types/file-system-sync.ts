@@ -11,6 +11,7 @@ import type {
   SyncDecoder,
   SyncJsonLineDecoder
 } from './json';
+import type { SyncLockOptions } from './lock';
 import type { EqualsOptions, HashOptions, ReadOptions, ReadRangeOptions } from './read';
 import type {
   DirectorySnapshot,
@@ -171,6 +172,13 @@ export interface FileSystemSync extends FileSystemPaths {
 
   /** Update both timestamps or create an empty file. Preserve existing contents. */
   touch(path: string, options?: TouchOptions): void;
+
+  /** Make one lock attempt. A busy resource raises ERR_FS_LOCK_BUSY. */
+  withLock<T>(
+    path: string,
+    action: (() => T) & (Extract<T, PromiseLike<unknown>> extends never ? unknown : never),
+    options?: SyncLockOptions
+  ): T;
 
   /** Transform existing text synchronously. A pending update raises ERR_FS_UPDATE_BUSY. */
   update(path: string, transform: SyncUpdater<string>, options?: UpdateOptions): WriteResult;

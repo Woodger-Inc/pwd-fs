@@ -14,6 +14,9 @@ since 4.3.0. For upgrades from 3.x, start with the
   on both interfaces. [WriteFinalizationError](../readme.md#writefinalizationerror)
   reports whether the new contents were published. See the
   [platform guarantees](./standards.md#durable-writes).
+- [`withLock()`](../readme.md#withlock) coordinates callbacks across
+  cooperating processes on disk and across contexts on one memory volume.
+  See [lock ownership and recovery](./standards.md#cooperative-locks).
 - [`append()`](../readme.md#append), [`touch()`](../readme.md#touch),
   `readBufferIfExists()`, [`readRange()`](../readme.md#readrange) and
   [`opendir()`](../readme.md#opendir) cover common file and directory work.
@@ -135,8 +138,7 @@ These proposals need separate design decisions and have no target release.
 
 ### Other Operations Under Consideration
 
-- Specify how `deduplicate()` would verify identical content and how
-  `lock()` would handle abandoned locks on each supported platform.
+- Specify how `deduplicate()` would verify identical content.
 
 ### Restricting Paths to a Directory
 

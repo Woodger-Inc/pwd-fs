@@ -13,6 +13,7 @@ import type {
   JsonUpdateOptions,
   JsonWriteOptions
 } from './json';
+import type { LockOptions } from './lock';
 import type {
   EqualsOptions,
   HashOptions,
@@ -210,6 +211,9 @@ export interface FileSystem extends FileSystemPaths {
 
   /** Update both timestamps or create an empty file. Preserve existing contents. */
   touch(path: string, options?: TouchOptions): Promise<void>;
+
+  /** Hold a sibling lock directory until the callback settles, then return its result. */
+  withLock<T>(path: string, action: () => T, options?: LockOptions): Promise<Awaited<T>>;
 
   /** Transform an existing text file. Async updates of the same resolved path run in order. */
   update(path: string, transform: Updater<string>, options?: UpdateOptions): Promise<WriteResult>;

@@ -107,8 +107,9 @@ completed steps, the failed step and the original cause.
 On filesystems with [atomic rename](https://man7.org/linux/man-pages/man3/rename.3p.html),
 opening an existing destination during an atomic replacement yields either
 the old file or the new one. Existing open handles and other hard links
-continue to reference the old file. There is no filesystem lock. Storage
-synchronization requires [`durable: true`](#durable-writes).
+continue to reference the old file. Writers can opt into [cooperative
+locks](#cooperative-locks). Storage synchronization requires
+[`durable: true`](#durable-writes).
 
 [`update` and `updateJson`](../readme.md#update-ordering) share a queue for
 each resolved path string within one module instance. The queue covers the
@@ -120,6 +121,35 @@ Only `ENOENT` from the filesystem counts as missing for `*IfExists`
 methods and `remove` with `force: true`. Permission errors, `ENOTDIR`,
 malformed JSON and decoder failures propagate. Cancellation via
 `AbortSignal` can stop further work. Completed changes remain on disk.
+
+## Cooperative Locks
+
+[`withLock()`](../readme.md#withlock) appends `.lock` to the resolved
+resource path. It uses [non-recursive `mkdir`](https://nodejs.org/download/release/v24.8.0/docs/api/fs.html#fspromisesmkdirpath-options)
+on that name. Only the caller that creates the directory can enter the
+callback. `EEXIST` means contention. Other creation errors propagate.
+Use a filesystem where concurrent callers see the same directory entries
+and only one can create a given name. Verify those properties separately
+on shared or network storage.
+
+- The resource can be a file or directory. The lock follows the name
+  through replacement. Different hard links and symlink aliases can use
+  different locks. A lock on a directory leaves its descendants unlocked.
+- Disk contexts coordinate across processes. A memory volume coordinates
+  only its own contexts. The synchronous interface makes one attempt.
+  Async callers retry until the deadline without a fairness guarantee.
+  Acquire multiple resources in a consistent order to avoid circular waits.
+- The owner creates a unique empty directory inside the lock. Cleanup
+  checks that the lock is still a directory and removes its own marker
+  before removing the empty lock. It never recursively deletes entries.
+  External changes can still race with these checks. Reserve the lock
+  name and keep it out of tree copies, pruning and cleanup operations.
+- Process termination can leave a lock, with or without a marker. The
+  marker includes a process ID for diagnosis. IDs can be reused, and a
+  live owner can pause for any length of time. The library never reclaims
+  a lock based on age or process ID. To recover, stop all participants,
+  inspect the resource and lock, and remove only a confirmed abandoned
+  lock before restarting.
 
 ## Durable Writes
 
@@ -268,6 +298,7 @@ request cancel earlier CI runs for the same branch or pull request.
 | Direct stream output, positioning, descriptor ownership and cancellation | [createWriteStream](../src/operations/streams.test.ts) |
 | File digests, short reads and byte comparisons | [hash and equals](../src/operations/content.test.ts) |
 | Update ordering, callback failures and cancellation | [update and updateJson](../src/operations/update.test.ts) |
+| Interprocess exclusion, timeouts, owner changes and recovery | [withLock](../src/operations/lock.test.ts), [adapter contract](../src/adapters/contract.test.ts) |
 | Creation masks, copying, streaming writes and replacement | [mkdir](../src/operations/mkdir.test.ts), [copy](../src/operations/copy.test.ts), [write](../src/operations/write.test.ts) |
 | File and directory sync, cleanup and failures after publication | [Durable writes](../src/operations/durable.test.ts), [write finalization](../src/operations/write-finalization.test.ts) |
 | Links, patterns and deletion | [walk](../src/operations/walk.test.ts), [glob](../src/operations/glob.test.ts), [remove](../src/operations/remove.test.ts) |

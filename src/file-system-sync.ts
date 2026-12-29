@@ -16,6 +16,7 @@ import { copySync } from './operations/copy';
 import { findUpSync } from './operations/find-up';
 import { globSync } from './operations/glob';
 import { jsonReaderSync, serialize } from './operations/json';
+import { withLockSync } from './operations/lock';
 import { mkdirSync } from './operations/mkdir';
 import { moveSync } from './operations/move';
 import { chmodSync, chownSync, lchownSync } from './operations/permissions';
@@ -185,6 +186,8 @@ export function createSync(io: FileSystemAdapter, pwd: string): FileSystemSync {
     append: (file, data, options) => writeSync(io, resolve(file), data, appendOptions(options)),
     /** Update timestamps without truncating the file. */
     touch: (file, options) => touchSync(io, resolve(file), options),
+    /** Compete for the same lock as async callers without waiting on their callbacks. */
+    withLock: (file, action, options) => withLockSync(io, resolve(file), action, options),
     /** Check for a pending update before reading the resolved file. */
     update: (file, transform, options) => updateSync(io, resolve(file), transform, options),
     readJson: jsonReaderSync(read),

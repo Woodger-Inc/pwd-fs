@@ -35,6 +35,10 @@ to implement the new methods below. Only `FileSystem` adds `tail()` and
   volumes with `ENOTSUP`.
 - `WriteFinalizationError` reports the failed step and whether the caller's
   data was already published when a flush, close or cleanup failed.
+- `withLock()` coordinates callbacks on the same resource name across
+  cooperating disk processes or contexts on a single memory volume.
+  `LockOptions` controls retries and cancellation. `sync.withLock()`
+  accepts `SyncLockOptions` and makes one attempt.
 
 ### Changed
 

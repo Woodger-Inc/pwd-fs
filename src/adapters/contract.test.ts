@@ -40,6 +40,48 @@ for (const [name, create] of [
       await assert.rejects(files.read('empty', { signal: AbortSignal.abort() }), { name: 'AbortError' });
     });
 
+    it('locks a resource name across contexts, async calls and synchronous calls', async () => {
+      await using files = await create();
+      const child = files.at('state');
+      const entered = Promise.withResolvers<void>();
+      const finish = Promise.withResolvers<void>();
+      const owner = files.withLock('state/count', async () => {
+        await child.write('count', '1', { atomic: true });
+        entered.resolve();
+        await finish.promise;
+        return 1;
+      }, { parents: true });
+      const busy = {
+        code: 'ERR_FS_LOCK_BUSY', path: child.resolve('count'), lockPath: child.resolve('count.lock')
+      };
+      const fail = () => assert.fail('Unexpected concurrent owner');
+      try {
+        await Promise.race([entered.promise, owner]);
+        assert.throws(() => child.sync.withLock('./count', fail), busy);
+        await assert.rejects(files.withLock(child.resolve('count'), fail, { timeout: 0 }), busy);
+        assert.strictEqual(child.sync.withLock('other', () => 2), 2);
+      }
+      finally {
+        finish.resolve();
+        assert.strictEqual(await owner, 1);
+      }
+      assert.deepStrictEqual(child.sync.readdir(), ['count']);
+    });
+
+    it('preserves a replacement lock directory even if the adapter reuses an inode', async () => {
+      await using files = await create();
+      const replace = () => {
+        files.sync.remove('data.lock', { recursive: true });
+        files.sync.mkdir('data.lock');
+      };
+      const lost = { code: 'ERR_FS_LOCK_LOST', path: files.resolve('data') };
+      await assert.rejects(files.withLock('data', replace), lost);
+      assert.deepStrictEqual(files.sync.readdir('data.lock'), []);
+      files.sync.remove('data.lock');
+      assert.throws(() => files.sync.withLock('data', replace), lost);
+      assert.deepStrictEqual(files.sync.readdir('data.lock'), []);
+    });
+
     it('touches without truncation and appends chunks or single buffers', async () => {
       await using root = await create();
       for (const { api, files, assertError } of fileSystemCases(root)) {

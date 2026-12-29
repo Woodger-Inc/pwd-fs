@@ -20,6 +20,7 @@ import { copy } from './operations/copy';
 import { findUp } from './operations/find-up';
 import { glob } from './operations/glob';
 import { jsonReader, serialize } from './operations/json';
+import { withLock } from './operations/lock';
 import { mkdir } from './operations/mkdir';
 import { move } from './operations/move';
 import { chmod, chown, lchown } from './operations/permissions';
@@ -40,7 +41,7 @@ import { diff, snapshot } from './operations/snapshot';
 import { planChanges, syncTo } from './operations/sync';
 import { watch } from './operations/watch';
 import { checkPortability } from './operations/portability';
-import type { FileSystem, ReadOptions, TemporaryFileSystem } from './types';
+import type { FileSystem, LockOptions, ReadOptions, TemporaryFileSystem } from './types';
 
 /**
  * Create a unique directory in the system temporary directory.
@@ -281,6 +282,10 @@ export function createContext(io: FileSystemAdapter, pwd: string): FileSystem {
     /** Update timestamps without truncating the file. */
     async touch(file, options) {
       await touch(io, resolve(file), options);
+    },
+    /** Coordinate callers using the same resolved name even across process boundaries. */
+    async withLock<T>(file: string, action: () => T, options?: LockOptions): Promise<Awaited<T>> {
+      return withLock(io, resolve(file), action, options);
     },
     /** Resolve before queuing so relative and absolute spellings share a turn. */
     async update(file, transform, options) {

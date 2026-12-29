@@ -114,6 +114,7 @@ Import interfaces and option types with `import type`.
 | Create temporary directories and files | [`createTempFs`](#createtempfs), [`tempDir`](#tempdir), [`tempFile`](#tempfile) |
 | Work with a native file handle | [`open`](#open) |
 | Read and write files | [`read`](#read), [`readLines`](#readlines), [`readIfExists`](#readifexists), [`readBuffer`](#readbuffer), [`readBufferIfExists`](#readbufferifexists), [`readRange`](#readrange), [`openBlob`](#openblob), [`write`](#write), [`append`](#append), [`touch`](#touch), [`update`](#update) |
+| Coordinate writers across processes | [`withLock`](#withlock), [update ordering](#update-ordering) |
 | Stream files | [`createReadStream`](#createreadstream), [`createWriteStream`](#createwritestream), [streaming writes](#streaming-writes), [stream pipelines](#stream-pipelines) |
 | Hash and compare files | [`hash`](#hash), [`equals`](#equals), [`sameFile`](#samefile) |
 | Parse and serialize JSON | [`readJson`](#readjson), [`readJsonIfExists`](#readjsonifexists), [`writeJson`](#writejson), [`updateJson`](#updatejson) |
@@ -1263,12 +1264,88 @@ path is busy.
 The queue compares absolute path strings. Other spellings of the same file,
 hard links, symbolic links, direct writes and other processes can bypass it.
 [Atomic replacement](#atomic-writes) controls when readers see the new file.
-It provides no protection against these competing writes.
+To coordinate multiple processes, have every writer use the same
+[`withLock()`](#withlock) resource around the entire read-modify-write operation.
 
 Aborting `signal` removes a waiting call from the queue. Once a callback
 starts, cancellation waits for it to settle. A cancellation before writing
 leaves the file untouched. An ordinary write interrupted in progress can
 leave partial data.
+
+#### `withLock`
+
+`withLock<T>(path: string, action: () => T, options?: LockOptions)`
+→ `Promise<Awaited<T>>`
+
+`sync.withLock<T>(path: string, action: () => T, options?: SyncLockOptions)`
+→ `T`
+
+Pass the **resource path**. For `runs.json`, the method creates a sibling
+directory named `runs.json.lock` and holds it until `action` settles.
+The resource can be missing, and [atomic replacement](#atomic-writes)
+inside the callback keeps the lock in place.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function countRuns() {
+  await using files = await createTempFs();
+  const file = 'runs.json';
+
+  function increment() {
+    return files.withLock(file, async () => {
+      const count = await files.readJsonIfExists(file, Number) ?? 0;
+      await files.writeJson(file, count + 1, { atomic: true });
+      return count + 1;
+    }, { timeout: 3000 });
+  }
+
+  await Promise.all([increment(), increment()]);
+  console.log(await files.readJson(file)); // 2
+}
+
+countRuns().catch(console.error);
+```
+
+```text
+           Writer A                         Writer B
+              |                                |
+    Create runs.json.lock                      |
+    Add owner marker                           |
+              |                      Try to create the same name
+              v                                |
+     Read, change, write                 Already exists
+              |                                |
+              v                         Wait and retry
+    Remove marker and lock                     |
+                                               v
+                                     Acquire lock and read
+                                      Writer A's changes
+```
+
+| `LockOptions` | Default | Meaning |
+| --- | --- | --- |
+| `parents?: boolean` | `false` | Create missing parents before acquisition. They remain after release. |
+| `timeout?: number` | `5000` | Maximum wait on contention in milliseconds. A non-negative safe integer. Zero tries once. |
+| `retryInterval?: number` | `50` | Milliseconds between attempts, an integer from 1 through 2147483647. |
+| `signal?: AbortSignal` | Omitted | Stop waiting or cancel before the callback starts. |
+
+The callback runs once and its result reaches the caller after release.
+Await all protected work inside it. Once it starts, the timeout and
+signal cannot release the lock early. Pass the signal to individual
+operations if they should stop too. `sync.withLock()` tries once, accepts
+only `parents` and `signal`, and rejects a promise from its callback with
+`TypeError`. Reentering the same lock from a callback raises `ERR_FS_LOCK_BUSY`.
+
+All participating processes must use the same lock name. Ordinary writes
+and alternate paths can bypass it. Memory contexts coordinate only inside
+one volume. Acquisition order is unspecified. Callback errors trigger
+cleanup, and completed file changes remain visible.
+
+**After a crash**, a lock directory may remain. Waiting longer never
+removes someone else's lock. Stop all participants and confirm that the
+directory belongs to the abandoned operation before removing it.
+See [lock ownership and recovery](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/standards.md#cooperative-locks).
 
 ### JSON Lines
 
@@ -2557,7 +2634,7 @@ can each be visited. Following a dangling link normally raises `ENOENT`.
 `createReadStream`, `createWriteStream`, `readLines`, `tail`, `tailJsonLines`,
 `findUp`, `walk`, `watch` and `glob` accept `signal` without a concurrency setting.
 `read`, `readIfExists`, `readBuffer`, `openBlob`, `hash`, `equals`, `write`,
-`writeJson`, `update` and `updateJson` also accept a signal.
+`writeJson`, `update`, `updateJson` and `withLock` also accept a signal.
 A synchronous call can check a signal that has already been aborted, but
 cannot process a timer while it blocks the event loop.
 
@@ -2589,6 +2666,14 @@ expected cases. For an iterator, surround the loop with `try` and `catch`.
 | `ERR_FS_SYNC_INCOMPLETE` | Synchronization stopped after some entries were applied. |
 | `ERR_FS_BATCH_INCOMPLETE` | A batch stopped after completing one or more steps. See `applied`, `failed` and `cause`. |
 | `ERR_FS_UPDATE_BUSY` | A synchronous or nested update would have to wait for an active update. The error includes `path`. |
+| `ERR_FS_LOCK_BUSY` | A single attempt found the lock occupied, or a callback tried to acquire a lock it already holds. |
+| `ERR_FS_LOCK_TIMEOUT` | The wait for a lock expired before the callback started. |
+| `ERR_FS_LOCK_LOST` | The lock or owner marker was missing or replaced at release. The callback may have already changed files. |
+
+Lock errors include the absolute resource `path` and the directory
+`lockPath`. Other filesystem errors keep their native codes. If both the
+callback and release fail, `SuppressedError.suppressed` holds the callback
+failure and `SuppressedError.error` holds the release failure.
 
 This example treats only a missing configuration as optional. Invalid JSON
 and permission errors still reach the caller.
