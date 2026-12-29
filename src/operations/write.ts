@@ -5,7 +5,7 @@
 
 import type fs from 'node:fs';
 import path from 'node:path';
-import { Readable } from 'node:stream';
+import { addAbortSignal, Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { FileSystemAdapter } from '../adapters/adapter';
 import { atomicTargetMode, atomicWrite, atomicWriteSync } from '../internal/atomic-write';
@@ -60,11 +60,10 @@ export function writeReadable<T>(
   consume: (input: AsyncIterable<T>) => Promise<WriteResult>,
   signal?: AbortSignal
 ) {
-  // Let writeOptions throw the original reason for a pre-aborted signal. Passing it
-  // to pipeline as well can replace that reason with an AbortError on Node 24.8.
-  return pipeline(source, consume, {
-    signal: signal?.aborted ? undefined : signal
-  });
+  // Cancel a blocked source, but let the writer finish once publication has started.
+  // Already aborted signals reach writeOptions with their original cancellation reason.
+  if (signal && !signal.aborted) addAbortSignal(signal, source);
+  return pipeline(source, consume);
 }
 
 /** Compare encoded content on request and publish atomic writes only after closing the file. */

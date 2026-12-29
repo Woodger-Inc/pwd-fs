@@ -8,6 +8,7 @@ import type fs from 'node:fs';
 import path from 'node:path';
 import type { AdapterHandle, FileSystemAdapter } from '../adapters/adapter';
 import type { WriteData, WriteResult } from '../types';
+import { WriteFinalizationError } from '../write-finalization-error';
 import type { NativeWriteOptions } from './write-options';
 
 /** Choose a sibling path so replacement stays on the destination filesystem. */
@@ -48,6 +49,11 @@ async function writeAndClose(
   }
 }
 
+/** Preserve a failed write or publication as the primary error if cleanup also fails. */
+function cleanupFailed(file: string, result: WriteResult | undefined, cause: unknown) {
+  if (result) throw new WriteFinalizationError(file, 'cleanup', result === 'written', cause);
+}
+
 /** Compare the closed file on request. Remove it on a match or any failure before publication. */
 export async function atomicWrite(
   io: FileSystemAdapter,
@@ -60,7 +66,7 @@ export async function atomicWrite(
   const { mode, signal } = options;
   const temporary = temporaryName(file);
   const handle = await io.promises.open(temporary, 'wx', previous ?? mode);
-  let renamed = false;
+  let result: WriteResult | undefined;
 
   try {
     await writeAndClose(handle, data, previous, options);
@@ -69,18 +75,26 @@ export async function atomicWrite(
     if (matches) {
       const unchanged = await matches(temporary);
       signal?.throwIfAborted();
-      if (unchanged) return 'unchanged';
+      if (unchanged) {
+        result = 'unchanged';
+        return result;
+      }
     }
 
     if (options.flag === 'wx') await io.promises.link(temporary, file);
-    else {
-      await io.promises.rename(temporary, file);
-      renamed = true;
-    }
-    return 'written';
+    else await io.promises.rename(temporary, file);
+    result = 'written';
+    return result;
   }
   finally {
-    if (!renamed) await io.promises.rm(temporary, { force: true });
+    if (result !== 'written' || options.flag === 'wx') {
+      try {
+        await io.promises.rm(temporary, { force: true });
+      }
+      catch (cause) {
+        cleanupFailed(file, result, cause);
+      }
+    }
   }
 }
 
@@ -95,7 +109,7 @@ export function atomicWriteSync(
 ): WriteResult {
   const temporary = temporaryName(file);
   const fd = io.fs.openSync(temporary, 'wx', previous ?? mode);
-  let renamed = false;
+  let result: WriteResult | undefined;
 
   try {
     try {
@@ -107,16 +121,24 @@ export function atomicWriteSync(
     }
 
     signal?.throwIfAborted();
-    if (matches?.(temporary)) return 'unchanged';
+    if (matches?.(temporary)) {
+      result = 'unchanged';
+      return result;
+    }
     signal?.throwIfAborted();
     if (flag === 'wx') io.fs.linkSync(temporary, file);
-    else {
-      io.fs.renameSync(temporary, file);
-      renamed = true;
-    }
-    return 'written';
+    else io.fs.renameSync(temporary, file);
+    result = 'written';
+    return result;
   }
   finally {
-    if (!renamed) io.fs.rmSync(temporary, { force: true });
+    if (result !== 'written' || flag === 'wx') {
+      try {
+        io.fs.rmSync(temporary, { force: true });
+      }
+      catch (cause) {
+        cleanupFailed(file, result, cause);
+      }
+    }
   }
 }

@@ -37,6 +37,9 @@ to implement the new methods below. Only `FileSystem` adds `tail()` and
 
 ### Fixed
 
+- `WriteFinalizationError` identifies a failed temporary file cleanup after
+  exclusive publication. A late abort of a consumed `Readable` no longer
+  hides the outcome of publication.
 - Async `truncate(path)` now empties files on memory volumes when the length
   is omitted, matching the disk and synchronous interfaces.
 

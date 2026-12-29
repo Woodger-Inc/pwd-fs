@@ -103,7 +103,8 @@ an isolated set of files in a test.
 ## API Reference
 
 The package exports [`createFs`](#createfs), [`createMemoryFs`](#creatememoryfs),
-[`createTempFs`](#createtempfs) and [`bitmask`](#bitmask) at runtime.
+[`createTempFs`](#createtempfs), [`bitmask`](#bitmask) and
+[`WriteFinalizationError`](#writefinalizationerror) at runtime.
 Import interfaces and option types with `import type`.
 
 | Task | API |
@@ -1000,7 +1001,10 @@ Any existing entry, including a dangling symlink, causes `EEXIST`. A conflict
 detected up front leaves the source unread. The final hard link prevents
 overwrites even if another writer creates the destination during streaming.
 Filesystems without hard links report their native error. Exclusive creation
-cannot be combined with `ifChanged`.
+cannot be combined with `ifChanged`. If publication succeeds but removing
+the temporary name fails, [`WriteFinalizationError`](#writefinalizationerror)
+reports `published: true`. Retrying exclusive creation would encounter the
+already published file.
 
 #### `append`
 
@@ -2510,6 +2514,7 @@ expected cases. For an iterator, surround the loop with `try` and `catch`.
 | `ERR_FS_PATH_OVERLAP` | The source and destination overlap during copy, move or synchronization. The error includes `path` and `dest`. |
 | `ERR_FS_PROTECTED_PATH` | Removal or replacement would delete a protected directory. The error includes `path`. |
 | `ERR_FS_ATOMIC_TARGET` | The atomic replacement target exists and is not a regular file. The error includes `path`. |
+| `ERR_FS_WRITE_FINALIZATION` | A [write finalization error](#writefinalizationerror) whose cause has no system code. |
 | `ERR_FS_MOVE_CHANGED` | The source changed before a cross-device move could publish its copy. |
 | `ERR_FS_MOVE_INCOMPLETE` | The destination was published and source cleanup failed. |
 | `ERR_FS_SYNC_CONFLICT` | Changing the entry type requires pruning or would delete an excluded path. |
@@ -2531,6 +2536,18 @@ async function readOptionalConfig(): Promise<unknown> {
 
 readOptionalConfig().then(console.log).catch(console.error);
 ```
+
+#### `WriteFinalizationError`
+
+Check `error instanceof WriteFinalizationError` when deciding whether a
+failed call can be retried. The error carries the absolute destination
+`path`, the original `cause`, its system `code` when available and the
+failed `phase`.
+
+A `cleanup` failure has `published: true` if exclusive creation completed.
+It has `published: false` if the writer was removing a matching temporary
+file after comparison. If writing or publication already failed, the primary
+error reaches the caller even when cleanup also fails.
 
 ## License
 
