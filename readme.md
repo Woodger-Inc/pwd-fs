@@ -116,6 +116,7 @@ Import interfaces and option types with `import type`.
 | Stream files | [`createReadStream`](#createreadstream), [`createWriteStream`](#createwritestream), [streaming writes](#streaming-writes), [stream pipelines](#stream-pipelines) |
 | Hash and compare files | [`hash`](#hash), [`equals`](#equals), [`sameFile`](#samefile) |
 | Parse and serialize JSON | [`readJson`](#readjson), [`readJsonIfExists`](#readjsonifexists), [`writeJson`](#writejson), [`updateJson`](#updatejson) |
+| Process JSON Lines | [`readJsonLines`](#readjsonlines), [`writeJsonLines`](#writejsonlines), [`appendJsonLines`](#appendjsonlines) |
 | Work with directories | [`findUp`](#findup), [`mkdir`](#mkdir), [`readdir`](#readdir), [`opendir`](#opendir), [`walk`](#walk), [`glob`](#glob) |
 | Copy or move entries | [`copyInto`](#copyinto), [`copyTo`](#copyto), [`rename`](#rename), [`move`](#move) |
 | Compare or verify trees | [`snapshot`](#snapshot), [`diff`](#diff), [`manifest`](#manifest), [`verify`](#verify) |
@@ -143,7 +144,7 @@ See also [copy options](#copy-options), [link policies](#symbolic-link-policies)
   interface supports [`open`](#open), `createReadStream`, `createWriteStream`,
   [`watch`](#watch), [`openBlob`](#openblob) and [streaming writes](#streaming-writes).
 - `at`, `resolve` and `diff` return immediately on either interface. `readLines`,
-  `walk`, `watch` and asynchronous `glob` return lazy iterators. I/O errors surface
+  `readJsonLines`, `walk`, `watch` and asynchronous `glob` return lazy iterators. I/O errors surface
   as you consume them. `sync.glob` returns an array.
 - Context methods take string paths. Each relative path, including both arguments of
   a two-path operation, resolves against the calling context's `pwd`.
@@ -721,8 +722,9 @@ logBuild().catch(console.error);
 Pass a generator, an array of chunks or a Node.js `Readable` that yields
 strings or byte arrays to `write()`. The writer consumes the source once,
 in order. It encodes each string separately and writes bytes as supplied.
-It adds no separators. For JSON Lines (JSONL), include the newline in each
-record if the source does not already supply it.
+It adds no separators. For pre-serialized JSON Lines (JSONL), include the
+newline in each record. If your source yields JavaScript values, use
+[`writeJsonLines`](#writejsonlines) to serialize them and add the separators.
 
 ```ts
 import { createTempFs } from 'pwd-fs';
@@ -872,14 +874,15 @@ For a Web stream, call `blob.stream()` on the result of [`openBlob()`](#openblob
 
 #### Atomic Writes
 
-With `{ atomic: true }`, `write` and `writeJson` create a temporary file in
-the destination directory, write and close it, then rename it over the
-destination. The caller needs permission to create and rename entries there.
+With `{ atomic: true }`, `write`, `writeJson` and `writeJsonLines` create a
+temporary file in the destination directory. By default, they write and close
+it, then rename it over the destination. The caller needs permission to create
+and rename entries there.
 
 - The target must be missing or a regular file. A directory, symbolic link
   or other file type raises `ERR_FS_ATOMIC_TARGET`.
-- `write` uses replacement for `'w'` or an omitted `flag`. It also supports
-  exclusive creation with `'wx'`. Other flags raise `TypeError`.
+- `write` and `writeJsonLines` use replacement for `'w'` or an omitted `flag`.
+  They also support exclusive creation with `'wx'`. Other flags raise `TypeError`.
 - Replacement preserves existing rwx bits on POSIX. The new file has a
   different identity, so other hard links still refer to the old contents.
   Ownership and extended metadata can change.
@@ -1114,6 +1117,118 @@ Aborting `signal` removes a waiting call from the queue. Once a callback
 starts, cancellation waits for it to settle. A cancellation before writing
 leaves the file untouched. An ordinary write interrupted in progress can
 leave partial data.
+
+### JSON Lines
+
+Use [JSON Lines](https://jsonlines.org/) for logs, exported records and
+replayable event streams. Each line contains one complete JSON value.
+
+```text
+  Iterable / AsyncIterable                     readJsonLines()
+            |                                        ^
+            v                                        |
+  JSON.stringify(value)                       Optional decoder
+            |                                        ^
+            v                                        |
+         Add LF                               JSON.parse(line)
+            |                                        ^
+            v                                        |
+   writeJsonLines()   ----->  events.jsonl  ----->  Read one line
+   appendJsonLines()
+```
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function record() {
+  await using files = await createTempFs();
+  const path = 'runs/events.jsonl';
+
+  await files.writeJsonLines(path, [{ id: 1 }, { id: 2 }], {
+    parents: true, atomic: true, flag: 'wx'
+  });
+  await files.appendJsonLines(path, [{ id: 3 }]);
+
+  const ids = files.readJsonLines(path, (value, { lineNumber }) => {
+    if (value && typeof value === 'object' && 'id' in value && typeof value.id === 'number') {
+      return value.id;
+    }
+    throw new TypeError('Expected a numeric id on line ' + lineNumber);
+  }, { maxLineBytes: 64 * 1024 });
+
+  for await (const id of ids) console.log(id); // 1, 2, 3
+}
+
+record().catch(console.error);
+```
+
+#### `readJsonLines`
+
+`readJsonLines(path: string, options?: JsonLinesReadOptions)`
+→ `AsyncIterableIterator<unknown>` or `IterableIterator<unknown>` with `sync`
+
+`readJsonLines<T>(path: string, decode: JsonLineDecoder<T>, options?: JsonLinesReadOptions)`
+→ `AsyncIterableIterator<Awaited<T>>`
+
+`sync.readJsonLines<T>(path: string, decode: SyncJsonLineDecoder<T>, options?: JsonLinesReadOptions)`
+→ `IterableIterator<T>`
+
+Opens on the first iteration. Accepts LF, CRLF and a complete final value
+without a newline. An empty file yields no values. Blank lines, a byte order
+mark, invalid UTF-8 or malformed JSON raise `SyntaxError` with the absolute
+`path`, one-based `lineNumber` and original `cause`.
+
+- The optional decoder receives the parsed value and a `JsonLineInfo` object
+  with `path`, `lineNumber` and the original `line` without its line ending.
+  Async iteration awaits each decoder. Decoder errors propagate unchanged.
+- `maxLineBytes` is a positive safe integer. It limits each record in bytes,
+  excluding LF or CRLF. The reader checks unfinished lines across blocks.
+  Exceeding the limit raises `RangeError` with `path` and `lineNumber`.
+  By default a single record can grow to the runtime's memory limits.
+- `signal` requests cancellation between blocks and records. Breaking out
+  of the loop closes the file.
+
+#### `writeJsonLines`
+
+`writeJsonLines(path: string, records: Iterable<unknown> | AsyncIterable<unknown>, options?: JsonLinesWriteOptions)`
+→ `Promise<WriteResult>`
+
+`sync.writeJsonLines(path: string, records: Iterable<unknown>, options?: JsonLinesWriteOptions)`
+→ `WriteResult`
+
+Writes each input value as compact UTF-8 JSON followed by LF. The writer
+consumes the source once and waits for each write before requesting the
+next value. Pass a single value in an array. For example, `['hello']`
+writes one JSON string. Use [`write`](#write) for already encoded bytes.
+
+Supports `parents`, `mode`, `signal`, `atomic`, `flag` (`'w'` or `'wx'`) and
+`ifChanged` from [write options](#write). Conditional writes require
+`atomic: true` and the default replacement flag. See
+[exclusive creation](#atomic-writes) to publish a complete new file.
+An empty source writes an empty file.
+
+Serialization failures such as a `bigint` or circular reference raise
+`TypeError` with `path`, the input record's one-based `lineNumber` and
+`cause`. Direct writes can leave a partial file. Atomic writes discard
+incomplete output on failure.
+
+#### `appendJsonLines`
+
+`appendJsonLines(path: string, records: Iterable<unknown> | AsyncIterable<unknown>, options?: JsonLinesAppendOptions)`
+→ `Promise<WriteResult>`
+
+`sync.appendJsonLines(path: string, records: Iterable<unknown>, options?: JsonLinesAppendOptions)`
+→ `WriteResult`
+
+Uses the same encoding and input rules as `writeJsonLines`. Accepts
+`parents`, `mode` and `signal`. Creates a missing file. Before appending the
+first record to a nonempty file, it reads the last byte and supplies a
+missing LF. This requires read access. Existing records are left unvalidated.
+An empty source adds no bytes.
+
+Appends are direct. A failure can leave earlier records in place. Coordinate
+concurrent writers in the application to avoid interleaving records or
+inserting extra separators.
 
 ### Directories and Copies
 

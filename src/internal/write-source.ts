@@ -12,7 +12,7 @@ export function isChunk(value: unknown): value is WriteChunk {
 }
 
 /** Check the iterator methods without starting a one-shot source. */
-function isIterable(value: unknown) {
+export function isIterable(value: unknown) {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return false;
   return (Symbol.asyncIterator in value && typeof value[Symbol.asyncIterator] === 'function')
     || (Symbol.iterator in value && typeof value[Symbol.iterator] === 'function');

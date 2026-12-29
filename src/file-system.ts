@@ -24,6 +24,7 @@ import { mkdir } from './operations/mkdir';
 import { move } from './operations/move';
 import { chmod, chown, lchown } from './operations/permissions';
 import { bufferOptions, openBlob, readLines, textOptions } from './operations/read';
+import { jsonLinesReader } from './operations/read-json-lines';
 import { remove } from './operations/remove';
 import { createReadStream, createWriteStream } from './operations/streams';
 import { symlink } from './operations/symlink';
@@ -32,6 +33,7 @@ import { touch } from './operations/touch';
 import { update, updateJson } from './operations/update';
 import { walk } from './operations/walk';
 import { write } from './operations/write';
+import { writeJsonLines } from './operations/write-json-lines';
 import { manifest, verify } from './operations/manifest';
 import { diff, snapshot } from './operations/snapshot';
 import { planChanges, syncTo } from './operations/sync';
@@ -291,6 +293,15 @@ export function createContext(io: FileSystemAdapter, pwd: string): FileSystem {
     /** Share the text update queue for the entire JSON transformation. */
     async updateJson(file, decode, transform, options) {
       return updateJson(io, resolve(file), decode, transform, options);
+    },
+    readJsonLines: jsonLinesReader(io, resolve),
+    /** Stream compact JSON records through the file writer. */
+    async writeJsonLines(file, records, options) {
+      return writeJsonLines(io, resolve(file), records, options);
+    },
+    /** Insert a missing separator before the first new record. */
+    async appendJsonLines(file, records, options) {
+      return writeJsonLines(io, resolve(file), records, options, true);
     },
     /** Leave directory handle lifetime to the caller. */
     async opendir(dir = '.', options) {

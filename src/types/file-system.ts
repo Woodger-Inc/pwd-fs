@@ -4,7 +4,15 @@ import type { Batch, BatchOptions, BatchPlan } from './batch';
 import type { CopyOptions, CopyToOptions, MoveOptions } from './copy';
 import type { AccessMode, Directory, FileSystemPaths, FindUpOptions, MkdirOptions } from './directory';
 import type { FileSystemSync } from './file-system-sync';
-import type { Decoder, JsonUpdateOptions, JsonWriteOptions } from './json';
+import type {
+  Decoder,
+  JsonLineDecoder,
+  JsonLinesAppendOptions,
+  JsonLinesReadOptions,
+  JsonLinesWriteOptions,
+  JsonUpdateOptions,
+  JsonWriteOptions
+} from './json';
 import type {
   EqualsOptions,
   HashOptions,
@@ -223,6 +231,30 @@ export interface FileSystem extends FileSystemPaths {
     decode: Decoder<T>,
     transform: Updater<Awaited<T>>,
     options?: JsonUpdateOptions
+  ): Promise<WriteResult>;
+
+  /** Parse one JSON value per line. Errors include the path and one-based line number. */
+  readJsonLines(path: string, options?: JsonLinesReadOptions): AsyncIterableIterator<unknown>;
+
+  /** Pass each parsed record and its source location to a decoder. */
+  readJsonLines<T>(
+    path: string,
+    decode: JsonLineDecoder<T>,
+    options?: JsonLinesReadOptions
+  ): AsyncIterableIterator<Awaited<T>>;
+
+  /** Write compact UTF-8 JSON records with a final LF after each value. */
+  writeJsonLines(
+    path: string,
+    records: Iterable<unknown> | AsyncIterable<unknown>,
+    options?: JsonLinesWriteOptions
+  ): Promise<WriteResult>;
+
+  /** Separate the first new record from any unterminated final line. */
+  appendJsonLines(
+    path: string,
+    records: Iterable<unknown> | AsyncIterable<unknown>,
+    options?: JsonLinesAppendOptions
   ): Promise<WriteResult>;
 
   /** Open a directory for incremental reading. The caller owns the handle. */

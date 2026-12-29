@@ -117,6 +117,39 @@ for (const [name, create] of [
       assert.strictEqual(dir.readSync(), null);
     });
 
+    it('publishes JSON Lines once and compares subsequent output in blocks', async () => {
+      await using root = await create();
+      for (const { files, api, assertError } of fileSystemCases(root)) {
+        const path = api + '/events.jsonl';
+        const records = [{ id: 1 }, 'a\nb', false, null, [1, 2]];
+        const create = { atomic: true, flag: 'wx', parents: true } as const;
+        assert.strictEqual(await files.writeJsonLines(path, records, create), 'written');
+        await assertError(() => files.writeJsonLines(path, [], create), { code: 'EEXIST' });
+        const options = { atomic: true, ifChanged: true };
+        const inode = (await files.stat(path)).ino;
+        assert.strictEqual(await files.writeJsonLines(path, records, options), 'unchanged');
+        assert.strictEqual((await files.stat(path)).ino, inode);
+        assert.deepStrictEqual(await Array.fromAsync(files.readJsonLines(path)), records);
+        assert.strictEqual(await files.writeJsonLines(path, [], options), 'written');
+        assert.deepStrictEqual(await Array.fromAsync(files.readJsonLines(path)), []);
+        assert.deepStrictEqual(await files.readdir(api), ['events.jsonl']);
+      }
+    });
+
+    it('separates appended JSON values even after a missing final LF', async () => {
+      await using root = await create();
+      for (const { files, api } of fileSystemCases(root)) {
+        const name = api + '/events.jsonl';
+        await files.appendJsonLines(name, [true], { parents: true });
+        await files.appendJsonLines(name, [null, 42]);
+        await files.append(name, '"π"');
+        await files.appendJsonLines(name, []);
+        assert.strictEqual(await files.read(name), 'true\nnull\n42\n"π"');
+        await files.appendJsonLines(name, [{ id: 1 }]);
+        assert.strictEqual(await files.read(name), 'true\nnull\n42\n"π"\n{"id":1}\n');
+      }
+    });
+
     it('streams bytes across block boundaries and preserves identical atomic targets', async () => {
       await using files = await create();
       const bytes = Buffer.alloc(65537, 0x61);

@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import type fs from 'node:fs';
 import path from 'node:path';
 import type { AdapterHandle, FileSystemAdapter } from '../adapters/adapter';
-import type { WriteChunk, WriteData, WriteResult } from '../types';
+import type { WriteData, WriteResult } from '../types';
 import type { NativeWriteOptions } from './write-options';
 
 /** Choose a sibling path so replacement stays on the destination filesystem. */
@@ -45,23 +45,6 @@ async function writeAndClose(
   }
   finally {
     await handle.close();
-  }
-}
-
-/** Restore the target mode on the temporary file and close the descriptor even on failure. */
-function writeAndCloseSync(
-  io: FileSystemAdapter,
-  fd: number,
-  data: WriteChunk,
-  previous: number | undefined,
-  encoding?: BufferEncoding
-) {
-  try {
-    io.fs.writeFileSync(fd, data, { encoding });
-    if (previous !== undefined) io.fs.fchmodSync(fd, previous);
-  }
-  finally {
-    io.fs.closeSync(fd);
   }
 }
 
@@ -105,23 +88,33 @@ export async function atomicWrite(
 export function atomicWriteSync(
   io: FileSystemAdapter,
   file: string,
-  data: WriteChunk,
+  write: (fd: number) => void,
   previous: number | undefined,
-  { mode, encoding, signal, flag }: NativeWriteOptions
-) {
+  { mode, signal, flag }: NativeWriteOptions,
+  matches?: (temporary: string) => boolean
+): WriteResult {
   const temporary = temporaryName(file);
   const fd = io.fs.openSync(temporary, 'wx', previous ?? mode);
   let renamed = false;
 
   try {
-    writeAndCloseSync(io, fd, data, previous, encoding);
+    try {
+      write(fd);
+      if (previous !== undefined) io.fs.fchmodSync(fd, previous);
+    }
+    finally {
+      io.fs.closeSync(fd);
+    }
 
+    signal?.throwIfAborted();
+    if (matches?.(temporary)) return 'unchanged';
     signal?.throwIfAborted();
     if (flag === 'wx') io.fs.linkSync(temporary, file);
     else {
       io.fs.renameSync(temporary, file);
       renamed = true;
     }
+    return 'written';
   }
   finally {
     if (!renamed) io.fs.rmSync(temporary, { force: true });

@@ -20,6 +20,7 @@ import { mkdirSync } from './operations/mkdir';
 import { moveSync } from './operations/move';
 import { chmodSync, chownSync, lchownSync } from './operations/permissions';
 import { bufferOptions, readLinesSync, textOptions } from './operations/read';
+import { jsonLinesReaderSync } from './operations/read-json-lines';
 import { removeSync } from './operations/remove';
 import { symlinkSync } from './operations/symlink';
 import { tempFileSync } from './operations/temp-file';
@@ -27,6 +28,7 @@ import { touchSync } from './operations/touch';
 import { updateJsonSync, updateSync } from './operations/update';
 import { walkSync } from './operations/walk';
 import { writeSync } from './operations/write';
+import { writeJsonLinesSync } from './operations/write-json-lines';
 import { manifestSync, verifySync } from './operations/manifest';
 import { diff, snapshotSync } from './operations/snapshot';
 import { planChangesSync, syncToSync } from './operations/sync';
@@ -195,6 +197,15 @@ export function createSync(io: FileSystemAdapter, pwd: string): FileSystemSync {
     /** Keep decoding and replacement in the same synchronous operation. */
     updateJson(file, decode, transform, options) {
       return updateJsonSync(io, resolve(file), decode, transform, options);
+    },
+    readJsonLines: jsonLinesReaderSync(io, resolve),
+    /** Stream compact JSON records through the file writer. */
+    writeJsonLines(file, records, options) {
+      return writeJsonLinesSync(io, resolve(file), records, options);
+    },
+    /** Insert a missing separator before the first new record. */
+    appendJsonLines(file, records, options) {
+      return writeJsonLinesSync(io, resolve(file), records, options, true);
     },
     /** Leave directory handle lifetime to the caller. */
     opendir: (dir = '.', options) => fs.opendirSync(resolve(dir), options),

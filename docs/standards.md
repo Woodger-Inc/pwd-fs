@@ -59,7 +59,7 @@ on POSIX systems. They apply to both asynchronous and synchronous calls.
 | Operation | Default request for a new entry | Explicit option |
 | --- | --- | --- |
 | [`mkdir`](../readme.md#mkdir) | `0o777` for each missing directory | `umask` sets the final bits to `0o777 & ~umask`. Existing directories keep their modes. |
-| [`write`](../readme.md#write), `writeJson`, `append` and `touch` | `0o666` | `mode` changes the creation request. It leaves the permissions of an existing regular file intact. |
+| [`write`](../readme.md#write), `writeJson`, `append`, `touch` and [JSON Lines writers](../readme.md#json-lines) | `0o666` | `mode` changes the creation request. It leaves the permissions of an existing regular file intact. |
 | [`copyTo`](../readme.md#copyto) and `copyInto` | Each regular file or directory's own `source.mode & 0o777` | `umask` sets the final bits to `source.mode & 0o777 & ~umask`. |
 
 By default, the OS applies its creation rules, including the process
@@ -85,9 +85,9 @@ See [Node.js file modes](https://nodejs.org/docs/latest-v24.x/api/fs.html#file-m
 | --- | --- |
 | Ordinary `write` | Writes directly to the target. Interruption can leave partial contents. |
 | Atomic replacement with `atomic: true` and the default flag | Creates an exclusive sibling file, writes and closes it, then renames it over the destination. A final symlink or other non-regular target raises `ERR_FS_ATOMIC_TARGET`. |
-| `write` with `atomic: true, flag: 'wx'` | Publishes the closed sibling with a [hard link](https://man7.org/linux/man-pages/man2/link.2.html) and removes the temporary name. Existing entries cause `EEXIST`, including concurrent creations. Unsupported filesystems report the link error. |
+| `write` or `writeJsonLines` with `atomic: true, flag: 'wx'` | Publishes the closed sibling with a [hard link](https://man7.org/linux/man-pages/man2/link.2.html) and removes the temporary name. Existing entries cause `EEXIST`, including concurrent creations. Unsupported filesystems report the link error. |
 | [Streaming `write`](../readme.md#streaming-writes) | Writes each chunk before requesting the next. Ordinary writes may leave a partial file on failure. Atomic writes publish only after the source finishes successfully. |
-| Either writer with `ifChanged: true` | Compares encoded bytes. An identical file keeps its identity and modification time. Another writer can change it after the comparison. [Streaming inputs](../readme.md#conditional-streaming-writes) require `atomic: true` and a temporary file for the full output. Without it, the call raises `TypeError` before iteration. |
+| `write`, `writeJson` or `writeJsonLines` with `ifChanged: true` | Compares encoded bytes. An identical file keeps its identity and modification time. Another writer can change it after the comparison. [Streaming inputs](../readme.md#conditional-streaming-writes) require `atomic: true` and a temporary file for the full output. Without it, the call raises `TypeError` before iteration. |
 | Copy with `overwrite: true` | Removes the old target before copying the new entry. Failure can leave a partial tree. |
 | `rename` | Uses the native operation. Moving between filesystems can fail with `EXDEV`. |
 | [`move`](../readme.md#move) | Only `EXDEV` triggers staging beside the destination. Source removal follows publication. A cleanup failure reports both paths and the cause. |
@@ -120,6 +120,15 @@ Only `ENOENT` from the filesystem counts as missing for `*IfExists`
 methods and `remove` with `force: true`. Permission errors, `ENOTDIR`,
 malformed JSON and decoder failures propagate. Cancellation via
 `AbortSignal` can stop further work. Completed changes remain on disk.
+
+## JSON Lines
+
+The [JSON Lines format](https://jsonlines.org/) uses UTF-8 and one valid
+JSON value per line. Both writers emit LF on every platform. The reader
+accepts CRLF and a complete final value without LF. A blank line, invalid
+UTF-8, a BOM or an incomplete value fails at that record. The optional
+byte limit excludes the line ending. [Appending](../readme.md#appendjsonlines)
+can supply a missing separator. It provides no locking or rollback.
 
 ## Traversal and Links
 

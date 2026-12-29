@@ -22,6 +22,9 @@ to implement the new methods below.
   `readRange()`, `readBufferIfExists()` and `opendir()`.
 - `isSymlink()`, `lstatIfExists()`, `lutimes()` and `lchown()` inspect or
   change the entry itself, including dangling symbolic links.
+- `readJsonLines()`, `writeJsonLines()` and `appendJsonLines()` process UTF-8
+  JSON records incrementally on both interfaces. Readers support typed
+  decoders, byte limits and line numbers in diagnostics.
 
 ### Changed
 

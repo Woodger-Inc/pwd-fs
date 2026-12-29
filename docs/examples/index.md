@@ -8,6 +8,8 @@
   output, copies assets and stages a manifest in a temporary directory.
 - [Stream Pipelines](../../readme.md#stream-pipelines) connects `createReadStream()`
   to gzip and writes the compressed file atomically.
+- [JSON Lines](../../readme.md#json-lines) records events, appends more
+  and validates each value during replay.
 - [Directory Snapshots](../../readme.md#snapshot) and [Verification](../../readme.md#verify)
   compare build outputs and detect unexpected files.
 - [Preview and Apply](../../readme.md#planchanges) synchronizes two contexts

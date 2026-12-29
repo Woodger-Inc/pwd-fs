@@ -16,6 +16,8 @@ since 4.3.0. For upgrades from 3.x, start with the
 - `size()` and [`sameFile()`](../readme.md#samefile) inspect the target.
   `lstatIfExists()`, `isSymlink()`, `lutimes()` and `lchown()` work with
   the final entry itself.
+- [JSON Lines](../readme.md#json-lines) supports incremental reading, writing
+  and appending with a decoder and an optional byte limit on input lines.
 
 ## Implemented in 4.3.1
 
@@ -126,8 +128,8 @@ These proposals need separate design decisions and have no target release.
 
 ### Other Operations Under Consideration
 
-- Consider `readJsonLines()`, `writeJsonLines()` and `tail()`
-  for processing large files. Define how to handle incomplete records.
+- Consider `tail()` for growing files. Define how to handle incomplete
+  records and file rotation.
 - Specify how `deduplicate()` would verify identical content and how
   `lock()` would handle abandoned locks on each supported platform.
 
