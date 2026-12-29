@@ -7,14 +7,39 @@ import { addAbortListener } from 'node:events';
 import type fs from 'node:fs';
 import path from 'node:path';
 import type { FileSystemAdapter } from '../adapters/adapter';
-import { contains } from '../internal/paths';
-import { traverseSync } from '../internal/traversal';
+import { contains, ifPresentSync } from '../internal/paths';
+import { descend } from '../internal/traversal';
 import type { WatchEvent, WatchOptions } from '../types';
 
 type Result = IteratorResult<WatchEvent, undefined>;
 interface Reader {
   resolve(result: Result): void;
   reject(error: unknown): void;
+}
+
+/** Check links before native registration. Retain completed directories only for this scan. */
+function checkWatchTree(io: FileSystemAdapter, root: string, signal?: AbortSignal) {
+  const checked = new Set<string>();
+
+  function visit(file: string, parents: readonly fs.BigIntStats[]) {
+    signal?.throwIfAborted();
+    const stats = ifPresentSync(() => io.fs.statSync(file, { bigint: true }));
+    if (!stats?.isDirectory()) return;
+
+    // Check each link via the restricted adapter, even when its target was visited earlier.
+    const key = stats.dev.toString() + ':' + stats.ino.toString();
+    if (checked.has(key)) return;
+    const ancestors = descend({ path: file, depth: parents.length, stats }, parents);
+    const entries = ifPresentSync(() => io.fs.readdirSync(file, { withFileTypes: true }));
+    if (!entries) return;
+    for (const entry of entries) {
+      if (entry.isDirectory() || entry.isSymbolicLink()) visit(path.join(file, entry.name), ancestors);
+    }
+    signal?.throwIfAborted();
+    checked.add(key);
+  }
+
+  visit(root, []);
 }
 
 /** Subscribe on the first next() and let return() close even an outstanding next(). */
@@ -93,9 +118,7 @@ export function watch(
     }
     // Native recursive watchers can subscribe to a link's target. Keep registration
     // synchronous so watchChanges can take its baseline immediately afterwards.
-    if (recursive && io.boundary) {
-      traverseSync(io, root, { symlinks: 'follow', ...(signal && { signal }) }, { ignoreMissing: true });
-    }
+    if (recursive && io.boundary) checkWatchTree(io, root, signal);
     watcher = io.fs.watch(root, { recursive }, receive);
     watcher.once('error', finish);
     watcher.once('close', () => finish());

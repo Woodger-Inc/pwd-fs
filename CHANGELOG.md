@@ -63,6 +63,8 @@ to implement the new methods below. Only `FileSystem` adds `tail()`,
 
 - Disk contexts now load without initializing `memfs`. The first call to
   `createMemoryFs()` loads the dependency synchronously.
+- Starting a restricted recursive watcher skips individual checks of regular
+  files and scans each linked directory once per subscription.
 
 ### Fixed
 

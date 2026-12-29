@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it, type TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { createTempFs, type ChangeWatcher, type WatchChangesOptions } from '../index';
+import { createFs, createTempFs, type ChangeWatcher, type WatchChangesOptions } from '../index';
 
 /** Deliver platform-independent notification sequences without relying on OS coalescing. */
 function simulate(t: TestContext) {
@@ -20,6 +20,42 @@ function simulate(t: TestContext) {
 }
 
 describe('FileSystem.watch', { timeout: 5000 }, () => {
+  it('checks each directory once per restricted subscription and skips regular file lookups', async t => {
+    await using base = await createTempFs();
+    base.sync.write('project/data/file', 'data', { parents: true });
+    base.sync.symlink('project/data', 'project/alias');
+    const { open } = simulate(t);
+    const stat = t.mock.method(fs, 'lstatSync');
+    const list = t.mock.method(fs, 'readdirSync');
+    const project = createFs(base.resolve('project'), { restricted: true });
+    const watcher = project.watch('.', { recursive: true });
+    const first = watcher.next();
+    try {
+      assert.strictEqual(open.mock.callCount(), 1);
+      assert.strictEqual(list.mock.callCount(), 2);
+      assert(!stat.mock.calls.some(call => path.basename(String(call.arguments[0])) === 'file'));
+    }
+    finally {
+      await watcher.return?.();
+      await first;
+    }
+
+    base.sync.mkdir('outside');
+    base.sync.symlink('outside', 'project/data/outside');
+    await assert.rejects(project.watch('.', { recursive: true }).next(), { code: 'ERR_FS_OUTSIDE_ROOT' });
+    assert.strictEqual(open.mock.callCount(), 1);
+  });
+
+  it('rejects cycles through directory links before registering a restricted watcher', async t => {
+    await using base = await createTempFs();
+    base.sync.mkdir('nested');
+    base.sync.symlink('.', 'nested/parent');
+    const { open } = simulate(t);
+    const project = createFs(base.pwd, { restricted: true });
+    await assert.rejects(project.watch('.', { recursive: true }).next(), { code: 'ELOOP' });
+    assert.strictEqual(open.mock.callCount(), 0);
+  });
+
   it('subscribes lazily, reports context paths and flags ambiguous or dropped events', async t => {
     await using root = await createTempFs();
     root.sync.mkdir('nested');

@@ -72,8 +72,10 @@ external target text. Following that link is still subject to the boundary.
 `findUp` includes the root and stops there. Restricted `glob` checks each
 literal search prefix and traverses descendants without following directory
 links. Starting a recursive watcher checks the tree synchronously because
-native registration can follow links. The check covers links present at
-registration. The host controls later notifications.
+native registration can follow links. The check uses directory entry types
+to skip regular files and validates each link before reusing a directory
+already scanned during this registration. Each new subscription checks the
+tree again. The host controls later notifications.
 
 **This mode prevents accidental path escapes.** It cannot isolate untrusted
 code. Checks and system calls are separate. Other writers can replace a
