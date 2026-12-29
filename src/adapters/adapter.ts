@@ -10,15 +10,16 @@ import type { FileSystem, FileSystemPaths, WriteData } from '../types';
 
 type SyncMethods =
   | 'accessSync' | 'chmodSync' | 'chownSync' | 'closeSync' | 'copyFileSync'
-  | 'fchmodSync' | 'fstatSync' | 'linkSync' | 'lstatSync' | 'mkdtempDisposableSync'
+  | 'fchmodSync' | 'fstatSync' | 'lchownSync' | 'linkSync' | 'lstatSync' | 'lutimesSync'
+  | 'mkdtempDisposableSync' | 'opendirSync'
   | 'openAsBlob' | 'openSync' | 'readdirSync' | 'readFileSync' | 'readlinkSync'
   | 'readSync' | 'rmSync'
   | 'statSync' | 'symlinkSync' | 'truncateSync' | 'unlinkSync'
   | 'utimesSync' | 'watch' | 'writeFileSync';
 
 type AsyncMethods =
-  | 'access' | 'chmod' | 'chown' | 'copyFile' | 'link' | 'lstat'
-  | 'mkdtempDisposable' | 'readdir' | 'readFile' | 'readlink'
+  | 'access' | 'chmod' | 'chown' | 'copyFile' | 'lchown' | 'link' | 'lstat' | 'lutimes'
+  | 'mkdtempDisposable' | 'opendir' | 'readdir' | 'readFile' | 'readlink'
   | 'rm' | 'stat' | 'symlink'
   | 'truncate' | 'unlink' | 'utimes';
 

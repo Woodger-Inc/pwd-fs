@@ -1,9 +1,9 @@
-import type { Stats, StatsFs, TimeLike } from 'node:fs';
+import type { Dir, OpenDirOptions, Stats, StatsFs, TimeLike } from 'node:fs';
 import type { Batch, BatchOptions, BatchPlanSync } from './batch';
 import type { CopyOptions, CopyToOptions, MoveOptions } from './copy';
 import type { AccessMode, Directory, FileSystemPaths, FindUpOptions, MkdirOptions } from './directory';
 import type { JsonUpdateOptions, JsonWriteOptions, SyncDecoder } from './json';
-import type { EqualsOptions, HashOptions, ReadOptions } from './read';
+import type { EqualsOptions, HashOptions, ReadOptions, ReadRangeOptions } from './read';
 import type {
   DirectorySnapshot,
   Manifest,
@@ -23,7 +23,15 @@ import type {
   WalkEntry,
   WalkOptions
 } from './traversal';
-import type { SyncUpdater, UpdateOptions, WriteChunk, WriteOptions, WriteResult } from './write';
+import type {
+  AppendOptions,
+  SyncUpdater,
+  TouchOptions,
+  UpdateOptions,
+  WriteChunk,
+  WriteOptions,
+  WriteResult
+} from './write';
 
 /** An immutable directory context with blocking I/O. Failures throw synchronously. */
 export interface FileSystemSync extends FileSystemPaths {
@@ -84,6 +92,9 @@ export interface FileSystemSync extends FileSystemPaths {
   /** Set access and modification times using Dates or Unix seconds. */
   utimes(path: string, atime: TimeLike, mtime: TimeLike): void;
 
+  /** Set timestamps on the entry itself, including a symbolic link. */
+  lutimes(path: string, atime: TimeLike, mtime: TimeLike): void;
+
   /** Follow links and return false only for ENOENT. Other errors propagate. */
   exists(path: string): boolean;
 
@@ -99,6 +110,12 @@ export interface FileSystemSync extends FileSystemPaths {
   /** Follow links and return undefined only for ENOENT. */
   statIfExists(path: string): Stats | undefined;
 
+  /** Return the target size in bytes, following symbolic links. */
+  size(path: string): number;
+
+  /** Compare device and inode after following links. Missing targets return false. */
+  sameFile(left: string, right: string): boolean;
+
   /** Whether the target is a regular file. Missing targets return false. */
   isFile(path: string): boolean;
 
@@ -107,6 +124,12 @@ export interface FileSystemSync extends FileSystemPaths {
 
   /** Return metadata for the entry itself, including a dangling link. */
   lstat(path: string): Stats;
+
+  /** Inspect the entry itself. Only ENOENT returns undefined. */
+  lstatIfExists(path: string): Stats | undefined;
+
+  /** Recognize dangling symbolic links. Missing entries return false. */
+  isSymlink(path: string): boolean;
 
   /** Read the entire file as text. The default encoding is UTF-8. */
   read(path: string, options?: BufferEncoding | ReadOptions): string;
@@ -120,6 +143,12 @@ export interface FileSystemSync extends FileSystemPaths {
   /** Read the entire file as raw bytes. */
   readBuffer(path: string, options?: Omit<ReadOptions, 'encoding'>): Buffer;
 
+  /** Read raw bytes or return undefined for ENOENT. */
+  readBufferIfExists(path: string, options?: Omit<ReadOptions, 'encoding'>): Buffer | undefined;
+
+  /** Read a byte range. Stop at EOF without padding the result. */
+  readRange(path: string, options: ReadRangeOptions): Buffer;
+
   /** Hash a file in blocks. Pass an algorithm name or options. Defaults to SHA-256 in hex. */
   hash(path: string, options?: string | HashOptions): string;
 
@@ -128,6 +157,12 @@ export interface FileSystemSync extends FileSystemPaths {
 
   /** Write text or bytes. Return 'unchanged' only when ifChanged skips an identical file. */
   write(path: string, data: WriteChunk, options?: WriteOptions): WriteResult;
+
+  /** Append to an existing file or create it. */
+  append(path: string, data: WriteChunk, options?: AppendOptions): WriteResult;
+
+  /** Update both timestamps or create an empty file. Preserve existing contents. */
+  touch(path: string, options?: TouchOptions): void;
 
   /** Transform existing text synchronously. A pending update raises ERR_FS_UPDATE_BUSY. */
   update(path: string, transform: SyncUpdater<string>, options?: UpdateOptions): WriteResult;
@@ -154,6 +189,9 @@ export interface FileSystemSync extends FileSystemPaths {
     transform: SyncUpdater<T>,
     options?: JsonUpdateOptions
   ): WriteResult;
+
+  /** Open a directory for incremental reading. The caller owns the handle. */
+  opendir(path?: string, options?: OpenDirOptions): Dir;
 
   /** List immediate entry names in pwd or the specified directory. Defaults to UTF-8. */
   readdir(path?: string, options?: { encoding?: BufferEncoding }): string[];
@@ -202,6 +240,9 @@ export interface FileSystemSync extends FileSystemPaths {
    * existence.
    */
   chown(path: string, options?: ChownOptions): void;
+
+  /** Set ownership on the entry itself. Windows only checks that the entry exists. */
+  lchown(path: string, options?: Pick<ChownOptions, 'uid' | 'gid'>): void;
 
   /** Create a link at `path`. Resolve both `target` and `path` against `pwd`. */
   symlink(target: string, path: string): void;

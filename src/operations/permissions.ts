@@ -77,3 +77,23 @@ export function chownSync(io: FileSystemAdapter, file: string, options: ChownOpt
     )
   });
 }
+
+/** Preserve omitted IDs from the link itself, even when its target is missing. */
+export async function lchown(
+  io: FileSystemAdapter,
+  file: string,
+  { uid, gid }: Pick<ChownOptions, 'uid' | 'gid'> = {}
+) {
+  const stats = await io.promises.lstat(file);
+  if (process.platform !== 'win32') await io.promises.lchown(file, uid ?? stats.uid, gid ?? stats.gid);
+}
+
+/** Windows checks existence just as it does for chown. */
+export function lchownSync(
+  io: FileSystemAdapter,
+  file: string,
+  { uid, gid }: Pick<ChownOptions, 'uid' | 'gid'> = {}
+) {
+  const stats = io.fs.lstatSync(file);
+  if (process.platform !== 'win32') io.fs.lchownSync(file, uid ?? stats.uid, gid ?? stats.gid);
+}

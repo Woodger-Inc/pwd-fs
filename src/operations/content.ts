@@ -3,11 +3,12 @@
  * Only EOF ends a partial block, so unequal read sizes never shift a comparison.
  */
 
+import { constants } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import type { BigIntStats } from 'node:fs';
 import type { AdapterHandle, FileSystemAdapter } from '../adapters/adapter';
 import { openSync } from '../internal/open-sync';
-import type { EqualsOptions, HashOptions } from '../types';
+import type { EqualsOptions, HashOptions, ReadRangeOptions } from '../types';
 
 const blockSize = 64 * 1024;
 
@@ -24,11 +25,17 @@ function settings(options: string | HashOptions) {
 }
 
 /** Fill a block across short reads and expose only the initialized bytes. */
-async function readBlock(handle: AdapterHandle, buffer: Buffer, signal?: AbortSignal) {
+async function readBlock(
+  handle: AdapterHandle,
+  buffer: Buffer,
+  signal?: AbortSignal,
+  position?: number
+) {
   let offset = 0;
   while (offset < buffer.length) {
     signal?.throwIfAborted();
-    const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, null);
+    const at = position === undefined ? null : position + offset;
+    const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, at);
     if (bytesRead === 0) break;
     offset += bytesRead;
   }
@@ -37,11 +44,18 @@ async function readBlock(handle: AdapterHandle, buffer: Buffer, signal?: AbortSi
 }
 
 /** Keep blocking reads aligned at the same byte boundaries as asynchronous reads. */
-function readBlockSync(io: FileSystemAdapter, fd: number, buffer: Buffer, signal?: AbortSignal) {
+function readBlockSync(
+  io: FileSystemAdapter,
+  fd: number,
+  buffer: Buffer,
+  signal?: AbortSignal,
+  position?: number
+) {
   let offset = 0;
   while (offset < buffer.length) {
     signal?.throwIfAborted();
-    const length = io.fs.readSync(fd, buffer, offset, buffer.length - offset, null);
+    const at = position === undefined ? null : position + offset;
+    const length = io.fs.readSync(fd, buffer, offset, buffer.length - offset, at);
     if (length === 0) break;
     offset += length;
   }
@@ -129,4 +143,35 @@ export function equalsSync(
     if (!block.equals(readBlockSync(io, second.fd, rightBuffer, signal))) return false;
     if (block.length < blockSize) return true;
   }
+}
+
+/** Validate byte positions before opening the file or allocating a buffer. */
+function range({ offset = 0, length, signal }: ReadRangeOptions) {
+  signal?.throwIfAborted();
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length < 0
+    || length > constants.MAX_LENGTH || !Number.isSafeInteger(offset + length)) {
+    throw new RangeError('Expected a valid non-negative byte offset and length');
+  }
+  return { offset, length, signal };
+}
+
+/** Limit large allocations to the bytes available on the opened file. */
+function rangeBuffer(offset: number, length: number, size?: number) {
+  return Buffer.alloc(size === undefined ? length : Math.max(0, Math.min(length, size - offset)));
+}
+
+/** Read a positional slice without allocating a buffer for the preceding bytes. */
+export async function readRange(io: FileSystemAdapter, file: string, options: ReadRangeOptions) {
+  const { offset, length, signal } = range(options);
+  await using handle = await io.promises.open(file, 'r');
+  const size = length > blockSize ? (await handle.stat()).size : undefined;
+  return await readBlock(handle, rangeBuffer(offset, length, size), signal, offset);
+}
+
+/** Close the descriptor even on short reads, cancellation and allocation errors. */
+export function readRangeSync(io: FileSystemAdapter, file: string, options: ReadRangeOptions) {
+  const { offset, length, signal } = range(options);
+  using handle = openSync(io, file, 'r');
+  const size = length > blockSize ? io.fs.fstatSync(handle.fd).size : undefined;
+  return readBlockSync(io, handle.fd, rangeBuffer(offset, length, size), signal, offset);
 }

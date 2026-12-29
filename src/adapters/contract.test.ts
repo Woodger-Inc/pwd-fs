@@ -3,6 +3,7 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { describe, it } from 'node:test';
 import { createMemoryFs, createTempFs } from '../index';
+import { fileSystemCases } from '../test-utils';
 
 // Exercise the public API through the same workflows on both kinds of storage.
 for (const [name, create] of [
@@ -37,6 +38,83 @@ for (const [name, create] of [
       await assert.rejects(files.readJsonIfExists('empty'), SyntaxError);
       assert.throws(() => files.sync.write('empty', 'x', { flag: 'wx' }), { code: 'EEXIST' });
       await assert.rejects(files.read('empty', { signal: AbortSignal.abort() }), { name: 'AbortError' });
+    });
+
+    it('touches without truncation and appends chunks or single buffers', async () => {
+      await using root = await create();
+      for (const { api, files, assertError } of fileSystemCases(root)) {
+        const log = path.join(api, 'log');
+        await assertError(() => files.touch(log), { code: 'ENOENT' });
+        await files.touch(log, { parents: true, mode: 0o600 });
+        assert.deepStrictEqual(await files.readBufferIfExists(log), Buffer.alloc(0));
+        await files.append(log, Buffer.from([0xff]));
+        await root.append(log, ['ø', new Uint8Array([2])]);
+        await files.utimes(log, 100, 100);
+        await files.touch(log);
+        assert.ok((await files.stat(log)).mtimeMs > 100000);
+        assert.strictEqual(await files.size(log), 4);
+        assert.deepStrictEqual(await files.readBufferIfExists(log), Buffer.from([255, 195, 184, 2]));
+      }
+    });
+
+    it('reads byte ranges up to EOF and preserves errors on optional reads', async () => {
+      await using root = await create();
+      root.sync.write('file', 'aπbc');
+      for (const { files, assertError } of fileSystemCases(root)) {
+        const slice = (length: number, offset = 0) => files.readRange('file', { length, offset });
+        assert.deepStrictEqual(await files.readRange('file', { length: 1 }), Buffer.from('a'));
+        assert.deepStrictEqual(await slice(2, 1), Buffer.from('π'));
+        assert.deepStrictEqual(await slice(8, 3), Buffer.from('bc'));
+        assert.deepStrictEqual(await slice(1000000, 4), Buffer.from('c'));
+        assert.deepStrictEqual(await slice(2, 99), Buffer.alloc(0));
+        assert.deepStrictEqual(await slice(0), Buffer.alloc(0));
+        await assertError(() => slice(-1), { name: 'RangeError' });
+        await assertError(() => slice(1, 0.5), { name: 'RangeError' });
+        await assertError(() => slice(1, Number.MAX_SAFE_INTEGER), { name: 'RangeError' });
+        assert.strictEqual(await files.readBufferIfExists('missing'), undefined);
+        const signal = AbortSignal.abort();
+        await assertError(() => files.readRange('file', { length: 1, signal }), { name: 'AbortError' });
+        await assertError(() => files.readBufferIfExists('missing', { signal }), { name: 'AbortError' });
+      }
+    });
+
+    it('distinguishes file identity, equal contents and dangling links', async () => {
+      await using root = await create();
+      for (const { api, files, assertError } of fileSystemCases(root)) {
+        const src = files.at(api);
+        await src.append('original', 'same', { parents: true });
+        await src.write('copy', 'same');
+        await src.link('original', 'hard');
+        await src.symlink('original', 'alias');
+        assert.strictEqual(await src.sameFile('original', 'copy'), false);
+        assert.strictEqual(await src.sameFile('alias', 'hard'), true);
+        assert.strictEqual(await src.isSymlink('hard'), false);
+        if (process.platform !== 'win32') {
+          await src.utimes('original', 200, 200);
+          await src.lutimes('alias', 100, 100);
+          assert.strictEqual((await src.lstat('alias')).mtimeMs, 100000);
+          assert.strictEqual((await src.stat('alias')).mtimeMs, 200000);
+        }
+        await src.remove('original');
+        assert.strictEqual(await src.sameFile('alias', 'hard'), false);
+        assert.strictEqual(await src.isSymlink('alias'), true);
+        assert.strictEqual(await src.isSymlink('original'), false);
+        assert.strictEqual((await src.lstatIfExists('alias'))?.isSymbolicLink(), true);
+        assert.strictEqual(await src.lstatIfExists('original'), undefined);
+        await src.lchown('alias');
+        await assertError(() => src.lchown('missing'), { code: 'ENOENT' });
+      }
+    });
+
+    it('opens a directory relative to the context for incremental reads', async () => {
+      await using root = await create();
+      root.sync.write('sub/data', '', { parents: true });
+      const names = [];
+      for await (const entry of await root.at('sub').opendir()) names.push(entry.name);
+      assert.deepStrictEqual(names, ['data']);
+      using dir = root.sync.opendir('sub', { bufferSize: 1 });
+      assert.strictEqual(dir.readSync()?.name, 'data');
+      assert.strictEqual(dir.readSync(), null);
     });
 
     it('streams bytes across block boundaries and preserves identical atomic targets', async () => {

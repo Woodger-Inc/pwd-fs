@@ -57,3 +57,15 @@ export interface EqualsOptions {
   /** Request cancellation before opening files or between reads. */
   signal?: AbortSignal;
 }
+
+/** Read at most length bytes from a zero-based position without decoding them. */
+export interface ReadRangeOptions {
+  /** Position of the first byte. Defaults to zero. */
+  offset?: number;
+
+  /** Maximum number of bytes to return. */
+  length: number;
+
+  /** Request cancellation before opening the file or between reads. */
+  signal?: AbortSignal;
+}

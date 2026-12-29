@@ -4,6 +4,19 @@ The [4.3.1 release notes](../CHANGELOG.md#431---2026-12-22) cover the changes
 since 4.3.0. For upgrades from 3.x, start with the
 [4.0 migration guide](./migration-3-to-4.md).
 
+## Implemented Since 4.3.1
+
+- Disk contexts load `memfs` only when the application first calls
+  [`createMemoryFs()`](../readme.md#creatememoryfs).
+- [Atomic creation](../readme.md#atomic-writes) publishes a complete file
+  under a new name and fails if a concurrent writer takes that name first.
+- [`append()`](../readme.md#append), [`touch()`](../readme.md#touch),
+  `readBufferIfExists()`, [`readRange()`](../readme.md#readrange) and
+  [`opendir()`](../readme.md#opendir) cover common file and directory work.
+- `size()` and [`sameFile()`](../readme.md#samefile) inspect the target.
+  `lstatIfExists()`, `isSymlink()`, `lutimes()` and `lchown()` work with
+  the final entry itself.
+
 ## Implemented in 4.3.1
 
 ### Filesystem Adapters
@@ -113,12 +126,8 @@ These proposals need separate design decisions and have no target release.
 
 ### Other Operations Under Consideration
 
-- Evaluate `opendir()`, `lutimes()` and `lchown()` for callers that need
-  direct access to directory handles and symbolic link metadata.
-- Consider `readJsonLines()`, `writeJsonLines()`, `readRange()` and `tail()`
+- Consider `readJsonLines()`, `writeJsonLines()` and `tail()`
   for processing large files. Define how to handle incomplete records.
-- Evaluate helpers such as `touch()`, `size()` and `append()` against the
-  existing API. [`write()`](../readme.md#write) already supports `flag: 'a'`.
 - Specify how `deduplicate()` would verify identical content and how
   `lock()` would handle abandoned locks on each supported platform.
 

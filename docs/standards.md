@@ -59,7 +59,7 @@ on POSIX systems. They apply to both asynchronous and synchronous calls.
 | Operation | Default request for a new entry | Explicit option |
 | --- | --- | --- |
 | [`mkdir`](../readme.md#mkdir) | `0o777` for each missing directory | `umask` sets the final bits to `0o777 & ~umask`. Existing directories keep their modes. |
-| [`write`](../readme.md#write) and `writeJson` | `0o666` | `mode` changes the creation request. It leaves the permissions of an existing regular file intact. |
+| [`write`](../readme.md#write), `writeJson`, `append` and `touch` | `0o666` | `mode` changes the creation request. It leaves the permissions of an existing regular file intact. |
 | [`copyTo`](../readme.md#copyto) and `copyInto` | Each regular file or directory's own `source.mode & 0o777` | `umask` sets the final bits to `source.mode & 0o777 & ~umask`. |
 
 By default, the OS applies its creation rules, including the process
@@ -76,7 +76,7 @@ See [creation permissions](../readme.md#creation-permissions) for more examples.
 
 Copying does not guarantee preservation of ownership, special mode bits,
 ACLs or extended attributes. On Windows, permissions follow native rules.
-`chmod` has limited support and `chown` only checks that the entry exists.
+`chmod` has limited support. Both `chown` and `lchown` only check that the entry exists.
 See [Node.js file modes](https://nodejs.org/docs/latest-v24.x/api/fs.html#file-modes).
 
 ## Replacement and Failure
@@ -130,6 +130,9 @@ an entry at visit time. Its `type` is `file`, `directory`, `symlink` or
 whether `walk` and copies preserve links (the default), skip them or follow
 their targets. Following a cycle in the current directory chain raises
 `ELOOP`. `stat` follows links and `lstat` inspects the link itself.
+`lstatIfExists`, `isSymlink`, `lutimes` and `lchown` also operate on the
+final entry. `sameFile` follows links and compares the device and inode
+of each target, which can change between the two lookups.
 
 Use `/` in patterns on all platforms. The matching base depends on the operation.
 

@@ -112,22 +112,22 @@ Import interfaces and option types with `import type`.
 | Create an isolated filesystem in memory | [`createMemoryFs`](#creatememoryfs) |
 | Create temporary directories and files | [`createTempFs`](#createtempfs), [`tempDir`](#tempdir), [`tempFile`](#tempfile) |
 | Work with a native file handle | [`open`](#open) |
-| Read and write files | [`read`](#read), [`readLines`](#readlines), [`readIfExists`](#readifexists), [`readBuffer`](#readbuffer), [`openBlob`](#openblob), [`write`](#write), [`update`](#update) |
+| Read and write files | [`read`](#read), [`readLines`](#readlines), [`readIfExists`](#readifexists), [`readBuffer`](#readbuffer), [`readBufferIfExists`](#readbufferifexists), [`readRange`](#readrange), [`openBlob`](#openblob), [`write`](#write), [`append`](#append), [`touch`](#touch), [`update`](#update) |
 | Stream files | [`createReadStream`](#createreadstream), [`createWriteStream`](#createwritestream), [streaming writes](#streaming-writes), [stream pipelines](#stream-pipelines) |
-| Hash and compare files | [`hash`](#hash), [`equals`](#equals) |
+| Hash and compare files | [`hash`](#hash), [`equals`](#equals), [`sameFile`](#samefile) |
 | Parse and serialize JSON | [`readJson`](#readjson), [`readJsonIfExists`](#readjsonifexists), [`writeJson`](#writejson), [`updateJson`](#updatejson) |
-| Work with directories | [`findUp`](#findup), [`mkdir`](#mkdir), [`readdir`](#readdir), [`walk`](#walk), [`glob`](#glob) |
+| Work with directories | [`findUp`](#findup), [`mkdir`](#mkdir), [`readdir`](#readdir), [`opendir`](#opendir), [`walk`](#walk), [`glob`](#glob) |
 | Copy or move entries | [`copyInto`](#copyinto), [`copyTo`](#copyto), [`rename`](#rename), [`move`](#move) |
 | Compare or verify trees | [`snapshot`](#snapshot), [`diff`](#diff), [`manifest`](#manifest), [`verify`](#verify) |
 | Synchronize directories | [`planChanges`](#planchanges), [`syncTo`](#syncto) |
 | Preview and apply related operations | [`batch`](#batch) |
 | Monitor changes and check filenames | [`watch`](#watch), [`checkPortability`](#checkportability) |
-| Manage file length, timestamps, hard links and capacity | [`truncate`](#truncate), [`utimes`](#utimes), [`link`](#link), [`statfs`](#statfs) |
+| Manage file length, timestamps, hard links and capacity | [`truncate`](#truncate), [`utimes`](#utimes), [`lutimes`](#lutimes), [`link`](#link), [`statfs`](#statfs) |
 | Delete entries | [`remove`](#remove), [`emptyDir`](#emptydir) |
-| Check access and metadata | [`exists`](#exists), [`access`](#access), [`stat`](#stat), [`statIfExists`](#statifexists), [`lstat`](#lstat) |
-| Identify a file or directory | [`isFile`](#isfile), [`isDirectory`](#isdirectory) |
+| Check access and metadata | [`exists`](#exists), [`access`](#access), [`stat`](#stat), [`statIfExists`](#statifexists), [`size`](#size), [`lstat`](#lstat), [`lstatIfExists`](#lstatifexists) |
+| Identify a file or directory | [`isFile`](#isfile), [`isDirectory`](#isdirectory), [`isSymlink`](#issymlink) |
 | Work with symbolic links | [`symlink`](#symlink), [`readlink`](#readlink), [`realpath`](#realpath) |
-| Manage permissions | [`chmod`](#chmod), [`chown`](#chown), [`bitmask`](#bitmask) |
+| Manage permissions | [`chmod`](#chmod), [`chown`](#chown), [`lchown`](#lchown), [`bitmask`](#bitmask) |
 
 See also [copy options](#copy-options), [link policies](#symbolic-link-policies),
 [concurrency and cancellation](#concurrency-and-cancellation) and
@@ -470,6 +470,29 @@ async function readSample() {
 }
 
 readSample().catch(console.error);
+```
+
+#### `readBufferIfExists`
+
+`readBufferIfExists(path: string, options?: Omit<ReadOptions, 'encoding'>)`
+→ `Promise<Buffer | undefined>` or `Buffer | undefined` with `sync`
+
+Accepts the same options as [`readBuffer`](#readbuffer). An empty file
+returns a zero-length buffer. Only `ENOENT` returns `undefined`.
+
+#### `readRange`
+
+`readRange(path: string, options: ReadRangeOptions)`
+→ `Promise<Buffer>` or `Buffer` with `sync`
+
+Reads up to `length` bytes starting at `offset` (default `0`). Both values
+must be non-negative safe integers, as must their sum. Pass `signal` to
+request cancellation. The result ends at EOF and can be empty. The method
+opens the file even for a zero-length request.
+
+```ts
+const header = await fs.readRange('image.png', { length: 8 });
+const chunk = await fs.readRange('image.png', { offset: 8, length: 4 });
 ```
 
 #### `createReadStream`
@@ -895,6 +918,33 @@ overwrites even if another writer creates the destination during streaming.
 Filesystems without hard links report their native error. Exclusive creation
 cannot be combined with `ifChanged`.
 
+#### `append`
+
+`append(path: string, data: WriteData, options?: AppendOptions)`
+→ `Promise<WriteResult>`
+
+`sync.append(path: string, data: WriteChunk, options?: AppendOptions)`
+→ `WriteResult`
+
+Equivalent to [`write`](#write) with `flag: 'a'`. Accepts `parents`, `mode`,
+`encoding` and `signal`. Creates a missing file and returns `'written'` on
+success. Supply your own separators. Partial output can remain on failure
+and concurrent writers can interleave chunks.
+
+#### `touch`
+
+`touch(path: string, options?: TouchOptions)` → `Promise<void>` or `void` with `sync`
+
+Sets access and modification times to the current time, following symbolic
+links. Existing bytes and permissions stay intact. A missing path becomes
+an empty file. Set `parents: true` to create missing directories or `mode`
+to request creation permissions for the file.
+
+```ts
+await fs.touch('logs/build.log', { parents: true, mode: 0o600 });
+await fs.append('logs/build.log', 'started\n');
+```
+
 #### `update`
 
 `update(path: string, transform: Updater<string>, options?: UpdateOptions)`
@@ -1111,6 +1161,25 @@ regular file at the requested path raises `EEXIST`.
 The OS applies its normal creation permissions by default. On POSIX,
 `MkdirOptions.umask` overrides the process mask for **every newly created directory**.
 See [creation permissions](#creation-permissions).
+
+#### `opendir`
+
+`opendir(path?: string, options?: OpenDirOptions)`
+→ `Promise<Dir>` or `Dir` with `sync`
+
+Opens the selected directory (default `pwd`) for incremental reading.
+Accepts Node.js directory options `encoding`, `bufferSize` and `recursive`.
+Async iteration closes the handle on exit. Close it yourself when reading
+entries manually, or use `using` with a blocking handle.
+
+```ts
+for await (const entry of await fs.opendir('src')) {
+  if (entry.isFile()) console.log(entry.name);
+}
+
+using directory = fs.sync.opendir('src');
+const first = directory.readSync(); // Dirent or null
+```
 
 #### `readdir`
 
@@ -1423,6 +1492,22 @@ in bytes and [`bitmask(stats.mode)`](#bitmask) for its permission bits.
 Follows links like [`stat`](#stat). Returns `undefined` only for `ENOENT`,
 including a missing link target. Other filesystem errors propagate.
 
+#### `size`
+
+`size(path: string)` → `Promise<number>` or `number` with `sync`
+
+Returns [`stat(path)`](#stat)'s size in bytes. Follows symbolic links.
+A missing target raises `ENOENT`. Directory sizes depend on the filesystem.
+
+#### `sameFile`
+
+`sameFile(left: string, right: string)` → `Promise<boolean>` or `boolean` with `sync`
+
+Follows symbolic links and compares device and inode numbers using bigint
+statistics. Hard links to one file return `true`. Separate copies with
+identical bytes return `false`. Use [`equals`](#equals) to compare contents.
+A missing target on either side returns `false`. Other errors propagate.
+
 #### `isFile`
 
 `isFile(path: string)` → `Promise<boolean>` or `boolean` with `sync`
@@ -1444,6 +1529,20 @@ another file type returns `false`. Other filesystem errors propagate.
 Inspects the final directory entry itself. For a symbolic link,
 `stats.isSymbolicLink()` is `true` even if the link's target is missing.
 A missing entry still raises `ENOENT`.
+
+#### `lstatIfExists`
+
+`lstatIfExists(path: string)` → `Promise<Stats | undefined>` or `Stats | undefined` with `sync`
+
+Returns the same metadata as [`lstat`](#lstat), including for a dangling
+link. Only a missing entry (`ENOENT`) returns `undefined`.
+
+#### `isSymlink`
+
+`isSymlink(path: string)` → `Promise<boolean>` or `boolean` with `sync`
+
+Returns `true` for a symbolic link even when its target is missing.
+A missing entry or another file type returns `false`.
 
 #### `statfs`
 
@@ -1494,6 +1593,15 @@ async function editFile() {
 
 editFile().catch(console.error);
 ```
+
+#### `lutimes`
+
+`lutimes(path: string, atime: TimeLike, mtime: TimeLike)`
+→ `Promise<void>` or `void` with `sync`
+
+Accepts the same timestamps as [`utimes`](#utimes). Sets them on the final
+entry itself, leaving a symbolic link's target untouched. Filesystem errors
+propagate when link timestamps cannot be changed.
 
 #### `symlink`
 
@@ -1585,6 +1693,15 @@ group.
 `PermissionOptions` extends [`TraversalOptions`](#concurrency-and-cancellation).
 `ChownOptions` adds `uid` and `gid`. Neither method accepts `'preserve'`
 for `symlinks`.
+
+#### `lchown`
+
+`lchown(path: string, options?: Pick<ChownOptions, 'uid' | 'gid'>)`
+→ `Promise<void>` or `void` with `sync`
+
+Changes ownership of one entry, including a dangling symbolic link.
+Omitted IDs keep their current values. Windows only checks that the
+entry exists.
 
 #### `bitmask`
 

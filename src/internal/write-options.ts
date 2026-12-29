@@ -3,7 +3,7 @@
  * A shared options object may contain fields outside the TypeScript interface.
  */
 
-import type { JsonWriteOptions, WriteOptions } from '../types';
+import type { AppendOptions, JsonWriteOptions, WriteOptions } from '../types';
 
 /** Reject incompatible flags and check cancellation before creating parent directories. */
 export function writeOptions(options: WriteOptions) {
@@ -23,4 +23,10 @@ export type NativeWriteOptions = ReturnType<typeof writeOptions>['native'];
 export function jsonWriteOptions(options: JsonWriteOptions): WriteOptions {
   const { atomic = false, parents = false, ifChanged = false, mode = 0o666, signal } = options;
   return { atomic, parents, ifChanged, mode, ...(signal && { signal }) };
+}
+
+/** Only accept settings that leave the destination open for append. */
+export function appendOptions(options: AppendOptions = {}): WriteOptions {
+  const { parents = false, mode = 0o666, encoding = 'utf8', signal } = options;
+  return { flag: 'a', parents, mode, encoding, ...(signal && { signal }) };
 }

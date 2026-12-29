@@ -66,3 +66,9 @@ export interface WriteOptions {
   /** Request cancellation. An interrupted ordinary write can leave partial data. */
   signal?: AbortSignal;
 }
+
+/** Settings for appending one or more chunks without replacing the file. */
+export type AppendOptions = Pick<WriteOptions, 'parents' | 'mode' | 'encoding' | 'signal'>;
+
+/** Creation settings used when touching a missing path. */
+export type TouchOptions = Pick<WriteOptions, 'parents' | 'mode'>;

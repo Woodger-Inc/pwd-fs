@@ -12,22 +12,23 @@ import { nodeAdapter } from './adapters/node';
 import { createSync } from './file-system-sync';
 import { targetIn } from './internal/copy-paths';
 import { ignoreMissing, isMissing, temporaryPrefix } from './internal/paths';
-import { jsonWriteOptions } from './internal/write-options';
+import { appendOptions, jsonWriteOptions } from './internal/write-options';
 import { accessMode } from './operations/access';
 import { batch } from './operations/batch';
-import { equals, hash } from './operations/content';
+import { equals, hash, readRange } from './operations/content';
 import { copy } from './operations/copy';
 import { findUp } from './operations/find-up';
 import { glob } from './operations/glob';
 import { jsonReader, serialize } from './operations/json';
 import { mkdir } from './operations/mkdir';
 import { move } from './operations/move';
-import { chmod, chown } from './operations/permissions';
+import { chmod, chown, lchown } from './operations/permissions';
 import { bufferOptions, openBlob, readLines, textOptions } from './operations/read';
 import { remove } from './operations/remove';
 import { createReadStream, createWriteStream } from './operations/streams';
 import { symlink } from './operations/symlink';
 import { tempFile } from './operations/temp-file';
+import { touch } from './operations/touch';
 import { update, updateJson } from './operations/update';
 import { walk } from './operations/walk';
 import { write } from './operations/write';
@@ -165,6 +166,10 @@ export function createContext(io: FileSystemAdapter, pwd: string): FileSystem {
     async utimes(file, atime, mtime) {
       await fs.utimes(resolve(file), atime, mtime);
     },
+    /** Set timestamps without following the final link. */
+    async lutimes(file, atime, mtime) {
+      await fs.lutimes(resolve(file), atime, mtime);
+    },
     /** Distinguish a missing target from an access failure. */
     async exists(file) {
       try {
@@ -185,6 +190,18 @@ export function createContext(io: FileSystemAdapter, pwd: string): FileSystem {
       return fs.stat(resolve(file));
     },
     statIfExists,
+    /** Read the byte length of the target. */
+    async size(file) {
+      return (await fs.stat(resolve(file))).size;
+    },
+    /** Keep full precision for device and inode numbers. */
+    async sameFile(left, right) {
+      const [a, b] = await Promise.all([
+        fs.stat(resolve(left), { bigint: true }).catch(ignoreMissing),
+        fs.stat(resolve(right), { bigint: true }).catch(ignoreMissing)
+      ]);
+      return !!a && !!b && a.dev === b.dev && a.ino === b.ino;
+    },
     /** Report false for a missing target while propagating permission errors. */
     async isFile(file) {
       return (await statIfExists(file))?.isFile() ?? false;
@@ -196,6 +213,14 @@ export function createContext(io: FileSystemAdapter, pwd: string): FileSystem {
     /** Inspect the last entry even when a link target is missing. */
     async lstat(file) {
       return fs.lstat(resolve(file));
+    },
+    /** Inspect an optional entry without following it. */
+    async lstatIfExists(file) {
+      return fs.lstat(resolve(file)).catch(ignoreMissing);
+    },
+    /** Include links with missing targets. */
+    async isSymlink(file) {
+      return (await files.lstatIfExists(file))?.isSymbolicLink() ?? false;
     },
     /** Resolve the path once and transfer ownership of the native handle to the caller. */
     async open(file, flags, mode) {
@@ -214,6 +239,15 @@ export function createContext(io: FileSystemAdapter, pwd: string): FileSystem {
     /** Force a binary result regardless of text defaults. */
     async readBuffer(file, options) {
       return fs.readFile(resolve(file), bufferOptions(options));
+    },
+    /** Keep cancellation distinct from a missing file. */
+    async readBufferIfExists(file, options) {
+      options?.signal?.throwIfAborted();
+      return fs.readFile(resolve(file), bufferOptions(options)).catch(ignoreMissing);
+    },
+    /** Read only the requested bytes. */
+    async readRange(file, options) {
+      return readRange(io, resolve(file), options);
     },
     /** Return the stream immediately so the caller can attach an error handler. */
     createReadStream: (file, options) => createReadStream(io, resolve(file), options),
@@ -235,6 +269,14 @@ export function createContext(io: FileSystemAdapter, pwd: string): FileSystem {
     async write(file, data, options) {
       return write(io, resolve(file), data, options);
     },
+    /** Reuse the writer with the append flag fixed. */
+    async append(file, data, options) {
+      return write(io, resolve(file), data, appendOptions(options));
+    },
+    /** Update timestamps without truncating the file. */
+    async touch(file, options) {
+      await touch(io, resolve(file), options);
+    },
     /** Resolve before queuing so relative and absolute spellings share a turn. */
     async update(file, transform, options) {
       return update(io, resolve(file), transform, options);
@@ -249,6 +291,10 @@ export function createContext(io: FileSystemAdapter, pwd: string): FileSystem {
     /** Share the text update queue for the entire JSON transformation. */
     async updateJson(file, decode, transform, options) {
       return updateJson(io, resolve(file), decode, transform, options);
+    },
+    /** Leave directory handle lifetime to the caller. */
+    async opendir(dir = '.', options) {
+      return fs.opendir(resolve(dir), options);
     },
     readdir,
     /** Keep the iteration root separate from the base for returned paths. */
@@ -294,6 +340,10 @@ export function createContext(io: FileSystemAdapter, pwd: string): FileSystem {
     /** Keep omitted user and group IDs available for per-entry resolution. */
     async chown(file, options) {
       await chown(io, resolve(file), options);
+    },
+    /** Preserve unspecified IDs on the named entry. */
+    async lchown(file, options) {
+      await lchown(io, resolve(file), options);
     },
     /** Resolve the target from pwd even when the link lives in a subdirectory. */
     async symlink(target, link) {

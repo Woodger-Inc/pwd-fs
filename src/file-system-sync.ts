@@ -8,21 +8,22 @@ import path from 'node:path';
 import { bindResolver, type FileSystemAdapter } from './adapters/adapter';
 import { targetIn } from './internal/copy-paths';
 import { ifPresentSync, isMissing, temporaryPrefix } from './internal/paths';
-import { jsonWriteOptions } from './internal/write-options';
+import { appendOptions, jsonWriteOptions } from './internal/write-options';
 import { accessMode } from './operations/access';
 import { batchSync } from './operations/batch';
-import { equalsSync, hashSync } from './operations/content';
+import { equalsSync, hashSync, readRangeSync } from './operations/content';
 import { copySync } from './operations/copy';
 import { findUpSync } from './operations/find-up';
 import { globSync } from './operations/glob';
 import { jsonReaderSync, serialize } from './operations/json';
 import { mkdirSync } from './operations/mkdir';
 import { moveSync } from './operations/move';
-import { chmodSync, chownSync } from './operations/permissions';
+import { chmodSync, chownSync, lchownSync } from './operations/permissions';
 import { bufferOptions, readLinesSync, textOptions } from './operations/read';
 import { removeSync } from './operations/remove';
 import { symlinkSync } from './operations/symlink';
 import { tempFileSync } from './operations/temp-file';
+import { touchSync } from './operations/touch';
 import { updateJsonSync, updateSync } from './operations/update';
 import { walkSync } from './operations/walk';
 import { writeSync } from './operations/write';
@@ -118,6 +119,8 @@ export function createSync(io: FileSystemAdapter, pwd: string): FileSystemSync {
     truncate: (file, length) => fs.truncateSync(resolve(file), length),
     /** Apply both timestamps to the resolved path. */
     utimes: (file, atime, mtime) => fs.utimesSync(resolve(file), atime, mtime),
+    /** Set timestamps without following the final link. */
+    lutimes: (file, atime, mtime) => fs.lutimesSync(resolve(file), atime, mtime),
     /** Distinguish a missing target from an access failure. */
     exists(file) {
       try {
@@ -134,12 +137,24 @@ export function createSync(io: FileSystemAdapter, pwd: string): FileSystemSync {
     /** Resolve the target of the final link for metadata queries. */
     stat: file => fs.statSync(resolve(file)),
     statIfExists,
+    /** Read the byte length of the target. */
+    size: file => fs.statSync(resolve(file)).size,
+    /** Keep full precision for device and inode numbers. */
+    sameFile(left, right) {
+      const a = ifPresentSync(() => fs.statSync(resolve(left), { bigint: true }));
+      const b = ifPresentSync(() => fs.statSync(resolve(right), { bigint: true }));
+      return !!a && !!b && a.dev === b.dev && a.ino === b.ino;
+    },
     /** Report false for a missing target while propagating permission errors. */
     isFile: file => statIfExists(file)?.isFile() ?? false,
     /** Classify a followed target even when the last component is a link. */
     isDirectory: file => statIfExists(file)?.isDirectory() ?? false,
     /** Inspect the last entry even when a link target is missing. */
     lstat: file => fs.lstatSync(resolve(file)),
+    /** Inspect an optional entry without following it. */
+    lstatIfExists: file => ifPresentSync(() => fs.lstatSync(resolve(file))),
+    /** Include links with missing targets. */
+    isSymlink: file => files.lstatIfExists(file)?.isSymbolicLink() ?? false,
     read,
     /** Let the iterator open and close the file as the caller consumes lines. */
     readLines: (file, options) => readLinesSync(io, resolve(file), options),
@@ -150,12 +165,24 @@ export function createSync(io: FileSystemAdapter, pwd: string): FileSystemSync {
       settings.signal?.throwIfAborted();
       return fs.readFileSync(resolve(file), settings);
     },
+    /** Keep cancellation distinct from a missing file. */
+    readBufferIfExists(file, options) {
+      const settings = bufferOptions(options);
+      settings.signal?.throwIfAborted();
+      return ifPresentSync(() => fs.readFileSync(resolve(file), settings));
+    },
+    /** Read only the requested bytes. */
+    readRange: (file, options) => readRangeSync(io, resolve(file), options),
     /** Hash the bytes of the resolved file without decoding its contents. */
     hash: (file, options) => hashSync(io, resolve(file), options),
     /** Resolve both files against this working directory. */
     equals: (left, right, options) => equalsSync(io, resolve(left), resolve(right), options),
     /** Pass the final path to the writer so temporary files share its parent. */
     write: (file, data, options) => writeSync(io, resolve(file), data, options),
+    /** Reuse the writer with the append flag fixed. */
+    append: (file, data, options) => writeSync(io, resolve(file), data, appendOptions(options)),
+    /** Update timestamps without truncating the file. */
+    touch: (file, options) => touchSync(io, resolve(file), options),
     /** Check for a pending update before reading the resolved file. */
     update: (file, transform, options) => updateSync(io, resolve(file), transform, options),
     readJson: jsonReaderSync(read),
@@ -169,6 +196,8 @@ export function createSync(io: FileSystemAdapter, pwd: string): FileSystemSync {
     updateJson(file, decode, transform, options) {
       return updateJsonSync(io, resolve(file), decode, transform, options);
     },
+    /** Leave directory handle lifetime to the caller. */
+    opendir: (dir = '.', options) => fs.opendirSync(resolve(dir), options),
     readdir,
     /** Keep the iteration root separate from the base for returned paths. */
     walk: (dir = '.', options) => walkSync(io, pwd, resolve(dir), options),
@@ -198,6 +227,8 @@ export function createSync(io: FileSystemAdapter, pwd: string): FileSystemSync {
     chmod: (file, mode, options) => chmodSync(io, resolve(file), mode, options),
     /** Keep omitted user and group IDs available for per-entry resolution. */
     chown: (file, options) => chownSync(io, resolve(file), options),
+    /** Preserve unspecified IDs on the named entry. */
+    lchown: (file, options) => lchownSync(io, resolve(file), options),
     /** Resolve the target from pwd even when the link lives in a subdirectory. */
     symlink: (target, link) => symlinkSync(io, resolve(target), resolve(link)),
     /** Return the stored link text even if it is relative or dangling. */

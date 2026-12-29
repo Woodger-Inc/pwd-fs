@@ -11,10 +11,17 @@ dates correspond to the commits referenced by those tags.
 
 ## [Unreleased]
 
+Custom implementations and mocks of `FileSystem` and `FileSystemSync` need
+to implement the new methods below.
+
 ### Added
 
 - `write()` and `sync.write()` now support `atomic: true` with `flag: 'wx'`.
   Exclusive publication requires hard links and preserves concurrent creations.
+- Both interfaces now provide `append()`, `touch()`, `size()`, `sameFile()`,
+  `readRange()`, `readBufferIfExists()` and `opendir()`.
+- `isSymlink()`, `lstatIfExists()`, `lutimes()` and `lchown()` inspect or
+  change the entry itself, including dangling symbolic links.
 
 ### Changed
 
