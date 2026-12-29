@@ -40,6 +40,7 @@ for (const [name, create] of [
         const dest = path.join(api, 'asset');
         await files.copyTo('empty', dest, { atomic: true, parents: true });
         assert.strictEqual(await out.size('asset'), 0);
+        assert.strictEqual((await out.stat('asset')).nlink, 1);
         await assertError(() => files.copyInto('asset', out, { atomic: true }), { code: 'EEXIST' });
         await out.link('asset', 'previous');
         await files.copyInto('asset', out, { atomic: true, overwrite: true });

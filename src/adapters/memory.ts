@@ -144,6 +144,14 @@ export function createMemoryAdapter(root: string): FileSystemAdapter {
   const sync = fs satisfies Methods<Sync> as unknown as Sync;
   const promises = fs.promises satisfies Methods<Async> as unknown as Async;
 
+  // memfs rm drops the temporary name after exclusive publication but leaves nlink too high.
+  const rmSync: SyncApi['rmSync'] = (file, options) => {
+    if (!options?.recursive && ifPresentSync(() => sync.lstatSync(file))?.isFile()) {
+      return sync.unlinkSync(file);
+    }
+    sync.rmSync(file, options);
+  };
+
   const readFileSync = ((file: string, options?: BufferEncoding | ReadOptions) => {
     return fs.readFileSync(file, readSettings(options));
   }) as SyncApi['readFileSync'];
@@ -164,6 +172,7 @@ export function createMemoryAdapter(root: string): FileSystemAdapter {
       realpathSync,
       renameSync: (source, dest) => renameEntry(fs, source, dest),
       rmdirSync: dir => removeDirectory(fs, dir),
+      rmSync,
       statfsSync,
       writeFileSync(file, data, options) {
         if (typeof options === 'string') return sync.writeFileSync(file, data, options);
@@ -183,6 +192,7 @@ export function createMemoryAdapter(root: string): FileSystemAdapter {
       realpath: async (file, options) => realpathSync(file, options),
       rename: async (source, dest) => renameEntry(fs, source, dest),
       rmdir: async dir => removeDirectory(fs, dir),
+      rm: async (file, options) => rmSync(file, options),
       statfs: async file => statfsSync(file),
       // An explicit undefined confuses the memfs callback overload.
       truncate: (file, length = 0) => promises.truncate(file, length),

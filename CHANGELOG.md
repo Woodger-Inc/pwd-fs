@@ -80,6 +80,9 @@ The minimum Node.js version remains 24.8.0. If you implement or mock
 - `WriteFinalizationError` identifies a failed temporary file cleanup after
   exclusive publication. A late abort of a consumed `Readable` no longer
   hides the outcome of publication.
+- On memory volumes, exclusive atomic writes and copies now report the
+  correct link count after cleanup. This keeps eligible files visible to
+  `planDeduplication()`.
 - Async `truncate(path)` now empties files on memory volumes when the length
   is omitted, matching the disk and synchronous interfaces.
 
