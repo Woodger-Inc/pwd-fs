@@ -4,8 +4,9 @@
  */
 
 import { createReadStream, createWriteStream, type GlobOptionsWithFileTypes } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
-import { memfs, type IFs } from 'memfs';
+import type { IFs } from 'memfs';
 import { ifPresentSync } from '../internal/paths';
 import { isChunk } from '../internal/write-source';
 import type { ReadOptions } from '../types';
@@ -117,6 +118,8 @@ function handleOpener(fs: IFs): AsyncApi['open'] {
 
 /** Keep the differences in native overloads and memfs declarations at the adapter boundary. */
 export function createMemoryAdapter(root: string): FileSystemAdapter {
+  // Keep the factory synchronous without loading memfs for disk-only callers.
+  const { memfs } = createRequire(__filename)('memfs') as typeof import('memfs');
   const { fs } = memfs();
   const mkdirSync = directoryCreator(fs);
   const open = handleOpener(fs);

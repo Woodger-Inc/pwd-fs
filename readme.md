@@ -182,6 +182,8 @@ console.log(output.pwd === project.at('dist').pwd);   // true
 `createMemoryFs(initial?: MemoryFiles)` → `FileSystem`
 
 Creates a private filesystem backed by [memfs](https://github.com/streamich/memfs).
+The package installs `memfs` as a dependency and loads it on the first
+call to `createMemoryFs()`.
 Each call starts with an empty volume. Use the same application function
 with a disk context in production and a memory context in tests.
 

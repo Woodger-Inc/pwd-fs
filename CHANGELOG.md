@@ -11,6 +11,11 @@ dates correspond to the commits referenced by those tags.
 
 ## [Unreleased]
 
+### Changed
+
+- Disk contexts now load without initializing `memfs`. The first call to
+  `createMemoryFs()` loads the dependency synchronously.
+
 ## [4.3.1] - 2026-12-22
 
 The minimum Node.js version remains 24.8.0. Existing `createFs()` and
