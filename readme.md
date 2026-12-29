@@ -909,9 +909,10 @@ default flag creates or truncates the file.
   cancellation can leave a partial file, including an incomplete last record.
   Use [atomic writes](#atomic-writes) to publish only a completed file.
   A continuous stream must finish before atomic replacement can occur.
-- `write()` takes ownership of a Node.js `Readable` as soon as you pass it in.
-  It handles stream errors and destroys the source on failure or cancellation,
-  even if the signal was already aborted. For a custom async iterator, a
+- `write()`, `append()`, `writeJsonLines()` and `appendJsonLines()` take
+  ownership of a Node.js `Readable` as soon as you pass it in. They handle
+  stream errors and destroy the source on failure or cancellation, even if
+  the destination leaves `root` or the signal was already aborted. For a custom async iterator, a
   pending `next()` can delay cancellation. Pass the same signal to the
   producer and use it to cancel any pending reads.
 

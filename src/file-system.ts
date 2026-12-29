@@ -14,6 +14,7 @@ import { createSync } from './file-system-sync';
 import { targetIn } from './internal/copy-paths';
 import { ignoreMissing, isMissing, temporaryPrefix } from './internal/paths';
 import { appendOptions, jsonWriteOptions } from './internal/write-options';
+import { withWriteSource } from './internal/write-source';
 import { accessMode } from './operations/access';
 import { batch } from './operations/batch';
 import { equals, hash, readRange } from './operations/content';
@@ -300,11 +301,11 @@ export function createContext(io: FileSystemAdapter, pwd: string): FileSystem {
     },
     /** Pass the final path to the writer so temporary files share its parent. */
     async write(file, data, options) {
-      return write(io, resolve(file), data, options);
+      return withWriteSource(data, options?.signal, () => write(io, resolve(file), data, options));
     },
     /** Reuse the writer with the append flag fixed. */
     async append(file, data, options) {
-      return write(io, resolve(file), data, appendOptions(options));
+      return withWriteSource(data, options?.signal, () => write(io, resolve(file), data, appendOptions(options)));
     },
     /** Update timestamps without truncating the file. */
     async touch(file, options) {
@@ -333,11 +334,11 @@ export function createContext(io: FileSystemAdapter, pwd: string): FileSystem {
     tailJsonLines: jsonTailReader(io, resolve),
     /** Stream compact JSON records through the file writer. */
     async writeJsonLines(file, records, options) {
-      return writeJsonLines(io, resolve(file), records, options);
+      return withWriteSource(records, options?.signal, () => writeJsonLines(io, resolve(file), records, options));
     },
     /** Insert a missing separator before the first new record. */
     async appendJsonLines(file, records, options) {
-      return writeJsonLines(io, resolve(file), records, options, true);
+      return withWriteSource(records, options?.signal, () => writeJsonLines(io, resolve(file), records, options, true));
     },
     /** Leave directory handle lifetime to the caller. */
     async opendir(dir = '.', options) {

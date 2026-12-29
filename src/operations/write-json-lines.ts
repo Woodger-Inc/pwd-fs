@@ -1,13 +1,12 @@
 /** Encode records on demand and delegate publication, cancellation and cleanup to the writer. */
 
-import { Readable } from 'node:stream';
 import type { FileSystemAdapter } from '../adapters/adapter';
 import { jsonWriteOptions } from '../internal/write-options';
 import { isIterable } from '../internal/write-source';
 import type { JsonLinesWriteOptions, WriteOptions } from '../types';
 import { readRange, readRangeSync } from './content';
 import { serialize } from './json';
-import { write, writeFileSync, writeReadable } from './write';
+import { write, writeFileSync } from './write';
 
 type Records = Iterable<unknown> | AsyncIterable<unknown>;
 
@@ -85,15 +84,9 @@ export async function writeJsonLines(
   options: JsonLinesWriteOptions = {},
   append = false
 ) {
-  async function consume(source: Records) {
-    if (!isIterable(source)) throw new TypeError('Expected a sequence of JSON records');
-    const output = settings(options, append);
-    return write(io, file, lines(io, file, source, output), output);
-  }
-
-  return records instanceof Readable
-    ? writeReadable(records, consume, options.signal)
-    : consume(records);
+  if (!isIterable(records)) throw new TypeError('Expected a sequence of JSON records');
+  const output = settings(options, append);
+  return write(io, file, lines(io, file, records, output), output);
 }
 
 /** Iterate the input once through the blocking descriptor owned by the writer. */

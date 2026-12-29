@@ -66,6 +66,8 @@ to implement the new methods below. Only `FileSystem` adds `tail()`,
 
 ### Fixed
 
+- Streaming writes and appends, including JSON Lines, close the input
+  `Readable` when a restricted context rejects the destination path.
 - `WriteFinalizationError` identifies a failed temporary file cleanup after
   exclusive publication. A late abort of a consumed `Readable` no longer
   hides the outcome of publication.

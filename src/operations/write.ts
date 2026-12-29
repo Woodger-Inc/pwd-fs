@@ -5,8 +5,6 @@
 
 import type fs from 'node:fs';
 import path from 'node:path';
-import { addAbortSignal, Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import type { FileSystemAdapter } from '../adapters/adapter';
 import { atomicTargetMode, atomicWrite, atomicWriteSync } from '../internal/atomic-write';
 import { finishWrite, finishWriteSync } from '../internal/finish-write';
@@ -44,36 +42,12 @@ async function matchesTarget(
   return equals(io, file, temporary, signal ? { signal } : {});
 }
 
-/** Attach error handling to a Readable before validation can reject the write. */
+/** Compare encoded content on request and publish atomic writes only after closing the file. */
 export async function write(
   io: FileSystemAdapter,
   file: string,
-  data: WriteData,
-  options: WriteOptions = {}
-): Promise<WriteResult> {
-  if (!(data instanceof Readable)) return writeFile(io, file, data, options);
-
-  return writeReadable<WriteChunk>(data, source => writeFile(io, file, source, options), options.signal);
-}
-
-/** Attach pipeline error handling even when a record writer transforms the source. */
-export function writeReadable<T>(
-  source: Readable,
-  consume: (input: AsyncIterable<T>) => Promise<WriteResult>,
-  signal?: AbortSignal
-) {
-  // Cancel a blocked source, but let the writer finish once publication has started.
-  // Already aborted signals reach writeOptions with their original cancellation reason.
-  if (signal && !signal.aborted) addAbortSignal(signal, source);
-  return pipeline(source, consume);
-}
-
-/** Compare encoded content on request and publish atomic writes only after closing the file. */
-async function writeFile(
-  io: FileSystemAdapter,
-  file: string,
   input: WriteData,
-  options: WriteOptions
+  options: WriteOptions = {}
 ): Promise<WriteResult> {
   const { atomic, durable, parents, ifChanged, native } = writeOptions(io, file, options);
   const { signal, encoding } = native;

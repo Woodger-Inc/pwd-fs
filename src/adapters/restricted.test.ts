@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { describe, it, type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { createFs, createMemoryFs, createTempFs } from '../index';
@@ -18,6 +19,20 @@ for (const storage of ['disk', 'memory']) {
   }
 
   describe('Restricted contexts (' + storage + ')', () => {
+    it('closes a Readable without pulling data when the destination leaves the root', async t => {
+      const project = await fixture(t);
+      for (const method of ['write', 'append', 'writeJsonLines', 'appendJsonLines'] as const) {
+        const source = new Readable({ read() { assert.fail('Unexpected read'); } });
+        try {
+          await assert.rejects(project[method]('../output', source), outside);
+          assert(source.destroyed, method);
+        }
+        finally {
+          source.destroy();
+        }
+      }
+    });
+
     it('keeps the original boundary across derived contexts and disposable directories', async t => {
       const project = await fixture(t);
       const src = project.at('src');
