@@ -182,6 +182,8 @@ export function createMemoryAdapter(root: string): FileSystemAdapter {
       rename: async (source, dest) => renameEntry(fs, source, dest),
       rmdir: async dir => removeDirectory(fs, dir),
       statfs: async file => statfsSync(file),
+      // An explicit undefined confuses the memfs callback overload.
+      truncate: (file, length = 0) => promises.truncate(file, length),
       mkdir: async (dir, options) => mkdirSync(dir, options),
       async mkdtempDisposable(prefix) {
         const dir = temporaryDirectory(fs, prefix.toString());

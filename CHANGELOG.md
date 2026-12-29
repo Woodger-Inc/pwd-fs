@@ -31,6 +31,11 @@ to implement the new methods below.
 - Disk contexts now load without initializing `memfs`. The first call to
   `createMemoryFs()` loads the dependency synchronously.
 
+### Fixed
+
+- Async `truncate(path)` now empties files on memory volumes when the length
+  is omitted, matching the disk and synchronous interfaces.
+
 ## [4.3.1] - 2026-12-22
 
 The minimum Node.js version remains 24.8.0. Existing `createFs()` and

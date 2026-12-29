@@ -57,6 +57,15 @@ for (const [name, create] of [
       }
     });
 
+    it('truncates an existing file to zero when length is omitted', async () => {
+      await using files = await create();
+      files.sync.write('log', 'data');
+      await files.truncate('log', 2);
+      assert.strictEqual(files.sync.read('log'), 'da');
+      await files.truncate('log');
+      assert.strictEqual(files.sync.size('log'), 0);
+    });
+
     it('reads byte ranges up to EOF and preserves errors on optional reads', async () => {
       await using root = await create();
       root.sync.write('file', 'aπbc');
