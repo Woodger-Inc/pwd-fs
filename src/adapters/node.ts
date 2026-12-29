@@ -9,6 +9,7 @@ import type { FileSystemAdapter } from './adapter';
 
 export const nodeAdapter: FileSystemAdapter = {
   fs,
+  durability: process.platform === 'win32' ? 'file' : 'file-and-directory',
   promises,
   openNative: (file, flags, mode) => promises.open(file, flags, mode)
 };

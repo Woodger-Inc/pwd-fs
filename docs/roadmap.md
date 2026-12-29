@@ -10,6 +10,10 @@ since 4.3.0. For upgrades from 3.x, start with the
   [`createMemoryFs()`](../readme.md#creatememoryfs).
 - [Atomic creation](../readme.md#atomic-writes) publishes a complete file
   under a new name and fails if a concurrent writer takes that name first.
+- [Durable writes](../readme.md#durable-writes) request storage synchronization
+  on both interfaces. [WriteFinalizationError](../readme.md#writefinalizationerror)
+  reports whether the new contents were published. See the
+  [platform guarantees](./standards.md#durable-writes).
 - [`append()`](../readme.md#append), [`touch()`](../readme.md#touch),
   `readBufferIfExists()`, [`readRange()`](../readme.md#readrange) and
   [`opendir()`](../readme.md#opendir) cover common file and directory work.
@@ -145,33 +149,6 @@ Decide how the restriction applies to derived contexts, both endpoints of
 a copy or rename, and links in intermediate directories. Document what
 happens if a path changes during an operation before making any isolation
 guarantees.
-
-### Atomic Writes and Durability
-
-The current [atomic write](../readme.md#atomic-writes) implementation writes
-and closes a temporary file in the destination directory, then calls
-`rename()` to replace the destination. The [current guarantees](./standards.md#replacement-and-failure)
-cover what readers see during replacement. The proposed `durable` option
-would address data loss after a power failure.
-
-```ts
-// Proposed API. Only `atomic` is available today.
-await fs.writeJson('config.json', config, {
-  atomic: true,
-  durable: true
-});
-```
-
-- `atomic` controls visibility. On filesystems that support atomic replacement,
-  readers opening the destination see either the complete old file or the
-  complete new file. See [POSIX `rename()`](https://man7.org/linux/man-pages/man3/rename.3p.html).
-- `durable` would request synchronization with persistent storage, subject
-  to platform and filesystem support. On Linux, persisting the replacement
-  also requires syncing the parent directory. See [Linux `fsync()`](https://man7.org/linux/man-pages/man2/fsync.2.html).
-
-Define the synchronization steps for `write` and `writeJson` on each supported
-platform. Specify how callers can distinguish a failure before replacement
-from a sync failure after the new file is already visible.
 
 ## Implemented in 4.2
 

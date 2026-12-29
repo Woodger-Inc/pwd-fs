@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { IFs } from 'memfs';
 import { ifPresentSync } from '../internal/paths';
+import { unsupportedDurability } from '../internal/write-options';
 import { isChunk } from '../internal/write-source';
 import type { ReadOptions } from '../types';
 import type { AdapterHandle, FileSystemAdapter } from './adapter';
@@ -99,6 +100,7 @@ function handleOpener(fs: IFs): AsyncApi['open'] {
       close,
       [Symbol.asyncDispose]: close,
       chmod: mode => handle.chmod(mode),
+      sync: () => Promise.reject(unsupportedDurability(file)),
       createReadStream: handle.createReadStream.bind(handle) as AdapterHandle['createReadStream'],
       read: handle.read.bind(handle) as AdapterHandle['read'],
       stat: handle.stat.bind(handle) as AdapterHandle['stat'],

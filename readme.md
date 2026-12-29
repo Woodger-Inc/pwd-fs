@@ -228,6 +228,8 @@ usual [`parents` option](#write).
 - [`open()`](#open) requires an OS file handle and raises `ENOTSUP` in
   memory. Streams work on either storage. [`openBlob()`](#openblob)
   captures a snapshot of the bytes in memory.
+- [Durable writes](#durable-writes) require persistent storage. Setting
+  `durable: true` raises `ENOTSUP` before changing the volume.
 - Use [`createTempFs()`](#createtempfs) to test host permissions, available
   disk space, native glob behavior or operating system notifications.
   See the [storage guarantees](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/standards.md#storage-adapters).
@@ -772,6 +774,7 @@ symbolic link addresses the link's target.
 | `parents` | `boolean` | `false` | Create missing parent directories using the process umask. |
 | `ifChanged` | `boolean` | `false` | Skip identical bytes. [Streaming inputs](#conditional-streaming-writes) require `atomic: true` for this option. |
 | `atomic` | `boolean` | `false` | Publish a completed temporary file by rename or exclusive link. See [atomic writes](#atomic-writes). |
+| `durable` | `boolean` | `false` | Request [file and directory synchronization](#durable-writes) where supported. |
 | `signal` | `AbortSignal` | Omitted | Request cancellation. An interrupted ordinary write can leave partial data. |
 
 `WriteResult` is `'written' | 'unchanged'`. By default, every successful
@@ -969,8 +972,8 @@ and rename entries there.
   different identity, so other hard links still refer to the old contents.
   Ownership and extended metadata can change.
 - A failure before the rename leaves the original entry in place. The
-  library attempts to clean up the temporary file. The operation makes
-  no guarantee of durability after power loss.
+  library attempts to clean up the temporary file. To request storage
+  synchronization as well, enable [`durable`](#durable-writes).
 
 Use `'wx'` to publish only if the name is still free when the write finishes.
 
@@ -1005,6 +1008,70 @@ cannot be combined with `ifChanged`. If publication succeeds but removing
 the temporary name fails, [`WriteFinalizationError`](#writefinalizationerror)
 reports `published: true`. Retrying exclusive creation would encounter the
 already published file.
+
+#### Durable Writes
+
+Use `atomic: true` to control when readers see the new file. Use
+`durable: true` to request a flush to storage before the call succeeds.
+Both options default to `false`. You can combine them on `write()`,
+`writeJson()`, `writeJsonLines()`, `update()` and `updateJson()`,
+including their synchronous versions.
+
+```ts
+import { createFs, WriteFinalizationError } from 'pwd-fs';
+
+const files = createFs('./state');
+
+files.writeJson('config.json', { port: 3000 }, {
+  parents: true,
+  atomic: true,
+  durable: true
+}).catch((error: unknown) => {
+  if (error instanceof WriteFinalizationError && error.published) {
+    console.error('Config published, flush failed', error.path, error.cause);
+  }
+  else console.error(error);
+  process.exitCode = 1;
+});
+```
+
+For an atomic write with `durable: true`, the writer finishes the file
+before changing the destination name.
+
+```text
+      Write temporary file
+      Restore existing mode
+               |
+               v
+       Sync file and close  ---- failure ---> Destination unchanged
+               |
+               v
+     Rename or link into place
+               |
+               v
+      Remove temporary name
+       (after linking only)
+               |
+               v
+     Sync directories (POSIX) -- failure ---> File already published
+               |
+               v
+           'written'
+```
+
+- Direct writes sync the open destination. Readers can see changes while
+  the write is in progress. For a durable append use `write()` with
+  `{ flag: 'a', durable: true }`.
+- Linux and macOS also sync the containing directory. With `parents: true`
+  the writer works up through the first pre-existing parent. Windows
+  syncs the file only. Memory volumes raise `ENOTSUP`.
+- An `'unchanged'` result skips synchronization of the existing file and
+  its directory. A conditional stream still syncs its temporary file
+  before comparing the bytes.
+- A sync request can add latency. Power-loss protection depends on the
+  [platform, filesystem and device](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/standards.md#durable-writes).
+  Check [`WriteFinalizationError.published`](#writefinalizationerror)
+  before retrying an operation such as an append or a counter update.
 
 #### `append`
 
@@ -1047,9 +1114,8 @@ A missing file raises `ENOENT` without running the callback. If the callback
 fails or returns a non-string value, the operation skips the write.
 
 `UpdateOptions` accepts `encoding` for both reading and writing (default
-`'utf8'`), `atomic`, `ifChanged` and `signal`. The [write options](#write)
-and [update ordering](#update-ordering) apply. Both `atomic` and `ifChanged`
-default to `false`.
+`'utf8'`), `atomic`, `durable`, `ifChanged` and `signal`. The [write options](#write)
+and [update ordering](#update-ordering) apply. All three booleans default to `false`.
 
 ```ts
 import { createTempFs } from 'pwd-fs';
@@ -1116,6 +1182,7 @@ the [`write`](#write) rules.
 | `parents?: boolean` | `false` | Create missing parents after successful serialization. |
 | `ifChanged?: boolean` | `false` | Compare serialized UTF-8 bytes including indentation. |
 | `atomic?: boolean` | `false` | Use the same [replacement rules](#atomic-writes) as `write`. |
+| `durable?: boolean` | `false` | Request the same [storage synchronization](#durable-writes) as `write`. |
 | `signal?: AbortSignal` | Omitted | Request cancellation of the write. |
 
 ```ts
@@ -1154,7 +1221,7 @@ Reads existing UTF-8 JSON and passes the parsed value to the required
 receives and returns. The async interface awaits both callbacks. The sync
 interface rejects a promise from either callback with `TypeError`.
 
-`JsonUpdateOptions` accepts `spaces`, `atomic`, `ifChanged` and `signal`
+`JsonUpdateOptions` accepts `spaces`, `atomic`, `durable`, `ifChanged` and `signal`
 with the same defaults as [`writeJson`](#writejson). Only the transformed
 value is serialized, so preserve any fields you want to keep. With
 `ifChanged: true`, changes in formatting count as changes to the file.
@@ -1318,7 +1385,7 @@ consumes the source once and waits for each write before requesting the
 next value. Pass a single value in an array. For example, `['hello']`
 writes one JSON string. Use [`write`](#write) for already encoded bytes.
 
-Supports `parents`, `mode`, `signal`, `atomic`, `flag` (`'w'` or `'wx'`) and
+Supports `parents`, `mode`, `signal`, `atomic`, `durable`, `flag` (`'w'` or `'wx'`) and
 `ifChanged` from [write options](#write). Conditional writes require
 `atomic: true` and the default replacement flag. See
 [exclusive creation](#atomic-writes) to publish a complete new file.
@@ -2510,7 +2577,7 @@ expected cases. For an iterator, surround the loop with `try` and `catch`.
 | `EACCES` or `EPERM` | The process lacks permission for the operation. |
 | `ELOOP` | Following a link creates a cycle. |
 | `EXDEV` | A native rename crossed filesystems or a destination context belongs to another storage volume. |
-| `ENOTSUP` | A memory context received `open()`, a batch encountered an intermediate link or an operation encountered an unsupported entry type. |
+| `ENOTSUP` | A memory context received `open()` or `durable: true`, a batch encountered an intermediate link or an operation encountered an unsupported entry type. |
 | `ERR_FS_PATH_OVERLAP` | The source and destination overlap during copy, move or synchronization. The error includes `path` and `dest`. |
 | `ERR_FS_PROTECTED_PATH` | Removal or replacement would delete a protected directory. The error includes `path`. |
 | `ERR_FS_ATOMIC_TARGET` | The atomic replacement target exists and is not a regular file. The error includes `path`. |
@@ -2544,10 +2611,17 @@ failed call can be retried. The error carries the absolute destination
 `path`, the original `cause`, its system `code` when available and the
 failed `phase`.
 
-A `cleanup` failure has `published: true` if exclusive creation completed.
-It has `published: false` if the writer was removing a matching temporary
-file after comparison. If writing or publication already failed, the primary
-error reaches the caller even when cleanup also fails.
+| `phase` | What failed | `published` |
+| --- | --- | --- |
+| `file-sync` | Flushing the file during a durable write | `false` for atomic writes, `true` for direct writes |
+| `close` | Closing the file after a successful flush | `false` for atomic writes, `true` for direct writes |
+| `cleanup` | Removing a temporary name | `true` after exclusive creation, `false` after matching the destination |
+| `directory-sync` | Resolving, opening, syncing or closing a containing directory | `true` |
+
+If cleanup and directory sync both fail after linking, the directory error
+includes the earlier `cleanupError`. A failure during writing or publication
+still takes precedence over cleanup. Other errors from direct writes can
+leave partial data even when the error has no `published` field.
 
 ## License
 

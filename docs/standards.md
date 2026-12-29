@@ -24,6 +24,7 @@ in memory, account for these differences.
 | Paths and links | Paths use host separators. A volume has a single root. Absolute paths and link targets stay in memory. |
 | Permissions and capacity | Mode bits, ownership and `statfs` describe the virtual volume. Host ACLs, the process umask and free disk space do not determine these values. |
 | Streams and handles | Node.js streams use virtual descriptors. `open()` rejects with `ENOTSUP` because it promises an OS-backed `FileHandle`. |
+| Durable writes | `durable: true` raises `ENOTSUP` before creating directories, consuming records or running update callbacks. |
 | Blobs | Opening captures a snapshot. Later writes leave those bytes unchanged. |
 | Glob and watch | `memfs` handles matching and notifications. Test platform-specific patterns, event delivery and permissions on disk. |
 
@@ -106,9 +107,8 @@ completed steps, the failed step and the original cause.
 On filesystems with [atomic rename](https://man7.org/linux/man-pages/man3/rename.3p.html),
 opening an existing destination during an atomic replacement yields either
 the old file or the new one. Existing open handles and other hard links
-continue to reference the old file. There is no filesystem lock. The library
-does not [sync the file and parent directory](https://man7.org/linux/man-pages/man2/fsync.2.html),
-so a successful replacement carries no guarantee after power loss.
+continue to reference the old file. There is no filesystem lock. Storage
+synchronization requires [`durable: true`](#durable-writes).
 
 [`update` and `updateJson`](../readme.md#update-ordering) share a queue for
 each resolved path string within one module instance. The queue covers the
@@ -120,6 +120,33 @@ Only `ENOENT` from the filesystem counts as missing for `*IfExists`
 methods and `remove` with `force: true`. Permission errors, `ENOTDIR`,
 malformed JSON and decoder failures propagate. Cancellation via
 `AbortSignal` can stop further work. Completed changes remain on disk.
+
+## Durable Writes
+
+[`durable: true`](../readme.md#durable-writes) requests synchronization
+on the same descriptor that received the bytes. The writer restores any
+existing mode bits before [`FileHandle.sync()`](https://nodejs.org/download/release/v24.8.0/docs/api/fs.html#filehandlesync)
+or `fsyncSync()`, then closes the descriptor. Atomic writes publish by
+rename or link only after both steps succeed. Direct writes expose the
+bytes as they arrive.
+
+| Platform | Synchronization steps |
+| --- | --- |
+| Linux and macOS | Sync the file before closing. Sync the containing directory after publication and removal of any temporary name. For parents created by this call, also sync the directory containing each new name, deepest first. |
+| Windows | Sync the file only. The writer skips directory synchronization. See [FlushFileBuffers](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-flushfilebuffers). |
+
+On [Linux](https://man7.org/linux/man-pages/man2/fsync.2.html), flushing
+the file alone can leave the directory entry unwritten. On
+[macOS](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fsync.2.html),
+the writer uses ordinary `fsync`. Filesystems and devices can differ in
+how much data survives a power failure. A failed directory sync, including
+an unsupported operation, raises [`WriteFinalizationError`](../readme.md#writefinalizationerror)
+with `published: true`. Cancellation after publication does not interrupt
+cleanup or synchronization.
+
+An `'unchanged'` result leaves the destination and its directory unsynced
+by this call. Conditional streams flush the temporary file before comparing
+it with the destination.
 
 ## JSON Lines
 
@@ -242,6 +269,7 @@ request cancel earlier CI runs for the same branch or pull request.
 | File digests, short reads and byte comparisons | [hash and equals](../src/operations/content.test.ts) |
 | Update ordering, callback failures and cancellation | [update and updateJson](../src/operations/update.test.ts) |
 | Creation masks, copying, streaming writes and replacement | [mkdir](../src/operations/mkdir.test.ts), [copy](../src/operations/copy.test.ts), [write](../src/operations/write.test.ts) |
+| File and directory sync, cleanup and failures after publication | [Durable writes](../src/operations/durable.test.ts), [write finalization](../src/operations/write-finalization.test.ts) |
 | Links, patterns and deletion | [walk](../src/operations/walk.test.ts), [glob](../src/operations/glob.test.ts), [remove](../src/operations/remove.test.ts) |
 | JSON and disposal | [JSON](../src/operations/json.test.ts), [temporary contexts](../src/temp-dir.test.ts) |
 | Exclusive creation, successive writes and cleanup after errors or renames | [tempFile](../src/operations/temp-file.test.ts) |

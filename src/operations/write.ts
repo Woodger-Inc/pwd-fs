@@ -9,8 +9,10 @@ import { addAbortSignal, Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { FileSystemAdapter } from '../adapters/adapter';
 import { atomicTargetMode, atomicWrite, atomicWriteSync } from '../internal/atomic-write';
+import { finishWrite, finishWriteSync } from '../internal/finish-write';
 import { openSync } from '../internal/open-sync';
 import { ifPresentSync, ignoreMissing } from '../internal/paths';
+import { writeAndClose, writeAndCloseSync } from '../internal/write-handle';
 import { writeOptions } from '../internal/write-options';
 import { isChunk, writeSource } from '../internal/write-source';
 import type { WriteChunk, WriteData, WriteOptions, WriteResult } from '../types';
@@ -73,7 +75,7 @@ async function writeFile(
   input: WriteData,
   options: WriteOptions
 ): Promise<WriteResult> {
-  const { atomic, parents, ifChanged, native } = writeOptions(options);
+  const { atomic, durable, parents, ifChanged, native } = writeOptions(io, file, options);
   const { signal, encoding } = native;
   const compareStream = ifChanged && !isChunk(input);
   if (compareStream && !atomic) {
@@ -81,7 +83,10 @@ async function writeFile(
   }
   const data = writeSource(input, signal);
 
-  if (parents) await io.promises.mkdir(path.dirname(file), { recursive: true });
+  const firstCreated = parents
+    ? await io.promises.mkdir(path.dirname(file), { recursive: true })
+    : undefined;
+  const output = { native, atomic, durable, firstCreated };
 
   let previous: number | undefined;
   if (atomic || ifChanged) {
@@ -100,10 +105,15 @@ async function writeFile(
     const matches = compareStream
       ? (temporary: string) => matchesTarget(io, file, temporary, signal)
       : undefined;
-    return atomicWrite(io, file, data, previous, native, matches);
+    return atomicWrite(io, file, data, previous, output, matches);
   }
 
-  await io.promises.writeFile(file, data, native);
+  if (durable) {
+    const handle = await io.promises.open(file, native.flag ?? 'w', native.mode);
+    await writeAndClose(file, handle, data, undefined, output);
+    await finishWrite(io, file, output, 'written');
+  }
+  else await io.promises.writeFile(file, data, native);
   return 'written';
 }
 
@@ -125,13 +135,14 @@ export function writeFileSync(
   data: WriteChunk | Iterable<WriteChunk>,
   options: WriteOptions
 ): WriteResult {
-  const { atomic, parents, ifChanged, native } = writeOptions(options);
+  const { atomic, durable, parents, ifChanged, native } = writeOptions(io, file, options);
   const { signal, encoding } = native;
   const compareStream = ifChanged && !isChunk(data);
   if (compareStream && !atomic) {
     throw new TypeError('Streaming writes with ifChanged require atomic: true');
   }
-  if (parents) io.fs.mkdirSync(path.dirname(file), { recursive: true });
+  const firstCreated = parents ? io.fs.mkdirSync(path.dirname(file), { recursive: true }) : undefined;
+  const output = { native, atomic, durable, firstCreated };
 
   let previous: number | undefined;
   if (atomic || ifChanged) {
@@ -166,9 +177,14 @@ export function writeFileSync(
 
   signal?.throwIfAborted();
   if (atomic) {
-    return atomicWriteSync(io, file, writeTo, previous, native, compareStream ? matches : undefined);
+    return atomicWriteSync(io, file, writeTo, previous, output, compareStream ? matches : undefined);
   }
-  if (isChunk(data)) io.fs.writeFileSync(file, data, native);
+  if (durable) {
+    const fd = io.fs.openSync(file, native.flag ?? 'w', native.mode);
+    writeAndCloseSync(io, file, fd, writeTo, undefined, output);
+    finishWriteSync(io, file, output, 'written');
+  }
+  else if (isChunk(data)) io.fs.writeFileSync(file, data, native);
   else {
     using handle = openSync(io, file, native.flag ?? 'w', native.mode);
     writeTo(handle.fd);

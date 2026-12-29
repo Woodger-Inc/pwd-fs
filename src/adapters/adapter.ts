@@ -10,7 +10,7 @@ import type { FileSystem, FileSystemPaths, WriteData } from '../types';
 
 type SyncMethods =
   | 'accessSync' | 'chmodSync' | 'chownSync' | 'closeSync' | 'copyFileSync'
-  | 'fchmodSync' | 'fstatSync' | 'lchownSync' | 'linkSync' | 'lstatSync' | 'lutimesSync'
+  | 'fchmodSync' | 'fsyncSync' | 'fstatSync' | 'lchownSync' | 'linkSync' | 'lstatSync' | 'lutimesSync'
   | 'mkdtempDisposableSync' | 'opendirSync'
   | 'openAsBlob' | 'openSync' | 'readdirSync' | 'readFileSync' | 'readlinkSync'
   | 'readSync' | 'rmSync'
@@ -25,7 +25,7 @@ type AsyncMethods =
 
 /** Internal handles never expose a descriptor outside their own volume. */
 export interface AdapterHandle extends Pick<fsp.FileHandle,
-  'chmod' | 'close' | 'createReadStream' | 'read' | 'stat' | typeof Symbol.asyncDispose
+  'chmod' | 'close' | 'createReadStream' | 'read' | 'stat' | 'sync' | typeof Symbol.asyncDispose
 > {
   writeFile(data: WriteData, options?: Pick<NativeWriteOptions, 'encoding' | 'signal'>): Promise<void>;
 }
@@ -61,6 +61,9 @@ export interface FileSystemAdapter {
     statfs(file: string): Promise<fs.StatsFs>;
     writeFile(file: string, data: WriteData, options: NativeWriteOptions): Promise<void>;
   };
+
+  /** Omit on volatile storage. Directory synchronization also covers newly created parents. */
+  readonly durability?: 'file' | 'file-and-directory';
 
   /** Only implementations with OS descriptors may hand native handles to callers. */
   readonly openNative?: FileSystem['open'];

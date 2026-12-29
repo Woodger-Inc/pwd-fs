@@ -8,6 +8,8 @@
   output, copies assets and stages a manifest in a temporary directory.
 - [Stream Pipelines](../../readme.md#stream-pipelines) connects `createReadStream()`
   to gzip and writes the compressed file atomically.
+- [Durable Writes](../../readme.md#durable-writes) saves a configuration
+  and detects failures after publication.
 - [JSON Lines](../../readme.md#json-lines) records events, appends more
   and validates each value during replay.
 - [Follow a log](../../readme.md#tail) or [decode new events](../../readme.md#tailjsonlines)

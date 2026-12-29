@@ -35,7 +35,7 @@ export interface WriteStreamOptions {
 }
 
 /** Read and replace existing text using the same encoding in both directions. */
-export type UpdateOptions = Pick<WriteOptions, 'encoding' | 'atomic' | 'ifChanged' | 'signal'>;
+export type UpdateOptions = Pick<WriteOptions, 'encoding' | 'atomic' | 'durable' | 'ifChanged' | 'signal'>;
 
 /** Settings for creating, replacing or appending to a file. */
 export interface WriteOptions {
@@ -50,6 +50,12 @@ export interface WriteOptions {
    * Exclusive publication needs hard link support. Defaults to false.
    */
   atomic?: boolean;
+
+  /**
+   * Sync file data before closing and the containing directories on POSIX.
+   * Defaults to false. Independent of atomic publication. Memory volumes reject with ENOTSUP.
+   */
+  durable?: boolean;
 
   /** Creation mode before the process umask. Defaults to 0o666. Existing rwx bits are preserved. */
   mode?: number;

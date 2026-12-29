@@ -6,6 +6,7 @@
 import type { FileSystemAdapter } from '../adapters/adapter';
 import { syncResult } from '../internal/sync-result';
 import { withUpdate, withUpdateSync } from '../internal/update-queue';
+import { checkDurability } from '../internal/write-options';
 import type {
   Decoder,
   JsonUpdateOptions,
@@ -23,8 +24,8 @@ function settings(options: UpdateOptions, encoding: BufferEncoding = options.enc
     throw new TypeError('Updates only support replacement writes');
   }
 
-  const { atomic = false, ifChanged = false, signal } = options;
-  return { encoding, atomic, ifChanged, ...(signal && { signal }) };
+  const { atomic = false, durable = false, ifChanged = false, signal } = options;
+  return { encoding, atomic, durable, ifChanged, ...(signal && { signal }) };
 }
 
 /** Validate the replacement before opening the file for writing. */
@@ -41,6 +42,8 @@ function updateText(
   native: ReturnType<typeof settings>
 ) {
   const { encoding, signal } = native;
+  signal?.throwIfAborted();
+  checkDurability(io, file, native.durable);
   return withUpdate(io, file, signal, async () => {
     const text = await io.promises.readFile(file, { encoding, signal });
     signal?.throwIfAborted();
@@ -57,6 +60,7 @@ function updateTextSync(
   native: ReturnType<typeof settings>
 ) {
   native.signal?.throwIfAborted();
+  checkDurability(io, file, native.durable);
   return withUpdateSync(io, file, () => {
     const text = io.fs.readFileSync(file, native.encoding);
     const next = syncResult(transform(text), 'text updater');
