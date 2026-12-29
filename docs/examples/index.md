@@ -23,6 +23,8 @@
 - [Batch Operations](../../readme.md#batch) previews a build and a backup
   together before publishing either one.
 - [Watch](../../readme.md#watch) observes a directory and closes the subscription.
+- [Watch Changes](../../readme.md#watchchanges) waits for an initial snapshot
+  and processes a batch of directory changes.
 - [Sync Mode and Errors](./sync-mode-and-errors.md) covers synchronous I/O,
   missing paths and cancellation.
 

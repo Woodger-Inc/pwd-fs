@@ -168,6 +168,30 @@ for (const [name, create] of [
       assert.strictEqual(dir.readSync(), null);
     });
 
+    it('compares watched files across atomic replacement and closes on early exit', async () => {
+      await using files = await create();
+      const file = path.join('src', 'nested', 'data');
+      files.sync.write(file, 'old', { parents: true });
+      const watcher = files.watchChanges('src', {
+        recursive: true, hash: true, debounce: 10, rescanInterval: 50, signal: AbortSignal.timeout(3000)
+      });
+      try {
+        await watcher.ready();
+        files.sync.write(file, 'new', { atomic: true });
+        let observed: string | undefined;
+        for await (const changes of watcher) {
+          assert.deepStrictEqual(changes, [{ type: 'modified', path: file }]);
+          observed = files.sync.read(changes[0]!.path);
+          break;
+        }
+        assert.strictEqual(observed, 'new');
+        assert((await watcher.next()).done);
+      }
+      finally {
+        await watcher.return();
+      }
+    });
+
     it('publishes JSON Lines once and compares subsequent output in blocks', async () => {
       await using root = await create();
       for (const { files, api, assertError } of fileSystemCases(root)) {

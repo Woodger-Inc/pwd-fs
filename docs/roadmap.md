@@ -28,6 +28,9 @@ since 4.3.0. For upgrades from 3.x, start with the
 - [`tail()`](../readme.md#tail) and [`tailJsonLines()`](../readme.md#tailjsonlines)
   read recent lines and optionally follow a growing file across truncation
   and rotation. See [following files](./standards.md#following-files) for limits.
+- [`watchChanges()`](../readme.md#watchchanges) compares directory snapshots
+  after bursts of notifications. Optional periodic scans detect persistent
+  changes even when the host misses an event.
 
 ## Implemented in 4.3.1
 

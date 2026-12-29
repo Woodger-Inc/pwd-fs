@@ -32,7 +32,7 @@ import type {
   VerificationResult
 } from './snapshot';
 import type { SyncOptions, SyncPlan, SyncResult } from './sync';
-import type { WatchEvent, WatchOptions } from './watch';
+import type { ChangeWatcher, WatchChangesOptions, WatchEvent, WatchOptions } from './watch';
 import type { PortabilityIssue } from './portability';
 import type {
   ChownOptions,
@@ -100,6 +100,9 @@ export interface FileSystem extends FileSystemPaths {
 
   /** Observe changes to a file or directory. Stop on iterator return or cancellation. */
   watch(path?: string, options?: WatchOptions): AsyncIterableIterator<WatchEvent>;
+
+  /** Yield batches of changes to directory entries, relative to pwd. */
+  watchChanges(path?: string, options?: WatchChangesOptions): ChangeWatcher;
 
   /** Report portability issues in descendant names without modifying the tree. */
   checkPortability(path?: string, options?: ScanOptions): Promise<readonly PortabilityIssue[]>;

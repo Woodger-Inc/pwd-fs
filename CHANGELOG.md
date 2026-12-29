@@ -12,8 +12,8 @@ dates correspond to the commits referenced by those tags.
 ## [Unreleased]
 
 Custom implementations and mocks of `FileSystem` and `FileSystemSync` need
-to implement the new methods below. Only `FileSystem` adds `tail()` and
-`tailJsonLines()`.
+to implement the new methods below. Only `FileSystem` adds `tail()`,
+`tailJsonLines()` and `watchChanges()`.
 
 ### Added
 
@@ -39,6 +39,10 @@ to implement the new methods below. Only `FileSystem` adds `tail()` and
   cooperating disk processes or contexts on a single memory volume.
   `LockOptions` controls retries and cancellation. `sync.withLock()`
   accepts `SyncLockOptions` and makes one attempt.
+- Async `watchChanges()` yields batches of `SnapshotChange` entries relative
+  to the working directory. `ChangeWatcher.ready()` waits for the baseline.
+  `WatchChangesOptions` supports coalescing, periodic scans, exclusions,
+  recursive observation, content hashing and cancellation.
 
 ### Changed
 

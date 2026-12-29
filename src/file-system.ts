@@ -40,6 +40,7 @@ import { manifest, verify } from './operations/manifest';
 import { diff, snapshot } from './operations/snapshot';
 import { planChanges, syncTo } from './operations/sync';
 import { watch } from './operations/watch';
+import { watchChanges } from './operations/watch-changes';
 import { checkPortability } from './operations/portability';
 import type { FileSystem, LockOptions, ReadOptions, TemporaryFileSystem } from './types';
 
@@ -148,6 +149,8 @@ export function createContext(io: FileSystemAdapter, pwd: string): FileSystem {
     batch: (build, options) => batch(io, files, build, options),
     /** Register the watcher on first iteration and report paths relative to pwd. */
     watch: (dir = '.', options) => watch(io, pwd, resolve(dir), options),
+    /** Compare successive listings within the same directory context. */
+    watchChanges: (dir = '.', options) => watchChanges(io, pwd, resolve(dir), options),
     /** Scan names using the selected directory as the base for issue paths. */
     async checkPortability(dir = '.', options) {
       return checkPortability(io, resolve(dir), options);

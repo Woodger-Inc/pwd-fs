@@ -207,7 +207,7 @@ Use `/` in patterns on all platforms. The matching base depends on the operation
 | `glob` | [Node.js glob](https://nodejs.org/docs/latest-v24.x/api/fs.html#fspromisesglobpattern-options), including its dotfile and link behavior | `pwd` |
 | `walk` | [`path.matchesGlob`](https://nodejs.org/download/release/v24.22.3/docs/api/path.html#pathmatchesglobpath-pattern) | The starting directory |
 | `copyTo` and `copyInto` | `path.matchesGlob` | The source directory for descendants and the basename for the source itself |
-| Snapshot, manifest, portability and sync scans | `path.matchesGlob` | The selected directory on each side |
+| Snapshot, `watchChanges`, manifest, portability and sync scans | `path.matchesGlob` | The selected directory on each side |
 
 [Directory snapshots](../readme.md#snapshot) preserve links and sort paths
 by JavaScript code unit order. Manifests sort after converting native
@@ -218,6 +218,25 @@ paths from the input document.
 A queue overflow, a missing filename or a notification naming the watched
 directory itself requests a rescan. The host can also miss events silently.
 One notification cannot establish a rename.
+
+[`watchChanges()`](../readme.md#watchchanges) subscribes before capturing
+the initial directory snapshot. A missing root raises `ENOENT`. A file or
+symbolic link at the root raises `ENOTDIR`. Scans record descendant links
+without following them. Output paths are relative to `pwd`.
+
+- Notifications, including overflow and unknown names, schedule a scan
+  after a quiet period. An optional `rescanInterval` also checks for
+  changes when notifications are silent or continuous.
+- Only one scan runs at a time. Notifications during a scan request
+  another comparison. Between reads, the watcher retains the last
+  snapshot and a pending scan request. It skips empty differences.
+- A child can disappear or change type during a scan. The watcher retries
+  the listing once on a descendant `ENOENT`, `ENOTDIR` or `EISDIR`.
+  A persistent failure or a native watcher error ends the subscription.
+  Periodic checks require a working watcher.
+- Batches report observed state. Intermediate writes can collapse into a
+  single change or leave no difference. With the default metadata comparison,
+  equal-sized edits that preserve the timestamp can go undetected.
 
 [Portability checks](../readme.md#checkportability) apply the same
 [Windows filename rules](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions)
@@ -309,6 +328,6 @@ request cancel earlier CI runs for the same branch or pull request.
 | Deterministic listings and manifest validation | [Snapshots](../src/operations/snapshot.test.ts) |
 | Preview, pruning, cancellation and resuming after failure | [Directory synchronization](../src/operations/sync.test.ts) |
 | Ordered previews, stale inputs and partial application | [Batch operations](../src/operations/batch.test.ts) |
-| Event delivery, overflow and disposal | [watch](../src/operations/watch.test.ts) |
+| Event delivery, overflow, change batches, periodic scans and disposal | [watch and watchChanges](../src/operations/watch.test.ts), [adapter contract](../src/adapters/contract.test.ts) |
 | Recent lines, rotation and cancellation | [tail](../src/operations/tail.test.ts) and [adapter contracts](../src/adapters/contract.test.ts) |
 | Cross-platform filename diagnostics | [checkPortability](../src/operations/portability.test.ts) |

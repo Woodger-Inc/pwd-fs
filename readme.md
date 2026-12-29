@@ -125,7 +125,7 @@ Import interfaces and option types with `import type`.
 | Compare or verify trees | [`snapshot`](#snapshot), [`diff`](#diff), [`manifest`](#manifest), [`verify`](#verify) |
 | Synchronize directories | [`planChanges`](#planchanges), [`syncTo`](#syncto) |
 | Preview and apply related operations | [`batch`](#batch) |
-| Monitor changes and check filenames | [`watch`](#watch), [`checkPortability`](#checkportability) |
+| Monitor changes and check filenames | [`watch`](#watch), [`watchChanges`](#watchchanges), [`checkPortability`](#checkportability) |
 | Manage file length, timestamps, hard links and capacity | [`truncate`](#truncate), [`utimes`](#utimes), [`lutimes`](#lutimes), [`link`](#link), [`statfs`](#statfs) |
 | Delete entries | [`remove`](#remove), [`emptyDir`](#emptydir) |
 | Check access and metadata | [`exists`](#exists), [`access`](#access), [`stat`](#stat), [`statIfExists`](#statifexists), [`size`](#size), [`lstat`](#lstat), [`lstatIfExists`](#lstatifexists) |
@@ -145,10 +145,10 @@ See also [copy options](#copy-options), [link policies](#symbolic-link-policies)
 - `fs.sync` is a `FileSystemSync`. It returns values directly and throws
   on failure. Synchronous I/O blocks the event loop. Only the async
   interface supports [`open`](#open), `createReadStream`, `createWriteStream`,
-  [`watch`](#watch), [`tail`](#tail), [`tailJsonLines`](#tailjsonlines),
+  [`watch`](#watch), [`watchChanges`](#watchchanges), [`tail`](#tail), [`tailJsonLines`](#tailjsonlines),
   [`openBlob`](#openblob) and [streaming writes](#streaming-writes).
 - `at`, `resolve` and `diff` return immediately on either interface. `readLines`,
-  `readJsonLines`, `tail`, `tailJsonLines`, `walk`, `watch` and asynchronous
+  `readJsonLines`, `tail`, `tailJsonLines`, `walk`, `watch`, `watchChanges` and asynchronous
   `glob` return lazy iterators. I/O errors surface as you consume them.
   `sync.glob` returns an array.
 - Context methods take string paths. Each relative path, including both arguments of
@@ -2547,6 +2547,93 @@ Notifications can be coalesced or lost by the OS without an explicit
 warning. Reconcile periodically when completeness matters. Reopen a
 file watcher after replacing the watched file, or watch the containing
 directory. See [Node.js watch caveats](https://nodejs.org/docs/latest-v24.x/api/fs.html#caveats).
+Use [`watchChanges()`](#watchchanges) to compare directory contents automatically.
+
+#### `watchChanges`
+
+`watchChanges(path?: string, options?: WatchChangesOptions)` → `ChangeWatcher`
+
+Yields nonempty batches of `readonly SnapshotChange[]` for a directory,
+defaulting to `pwd`. A batch describes the differences between two scans.
+Each entry has a `path` relative to `pwd` and a `type` of `'added'`,
+`'removed'`, `'modified'` or `'typeChanged'`. Paths use native separators
+and sort in code unit order. A rename appears as removal and addition.
+
+The first `next()` starts observation and takes the initial snapshot.
+Existing entries form the baseline. If your own code will make the first
+change, call `await watcher.ready()` first. It starts the same subscription
+and waits for the baseline without consuming a batch.
+
+```ts
+import { createTempFs } from 'pwd-fs';
+
+async function observeChanges() {
+  await using files = await createTempFs();
+  await files.mkdir('src');
+  const watcher = files.watchChanges('src', {
+    recursive: true,
+    exclude: ['**/node_modules'],
+    debounce: 100,
+    rescanInterval: 1000,
+    signal: AbortSignal.timeout(5000)
+  });
+
+  try {
+    await watcher.ready();
+    await files.write('src/main.ts', 'export {}');
+    for await (const changes of watcher) {
+      for (const change of changes) console.log(change.type, change.path);
+      break;
+    }
+  } finally {
+    await watcher.return();
+  }
+}
+
+observeChanges().catch(console.error);
+```
+
+```text
+     watch() notifications           Periodic check
+              |                         (optional)
+              v                             |
+      Wait for quiet                        |
+              |                             |
+              +-------------+---------------+
+                            |
+                            v
+   Previous snapshot    Current snapshot
+           |                    |
+           +---------+----------+
+                     |
+                     v
+                   diff()
+                     |
+                     v
+              Nonempty batch
+```
+
+| `WatchChangesOptions` | Default | Meaning |
+| --- | --- | --- |
+| `recursive?: boolean` | `false` | Scan immediate children. Enable to include descendants. |
+| `debounce?: number` | `100` | Wait for this many milliseconds of quiet after a notification. Zero schedules an immediate scan. |
+| `rescanInterval?: number` | `0` | Periodically check for missed notifications. Zero disables polling. |
+| `exclude?: readonly string[]` | Include all | Skip matching entries and subtrees. Patterns are relative to the selected directory. |
+| `hash?: boolean` | `false` | Compare SHA-256 digests instead of modification times for equal-sized files. Reads every selected file on every scan. |
+| `concurrency?: number` | `8` | Limit active scan branches to a positive safe integer. |
+| `maxQueue?: number` | `2048` | Bound the underlying [`watch()`](#watch) queue. An overflow requests a fresh scan. |
+| `signal?: AbortSignal` | Omitted | Close the subscription and reject pending reads with the cancellation reason. |
+
+Both delays accept integers from 0 through 2147483647 milliseconds.
+The periodic check can trigger a scan during a continuous burst. While
+the consumer processes a batch, the watcher remembers the need to scan
+again. A new scan waits for the next read. Breaking out of the loop or
+calling `return()` closes the watcher and completes pending reads.
+
+A file created and deleted between scans can go unseen. A scan can
+also observe a tree mid-update. The [snapshot rules](#snapshot) apply
+to symbolic links. For raw notifications about a single file, use
+[`watch()`](#watch).
 
 #### `checkPortability`
 
@@ -2633,6 +2720,7 @@ can each be visited. Following a dangling link normally raises `ENOENT`.
 
 `createReadStream`, `createWriteStream`, `readLines`, `tail`, `tailJsonLines`,
 `findUp`, `walk`, `watch` and `glob` accept `signal` without a concurrency setting.
+[`watchChanges`](#watchchanges) applies `concurrency` to each directory scan.
 `read`, `readIfExists`, `readBuffer`, `openBlob`, `hash`, `equals`, `write`,
 `writeJson`, `update`, `updateJson` and `withLock` also accept a signal.
 A synchronous call can check a signal that has already been aborted, but
