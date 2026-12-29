@@ -6,8 +6,9 @@
 import { constants } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import type { BigIntStats } from 'node:fs';
-import type { AdapterHandle, FileSystemAdapter } from '../adapters/adapter';
+import type { FileSystemAdapter } from '../adapters/adapter';
 import { openSync } from '../internal/open-sync';
+import { readBlock } from '../internal/read-block';
 import type { EqualsOptions, HashOptions, ReadRangeOptions } from '../types';
 
 const blockSize = 64 * 1024;
@@ -22,25 +23,6 @@ function settings(options: string | HashOptions) {
   }
 
   return { hasher: createHash(algorithm), encoding, signal };
-}
-
-/** Fill a block across short reads and expose only the initialized bytes. */
-async function readBlock(
-  handle: AdapterHandle,
-  buffer: Buffer,
-  signal?: AbortSignal,
-  position?: number
-) {
-  let offset = 0;
-  while (offset < buffer.length) {
-    signal?.throwIfAborted();
-    const at = position === undefined ? null : position + offset;
-    const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, at);
-    if (bytesRead === 0) break;
-    offset += bytesRead;
-  }
-  signal?.throwIfAborted();
-  return offset === buffer.length ? buffer : buffer.subarray(0, offset);
 }
 
 /** Keep blocking reads aligned at the same byte boundaries as asynchronous reads. */
