@@ -83,6 +83,10 @@ async function writeFile(
   }
   const data = writeSource(input, signal);
 
+  // Publishing the root itself durably would require opening its parent for synchronization.
+  if (parents && durable && io.boundary && io.durability === 'file-and-directory') {
+    await io.promises.stat(io.boundary.root);
+  }
   const firstCreated = parents
     ? await io.promises.mkdir(path.dirname(file), { recursive: true })
     : undefined;
@@ -140,6 +144,9 @@ export function writeFileSync(
   const compareStream = ifChanged && !isChunk(data);
   if (compareStream && !atomic) {
     throw new TypeError('Streaming writes with ifChanged require atomic: true');
+  }
+  if (parents && durable && io.boundary && io.durability === 'file-and-directory') {
+    io.fs.statSync(io.boundary.root);
   }
   const firstCreated = parents ? io.fs.mkdirSync(path.dirname(file), { recursive: true }) : undefined;
   const output = { native, atomic, durable, firstCreated };

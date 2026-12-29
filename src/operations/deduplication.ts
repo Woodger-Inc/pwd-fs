@@ -55,7 +55,8 @@ async function apply(io: FileSystemAdapter, state: DeduplicationState, signal?: 
       signal?.throwIfAborted();
       await inspect(io, source, links);
       await inspect(io, destination);
-      const prefix = path.join(destination.parent, '.pwd-fs-dedup-');
+      const parent = io.boundary ? path.dirname(destination.file) : destination.parent;
+      const prefix = path.join(parent, '.pwd-fs-dedup-');
       await using stage = await io.promises.mkdtempDisposable(prefix);
       const temporary = path.join(stage.path, 'entry');
       signal?.throwIfAborted();
@@ -91,7 +92,8 @@ function applySync(io: FileSystemAdapter, state: DeduplicationState, signal?: Ab
       signal?.throwIfAborted();
       inspectSync(io, source, links);
       inspectSync(io, destination);
-      using stage = io.fs.mkdtempDisposableSync(path.join(destination.parent, '.pwd-fs-dedup-'));
+      const parent = io.boundary ? path.dirname(destination.file) : destination.parent;
+      using stage = io.fs.mkdtempDisposableSync(path.join(parent, '.pwd-fs-dedup-'));
       const temporary = path.join(stage.path, 'entry');
       signal?.throwIfAborted();
       io.fs.linkSync(source.file, temporary);

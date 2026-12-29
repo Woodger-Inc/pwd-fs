@@ -8,6 +8,7 @@ import type fs from 'node:fs';
 import path from 'node:path';
 import type { FileSystemAdapter } from '../adapters/adapter';
 import { contains } from '../internal/paths';
+import { traverseSync } from '../internal/traversal';
 import type { WatchEvent, WatchOptions } from '../types';
 
 type Result = IteratorResult<WatchEvent, undefined>;
@@ -89,6 +90,11 @@ export function watch(
     signal?.throwIfAborted();
     if (!Number.isSafeInteger(maxQueue) || maxQueue < 1) {
       throw new RangeError('maxQueue must be a positive safe integer');
+    }
+    // Native recursive watchers can subscribe to a link's target. Keep registration
+    // synchronous so watchChanges can take its baseline immediately afterwards.
+    if (recursive && io.boundary) {
+      traverseSync(io, root, { symlinks: 'follow', ...(signal && { signal }) }, { ignoreMissing: true });
     }
     watcher = io.fs.watch(root, { recursive }, receive);
     watcher.once('error', finish);

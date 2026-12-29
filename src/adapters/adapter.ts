@@ -5,6 +5,7 @@
 
 import type fs from 'node:fs';
 import type fsp from 'node:fs/promises';
+import { resolvePath } from '../internal/paths';
 import type { NativeWriteOptions } from '../internal/write-options';
 import type { FileSystem, FileSystemPaths, WriteData } from '../types';
 
@@ -41,6 +42,8 @@ type Patterns = string | readonly string[];
 type PathOptions = { encoding?: BufferEncoding | undefined };
 
 export interface FileSystemAdapter {
+  /** Restricted views retain the original adapter's volume identity. */
+  readonly boundary?: { readonly root: string; readonly volume: FileSystemAdapter };
   readonly fs: Pick<typeof fs, SyncMethods> & {
     createReadStream(file: string, options: ReadStreamOptions): fs.ReadStream;
     createWriteStream(file: string, options: WriteStreamOptions): fs.WriteStream;
@@ -74,8 +77,9 @@ export interface FileSystemAdapter {
 const volumes = new WeakMap<FileSystemPaths['resolve'], FileSystemAdapter>();
 
 /** Capture one volume and one absolute working directory for this context. */
-export function bindResolver(io: FileSystemAdapter, resolve: FileSystemPaths['resolve']) {
-  volumes.set(resolve, io);
+export function bindResolver(io: FileSystemAdapter, pwd: string) {
+  const resolve = (file: string) => resolvePath(io, pwd, file);
+  volumes.set(resolve, io.boundary?.volume ?? io);
   return resolve;
 }
 
@@ -83,7 +87,7 @@ export function bindResolver(io: FileSystemAdapter, resolve: FileSystemPaths['re
 export function destinationPath(io: FileSystemAdapter, destination: string | FileSystemPaths) {
   if (typeof destination === 'string') return destination;
   const volume = volumes.get(destination.resolve);
-  if (volume && volume !== io) {
+  if (volume && volume !== (io.boundary?.volume ?? io)) {
     throw Object.assign(new Error('Destination belongs to another filesystem'), {
       code: 'EXDEV', dest: destination.pwd
     });

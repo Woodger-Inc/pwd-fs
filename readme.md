@@ -110,6 +110,7 @@ Import interfaces and option types with `import type`.
 | Task | API |
 | --- | --- |
 | Set the working directory | [`createFs`](#createfs), [`pwd`](#pwd), [`at`](#at), [`resolve`](#resolve), [`sync`](#sync) |
+| Keep operations inside a project | [Restricted contexts](#restricted-contexts) |
 | Create an isolated filesystem in memory | [`createMemoryFs`](#creatememoryfs) |
 | Create temporary directories and files | [`createTempFs`](#createtempfs), [`tempDir`](#tempdir), [`tempFile`](#tempfile) |
 | Work with a native file handle | [`open`](#open) |
@@ -164,7 +165,7 @@ See also [copy options](#copy-options), [link policies](#symbolic-link-policies)
 
 #### `createFs`
 
-`createFs(directory?: string | URL)` → `FileSystem`
+`createFs(directory?: string | URL, options?: FileSystemOptions)` → `FileSystem`
 
 Captures an absolute working directory and returns a frozen context.
 Omitting `directory` captures `process.cwd()` at the time of the call.
@@ -184,9 +185,64 @@ console.log(src.pwd === project.resolve('src'));       // true
 console.log(output.pwd === project.at('dist').pwd);   // true
 ```
 
+#### Restricted Contexts
+
+Set `restricted: true` to catch accidental access outside a project.
+The initial directory becomes the fixed `root`. Each call to `at()` changes
+the working directory of the new context while keeping that same boundary.
+`sync` and `tempDir()` inherit it too.
+
+```text
+  workspace/
+  +-- secrets.json             outside root
+  +-- project/                 root = project.pwd
+      +-- package.json         src.read('../package.json')
+      +-- src/                 src.pwd
+      |   +-- index.js ----+
+      +-- dist/            |   dist.pwd
+          +-- index.js <---+   src.copyInto('index.js', dist)
+```
+
+```ts
+import { createFs } from 'pwd-fs';
+
+const project = createFs('./workspace/project', { restricted: true });
+const src = project.at('src');
+const dist = project.at('dist');
+
+async function build() {
+  console.log(src.root === dist.root); // true
+  await src.read('../package.json');
+  await dist.mkdir();
+  await src.copyInto('index.js', dist, { overwrite: true });
+  await src.read('../../secrets.json'); // rejects with ERR_FS_OUTSIDE_ROOT
+}
+
+build().catch(console.error);
+```
+
+- `FileSystemOptions.restricted` defaults to `false`. Unrestricted contexts
+  have no `root` property. Both modes allow absolute paths and `..`.
+  A restricted context checks the normalized result against `root`, including
+  both endpoints of a transfer and paths in [batches](#batch) and [sync plans](#planchanges).
+- `resolve()` and `at()` check paths immediately without touching storage.
+  I/O checks links as it follows them. You can inspect a link with `lstat()`
+  or `readlink()` and remove it even when reading its target would fail.
+  Stream factories check the path before returning a stream.
+- [`findUp()`](#findup) stops at `root`. [`glob()`](#glob) checks the starting
+  directory of each pattern and skips directory links during wildcard traversal.
+- The parent of a missing root must already exist. Use `await project.mkdir()`
+  before [durable writes](#durable-writes) on POSIX so the write can finish
+  without opening a directory above `root`.
+
+**Use trusted directories.** A restricted context cannot isolate untrusted
+code. A path can change between a check and the operation. Hard-linked
+files may also have names outside the project. See the
+[path guarantees](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/standards.md#directory-contexts-and-paths).
+
 #### `createMemoryFs`
 
-`createMemoryFs(initial?: MemoryFiles)` → `FileSystem`
+`createMemoryFs(initial?: MemoryFiles, options?: MemoryFileSystemOptions)` → `FileSystem`
 
 Creates a private filesystem backed by [memfs](https://github.com/streamich/memfs).
 The package installs `memfs` as a dependency and loads it on the first
@@ -221,9 +277,12 @@ and `null` creates a directory. Initialization creates missing parents.
 Two files resolving to the same path raise `EEXIST`. Later writes use the
 usual [`parents` option](#write).
 
-- `pwd` starts at the platform root, such as `/` or `C:\`. The root is
+- By default, `pwd` starts at the platform root, such as `/` or `C:\`. The volume root is
   protected from removal and emptying. Use `project.at('work')` for a
   directory you can empty.
+- `createMemoryFs({ 'src/main.ts': '' }, { root: 'project', restricted: true })`
+  creates `project` on the private volume and resolves initial paths from
+  there. The same [boundary](#restricted-contexts) applies during initialization.
 - `at()`, `sync`, `tempDir()` and `tempFile()` use the same volume.
   Absolute paths and symbolic links also resolve inside that volume.
   A path string by itself carries no storage information.
@@ -238,11 +297,12 @@ usual [`parents` option](#write).
 
 #### `createTempFs`
 
-`createTempFs(prefix?: string)` → `Promise<TemporaryFileSystem>`
+`createTempFs(prefix?: string, options?: FileSystemOptions)` → `Promise<TemporaryFileSystem>`
 
 Creates a unique working directory inside the system temporary directory
 returned by `os.tmpdir()`. Use `await using` to delete it and its contents
 automatically when the block exits, including when an error is thrown.
+With `restricted: true` the new directory becomes the [root](#restricted-contexts).
 
 ```ts
 import { createTempFs } from 'pwd-fs';
@@ -330,7 +390,8 @@ With a plain `const`, call `await file[Symbol.asyncDispose]()` or
 `readonly pwd: string`
 
 The absolute base directory of the context. Both interfaces implement
-`FileSystemPaths`, which exposes `pwd` and `resolve`. Reading `pwd` does
+`FileSystemPaths`, which exposes `pwd`, `resolve` and the optional
+[`readonly root?: string`](#restricted-contexts). Reading `pwd` does
 not check whether the directory still exists.
 
 #### `at`
@@ -1543,7 +1604,8 @@ or `'.git'`. Returns the nearest matching absolute path. Only `ENOENT`
 counts as a missing candidate. A search without a match returns `undefined`.
 
 - `stopAt?: string` includes the last directory to check. It defaults to
-  the volume root. Pass an absolute path or an ancestor relative to `pwd`.
+  the [restricted root](#restricted-contexts) or the volume root.
+  Pass an absolute path or an ancestor relative to `pwd`.
   A boundary outside the ancestor chain raises `RangeError`.
 - `type?: EntryType` selects a file, directory, symlink or other entry.
   The check inspects the link itself, including when its target is missing.
@@ -1903,7 +1965,7 @@ Use `await fs.remove('build', { recursive: true, force: true })` to remove
 a generated tree that may be absent. Removing `pwd`, any of its ancestors
 or a filesystem root raises `ERR_FS_PROTECTED_PATH`. The check covers
 normalized paths and aliases through directory links. Neither option
-disables it. A context still permits operations outside `pwd`.
+disables it. A [restricted context](#restricted-contexts) also checks `root`.
 
 #### `emptyDir`
 
@@ -2781,7 +2843,7 @@ method. An unmatched pattern produces no results. Order is unspecified.
 | `GlobOptions` | Default | Meaning |
 | --- | --- | --- |
 | `type?: EntryType` | All types | Select `'file'`, `'directory'`, `'symlink'` or `'other'`. A directory named `lib.ts` can also match `'**/*.ts'`. |
-| `exclude?: readonly string[]` | Include all | Exclude patterns relative to `pwd` using the native glob engine. |
+| `exclude?: readonly string[]` | Include all | Exclude patterns relative to `pwd`. |
 | `signal?: AbortSignal` | Omitted | Check cancellation before starting and between asynchronous matches. |
 
 ```ts
@@ -2804,8 +2866,12 @@ async function listModules() {
 listModules().catch(console.error);
 ```
 
-`glob` uses the installed Node.js version's handling of dotfiles and
-directory links. Use [`walk`](#walk) for explicit link policies, depth
+By default `glob` uses the installed Node.js version's handling of dotfiles and
+directory links. In [restricted contexts](#restricted-contexts), a literal
+prefix such as `src/` in `src/**/*.ts` can follow links within `root`.
+The remaining pattern uses `path.matchesGlob` on a checked walk. Wildcards
+can match a link itself and never descend through it.
+Use [`walk`](#walk) for explicit link policies, depth
 limits or entry metadata. Cancellation cannot interrupt a native glob
 operation already in progress.
 
@@ -3021,7 +3087,8 @@ A walk must start at a directory. A file or a preserved link at the starting
 path raises `ENOTDIR`. With `'skip'` a starting link yields nothing.
 Use `'follow'` to start from a link to a directory.
 
-Following a link can take an operation outside `pwd`. A cycle in the current
+Following a link can take an operation outside `pwd`. A [restricted context](#restricted-contexts)
+rejects a link that leads outside `root` when followed. A cycle in the current
 chain of directories raises `ELOOP`. Independent links to the same directory
 can each be visited. Following a dangling link normally raises `ENOENT`.
 
@@ -3066,6 +3133,7 @@ expected cases. For an iterator, surround the loop with `try` and `catch`.
 | `EXDEV` | A native rename crossed filesystems or a destination context belongs to another storage volume. |
 | `ENOTSUP` | A memory context received `open()` or `durable: true`, a batch encountered an intermediate link or an operation encountered an unsupported entry type. |
 | `ERR_FS_PATH_OVERLAP` | The source and destination overlap during copy, move or synchronization. The error includes `path` and `dest`. |
+| `ERR_FS_OUTSIDE_ROOT` | A path or a followed link left the [restricted root](#restricted-contexts). The error includes `path` and `root`. |
 | `ERR_FS_PROTECTED_PATH` | Removal or replacement would delete a protected directory. The error includes `path`. |
 | `ERR_FS_ATOMIC_TARGET` | The atomic replacement target exists and is not a regular file. The error includes `path`. |
 | `ERR_FS_WRITE_FINALIZATION` | A [write finalization error](#writefinalizationerror) whose cause has no system code. |

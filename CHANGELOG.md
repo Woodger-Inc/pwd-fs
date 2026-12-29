@@ -17,6 +17,10 @@ to implement the new methods below. Only `FileSystem` adds `tail()`,
 
 ### Added
 
+- `createFs()`, `createTempFs()` and `createMemoryFs()` accept
+  `{ restricted: true }` to keep derived contexts within a fixed `root`.
+  Both interfaces reject paths that leave it with `ERR_FS_OUTSIDE_ROOT`.
+  Memory contexts can select an initial directory with `root`.
 - `write()` and `sync.write()` now support `atomic: true` with `flag: 'wx'`.
   Exclusive publication requires hard links and preserves concurrent creations.
 - Both interfaces now provide `append()`, `touch()`, `size()`, `sameFile()`,

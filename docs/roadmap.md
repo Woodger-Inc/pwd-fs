@@ -6,6 +6,9 @@ since 4.3.0. For upgrades from 3.x, start with the
 
 ## Implemented Since 4.3.1
 
+- [Restricted contexts](../readme.md#restricted-contexts) keep an optional
+  fixed `root` across `at()`, `sync` and temporary directories on disk and
+  in memory. See [path checks and limitations](./standards.md#restricted-contexts).
 - Disk contexts load `memfs` only when the application first calls
   [`createMemoryFs()`](../readme.md#creatememoryfs).
 - [Atomic creation](../readme.md#atomic-writes) publishes a complete file
@@ -145,22 +148,6 @@ For example, a mature streaming codec can provide a compression format
 that Node.js lacks. Evaluate its correctness, maintenance, platform
 coverage and transitive dependencies. Keep path resolution, error
 handling, cancellation and resource ownership consistent in `pwd-fs`.
-
-## Deferred Design Work
-
-These proposals need separate design decisions and have no target release.
-
-### Restricting Paths to a Directory
-
-Today, a [directory context](./standards.md#directory-contexts-and-paths)
-accepts absolute paths, and `..` or a symbolic link can lead outside `pwd`.
-An opt-in `restricted` mode could help applications catch accidental access
-outside a project directory.
-
-Decide how the restriction applies to derived contexts, both endpoints of
-a copy or rename, and links in intermediate directories. Document what
-happens if a path changes during an operation before making any isolation
-guarantees.
 
 ## Implemented in 4.2
 

@@ -2,6 +2,8 @@
 
 - [Getting Started](./getting-started.md) shows how to create a context,
   derive a working directory and resolve paths.
+- [Restricted Contexts](../../readme.md#restricted-contexts) shares one
+  project boundary across source and output directories.
 - [Testing in Memory](../../readme.md#creatememoryfs) uses a private volume
   to test a build function that accepts a `FileSystem`.
 - [File Workflows](./file-workflows.md) finds files by pattern, skips unchanged

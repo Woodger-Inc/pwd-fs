@@ -6,6 +6,7 @@ import type { FileSystemAdapter } from '../adapters/adapter';
 import type { WriteResult } from '../types';
 import { WriteFinalizationError } from '../write-finalization-error';
 import { openSync } from './open-sync';
+import { contains } from './paths';
 import type { OutputOptions } from './write-options';
 
 // If another process replaces a directory, never open a regular file or wait on a FIFO.
@@ -44,7 +45,12 @@ export async function finishWrite(
   if (durable && result === 'written' && io.durability === 'file-and-directory') {
     try {
       // Direct writes can create a file through a dangling symlink in a different directory.
-      const target = atomic || firstCreated ? file : await io.promises.realpath(file);
+      let target = atomic || firstCreated ? file : await io.promises.realpath(file);
+      // An alias above the root (such as /var on macOS) can change the canonical prefix.
+      if (io.boundary && !contains(io.boundary.root, target)) {
+        const root = io.boundary.root;
+        target = path.join(root, path.relative(await io.promises.realpath(root), target));
+      }
       for (const dir of directories(target, firstCreated)) {
         await using handle = await io.promises.open(dir, directoryFlags);
         await handle.sync();
@@ -76,7 +82,11 @@ export function finishWriteSync(
   }
   if (durable && result === 'written' && io.durability === 'file-and-directory') {
     try {
-      const target = atomic || firstCreated ? file : io.fs.realpathSync(file);
+      let target = atomic || firstCreated ? file : io.fs.realpathSync(file);
+      if (io.boundary && !contains(io.boundary.root, target)) {
+        const root = io.boundary.root;
+        target = path.join(root, path.relative(io.fs.realpathSync(root), target));
+      }
       for (const dir of directories(target, firstCreated)) {
         using handle = openSync(io, dir, directoryFlags);
         io.fs.fsyncSync(handle.fd);

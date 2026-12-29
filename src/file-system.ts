@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bindResolver, type FileSystemAdapter } from './adapters/adapter';
 import { nodeAdapter } from './adapters/node';
+import { restrict, restrictedMode } from './adapters/restricted';
 import { createSync } from './file-system-sync';
 import { targetIn } from './internal/copy-paths';
 import { ignoreMissing, isMissing, temporaryPrefix } from './internal/paths';
@@ -45,34 +46,49 @@ import { planChanges, syncTo } from './operations/sync';
 import { watch } from './operations/watch';
 import { watchChanges } from './operations/watch-changes';
 import { checkPortability } from './operations/portability';
-import type { FileSystem, LockOptions, ReadOptions, TemporaryFileSystem } from './types';
+import type { FileSystem, FileSystemOptions, LockOptions, ReadOptions, TemporaryFileSystem } from './types';
 
 /**
  * Create a unique directory in the system temporary directory.
  * @param prefix A single name fragment. Defaults to `'pwd-fs-'`.
+ * @param options Restrict the context to the newly allocated directory.
  * @example
  * await using files = await createTempFs();
  * await files.write('data.txt', 'temporary');
  */
-export async function createTempFs(prefix?: string): Promise<TemporaryFileSystem> {
-  return createFs(tmpdir()).tempDir(prefix);
+export async function createTempFs(
+  prefix?: string, options?: FileSystemOptions
+): Promise<TemporaryFileSystem> {
+  return temporaryContext(nodeAdapter, path.resolve(tmpdir()), prefix, restrictedMode(options));
+}
+
+/** A factory can establish a new root. Child directories inherit their parent's adapter. */
+async function temporaryContext(
+  io: FileSystemAdapter, pwd: string, prefix?: string, restricted = false
+): Promise<TemporaryFileSystem> {
+  const dir = await io.promises.mkdtempDisposable(temporaryPrefix(pwd, prefix));
+  return Object.freeze<TemporaryFileSystem>({
+    ...createContext(restricted ? restrict(io, dir.path) : io, dir.path),
+    [Symbol.asyncDispose]: () => dir.remove()
+  });
 }
 
 /**
  * Create an immutable working directory context without reading or creating the directory.
- * Relative paths resolve against the captured base. Absolute paths and `..` can leave it.
+ * Relative paths resolve against the captured base. By default absolute paths and `..` can leave it.
  *
  * @param directory A path string or a file: URL for the working directory.
  * Defaults to `process.cwd()` when called.
+ * @param options Set restricted to keep paths inside the initial directory.
  * @returns A context with asynchronous I/O and a `sync` view for blocking operations.
  * @example
  * const project = createFs('./project');
  * const output = project.at('dist');
  * output.sync.mkdir();
  */
-export function createFs(directory: string | URL = process.cwd()): FileSystem {
+export function createFs(directory: string | URL = process.cwd(), options?: FileSystemOptions): FileSystem {
   const pwd = path.resolve(typeof directory === 'string' ? directory : fileURLToPath(directory));
-  return createContext(nodeAdapter, pwd);
+  return createContext(restrictedMode(options) ? restrict(nodeAdapter, pwd) : nodeAdapter, pwd);
 }
 
 /** Bind both interfaces and all derived contexts to the same storage instance. */
@@ -80,7 +96,7 @@ export function createContext(io: FileSystemAdapter, pwd: string): FileSystem {
   const fs = io.promises;
 
   /** Resolve against the captured directory, even if the process changes its working directory. */
-  const resolve = bindResolver(io, file => path.resolve(pwd, file));
+  const resolve = bindResolver(io, pwd);
 
   /** Translate only a missing target into undefined, following the final link. */
   async function statIfExists(file: string) {
@@ -113,20 +129,13 @@ export function createContext(io: FileSystemAdapter, pwd: string): FileSystem {
 
   const files: FileSystem = Object.freeze<FileSystem>({
     pwd,
+    ...(io.boundary && { root: io.boundary.root }),
     resolve,
     sync: createSync(io, pwd),
     /** Derive an independent context without creating its directory. */
     at: dir => createContext(io, resolve(dir)),
     /** Expose cleanup only on the newly allocated directory context. */
-    async tempDir(prefix) {
-      const dir = await fs.mkdtempDisposable(temporaryPrefix(pwd, prefix));
-
-      return Object.freeze<TemporaryFileSystem>({
-        ...createContext(io, dir.path),
-        /** Await recursive cleanup of this temporary directory at scope exit. */
-        [Symbol.asyncDispose]: () => dir.remove()
-      });
-    },
+    tempDir: prefix => temporaryContext(io, pwd, prefix),
     /** Allocate a disposable file directly in the working directory. */
     async tempFile(prefix) {
       return tempFile(io, temporaryPrefix(pwd, prefix, 'file'));

@@ -26,7 +26,7 @@ in memory, account for these differences.
 | Streams and handles | Node.js streams use virtual descriptors. `open()` rejects with `ENOTSUP` because it promises an OS-backed `FileHandle`. |
 | Durable writes | `durable: true` raises `ENOTSUP` before creating directories, consuming records or running update callbacks. |
 | Blobs | Opening captures a snapshot. Later writes leave those bytes unchanged. |
-| Glob and watch | `memfs` handles matching and notifications. Test platform-specific patterns, event delivery and permissions on disk. |
+| Glob and watch | `memfs` handles unrestricted glob queries and notifications. Test platform-specific patterns, event delivery and permissions on disk. |
 
 ## Directory Contexts and Paths
 
@@ -43,11 +43,42 @@ not exist yet, and later calls to `process.chdir()` leave `pwd` unchanged.
 - `resolve` performs lexical resolution. `realpath` follows links on the selected volume.
   Lookups inherit the filesystem's case sensitivity. `walk` and `glob`
   return paths relative to `pwd` with native separators.
-- **A context provides no sandbox.** Absolute paths, `..` and symbolic
-  links can reach outside `pwd`. The checks that protect `pwd`, its
+- Absolute paths, `..` and symbolic links can reach outside `pwd`. By
+  default there is no path boundary. The checks protecting `pwd`, its
   ancestors and filesystem roots from [removal](../readme.md#remove)
-  cannot isolate untrusted code. `emptyDir('.')` can still delete all
-  children of the working directory.
+  apply in both modes. `emptyDir('.')` can still delete all children
+  of the working directory.
+
+### Restricted Contexts
+
+With [`restricted: true`](../readme.md#restricted-contexts) the factory's
+initial `pwd` becomes the immutable `root`. Derived contexts share this
+boundary. Both interfaces compare normalized paths using native path
+components. The calling context checks both endpoints even when another
+context supplies the destination. A violation raises `ERR_FS_OUTSIDE_ROOT`
+with `root` and `path`. Optional reads and forced removal propagate that error.
+
+The root can be absent if its parent exists. A recursive `mkdir` may create
+the root and descendants. A POSIX durable write needs an existing root
+because synchronizing a new root would require opening its parent.
+
+`resolve` and `at` perform lexical checks. Before an operation follows a
+link, the adapter checks its target component by component, including links
+to missing files. The root itself must not be a link when accessed as a
+directory. Ancestors above the root are trusted. Inspecting, unlinking or
+renaming a final link operates on the entry. A preserved link can retain
+external target text. Following that link is still subject to the boundary.
+
+`findUp` includes the root and stops there. Restricted `glob` checks each
+literal search prefix and traverses descendants without following directory
+links. Starting a recursive watcher checks the tree synchronously because
+native registration can follow links. The check covers links present at
+registration. The host controls later notifications.
+
+**This mode prevents accidental path escapes.** It cannot isolate untrusted
+code. Checks and system calls are separate. Other writers can replace a
+path between them. Mounts and hard links can expose the same data under
+different names. Open handles continue to refer to their original files.
 
 ## Creation and Copying
 
@@ -246,7 +277,8 @@ Use `/` in patterns on all platforms. The matching base depends on the operation
 
 | Operation | Pattern engine | Base for exclusions |
 | --- | --- | --- |
-| `glob` | [Node.js glob](https://nodejs.org/docs/latest-v24.x/api/fs.html#fspromisesglobpattern-options), including its dotfile and link behavior | `pwd` |
+| `glob` by default | [Node.js glob](https://nodejs.org/docs/latest-v24.x/api/fs.html#fspromisesglobpattern-options), including its dotfile and link behavior | `pwd` |
+| Restricted `glob` | `path.matchesGlob` on checked entries | `pwd` |
 | `walk` | [`path.matchesGlob`](https://nodejs.org/download/release/v24.22.3/docs/api/path.html#pathmatchesglobpath-pattern) | The starting directory |
 | `directorySize`, `findDuplicates` and `planDeduplication` | `path.matchesGlob` | The selected directory |
 | `copyTo` and `copyInto` | `path.matchesGlob` | The source directory for descendants and the basename for the source itself |
@@ -363,6 +395,7 @@ request cancel earlier CI runs for the same branch or pull request.
 | --- | --- |
 | Shared storage behavior, volume isolation and native-only operations | [Adapter contract](../src/adapters/contract.test.ts), [memory volumes](../src/memory.test.ts) |
 | Paths, spelling, file handles and link resolution | [Contexts](../src/file-system.test.ts), [realpath](../src/operations/realpath.test.ts) |
+| Restricted contexts, search boundaries and link targets | [Restricted paths](../src/adapters/restricted.test.ts) |
 | Line endings, decoding, file handle closure, byte ranges, stream pipelines and file-backed Blobs | [readLines, createReadStream and openBlob](../src/operations/read.test.ts) |
 | Direct stream output, positioning, descriptor ownership and cancellation | [createWriteStream](../src/operations/streams.test.ts) |
 | File digests, short reads and byte comparisons | [hash and equals](../src/operations/content.test.ts) |

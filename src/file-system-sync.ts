@@ -4,7 +4,6 @@
  * the same copy, removal and write policies as the asynchronous context.
  */
 
-import path from 'node:path';
 import { bindResolver, type FileSystemAdapter } from './adapters/adapter';
 import { targetIn } from './internal/copy-paths';
 import { ifPresentSync, isMissing, temporaryPrefix } from './internal/paths';
@@ -44,7 +43,7 @@ export function createSync(io: FileSystemAdapter, pwd: string): FileSystemSync {
   const fs = io.fs;
 
   /** Resolve against the captured directory, even if the process changes its working directory. */
-  const resolve = bindResolver(io, file => path.resolve(pwd, file));
+  const resolve = bindResolver(io, pwd);
 
   /** Translate only a missing target into undefined, following the final link. */
   function statIfExists(file: string) {
@@ -85,6 +84,7 @@ export function createSync(io: FileSystemAdapter, pwd: string): FileSystemSync {
 
   const files: FileSystemSync = Object.freeze<FileSystemSync>({
     pwd,
+    ...(io.boundary && { root: io.boundary.root }),
     resolve,
     /** Derive an independent context without creating its directory. */
     at: dir => createSync(io, resolve(dir)),

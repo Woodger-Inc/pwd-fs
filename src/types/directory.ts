@@ -10,14 +10,29 @@ export interface MkdirOptions {
   umask?: number;
 }
 
+/** Options shared by directory context factories. */
+export interface FileSystemOptions {
+  /** Keep derived contexts and path operations inside the initial directory. Defaults to false. */
+  restricted?: boolean;
+}
+
+/** Select the initial working directory inside a private memory volume. */
+export interface MemoryFileSystemOptions extends FileSystemOptions {
+  /** Resolve relative to the volume root. Initial entries are relative to this directory. */
+  root?: string;
+}
+
 /** Path operations shared by asynchronous and synchronous contexts. */
 export interface FileSystemPaths {
   /** Absolute base directory captured when the context was created. */
   readonly pwd: string;
 
+  /** Absolute boundary shared by restricted contexts. Absent for unrestricted contexts. */
+  readonly root?: string;
+
   /**
-   * Resolve a path against pwd without accessing the filesystem. Absolute paths can point outside
-   * pwd.
+   * Resolve a path against pwd without accessing the filesystem. Reject paths outside root
+   * with ERR_FS_OUTSIDE_ROOT when restricted.
    */
   resolve(path: string): string;
 }
@@ -30,7 +45,7 @@ export type MemoryFiles = Readonly<Record<string, string | Uint8Array | null>>;
 
 /** Options for locating the nearest ancestor containing a named entry. */
 export interface FindUpOptions {
-  /** Last directory to inspect, relative to pwd or absolute. Defaults to the volume root. */
+  /** Last directory to inspect, inclusive. Defaults to the restricted root or the volume root. */
   stopAt?: string;
 
   /** Check the entry itself, including symbolic links. Omit to accept any type. */

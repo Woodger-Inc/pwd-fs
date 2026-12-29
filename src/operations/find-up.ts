@@ -5,17 +5,17 @@
 
 import path from 'node:path';
 import type { FileSystemAdapter } from '../adapters/adapter';
-import { contains, ifPresentSync, ignoreMissing } from '../internal/paths';
+import { contains, ifPresentSync, ignoreMissing, resolvePath } from '../internal/paths';
 import { entryType } from '../internal/traversal';
 import type { FindUpOptions } from '../types';
 
 /** Validate the search before the first lookup, even if pwd already contains a match. */
-function* candidates(pwd: string, name: string, { stopAt, signal }: FindUpOptions) {
+function* candidates(io: FileSystemAdapter, pwd: string, name: string, { stopAt, signal }: FindUpOptions) {
   signal?.throwIfAborted();
   if (!name || name === '.' || name === '..' || path.win32.basename(name) !== name) {
     throw new TypeError('Expected one entry name without path components');
   }
-  const stop = stopAt === undefined ? path.parse(pwd).root : path.resolve(pwd, stopAt);
+  const stop = stopAt === undefined ? io.boundary?.root ?? path.parse(pwd).root : resolvePath(io, pwd, stopAt);
   if (!contains(stop, pwd)) throw new RangeError('stopAt must be pwd or an ancestor of pwd');
 
   for (let dir = pwd; ; dir = path.dirname(dir)) {
@@ -32,7 +32,7 @@ export async function findUp(
   name: string,
   options: FindUpOptions = {}
 ) {
-  for (const file of candidates(pwd, name, options)) {
+  for (const file of candidates(io, pwd, name, options)) {
     const stats = await io.promises.lstat(file, { bigint: true }).catch(ignoreMissing);
     options.signal?.throwIfAborted();
     if (stats && (!options.type || options.type === entryType(stats))) return file;
@@ -47,7 +47,7 @@ export function findUpSync(
   name: string,
   options: FindUpOptions = {}
 ) {
-  for (const file of candidates(pwd, name, options)) {
+  for (const file of candidates(io, pwd, name, options)) {
     const stats = ifPresentSync(() => io.fs.lstatSync(file, { bigint: true }));
     if (stats && (!options.type || options.type === entryType(stats))) return file;
   }

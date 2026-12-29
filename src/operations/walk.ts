@@ -64,7 +64,8 @@ export async function* walk(
   io: FileSystemAdapter,
   pwd: string,
   root: string,
-  options: WalkOptions = {}
+  options: WalkOptions = {},
+  rootStats?: BigIntStats
 ): AsyncGenerator<WalkEntry> {
   const { signal, maxDepth, symlinks } = settings(options);
   const excluded = exclusions(root, options.exclude);
@@ -74,7 +75,7 @@ export async function* walk(
     signal?.throwIfAborted();
     if (parents.length && excluded(file)) return;
 
-    const stats = await statEntry(io, file, symlinks);
+    const stats = !parents.length && rootStats ? rootStats : await statEntry(io, file, symlinks);
     signal?.throwIfAborted();
     if (symlinks === 'skip' && stats.isSymbolicLink()) return;
 
@@ -102,7 +103,8 @@ export function* walkSync(
   io: FileSystemAdapter,
   pwd: string,
   root: string,
-  options: WalkOptions = {}
+  options: WalkOptions = {},
+  rootStats?: BigIntStats
 ): Generator<WalkEntry> {
   const { signal, maxDepth, symlinks } = settings(options);
   const excluded = exclusions(root, options.exclude);
@@ -112,7 +114,7 @@ export function* walkSync(
     signal?.throwIfAborted();
     if (parents.length && excluded(file)) return;
 
-    const stats = statEntrySync(io, file, symlinks);
+    const stats = !parents.length && rootStats ? rootStats : statEntrySync(io, file, symlinks);
     if (symlinks === 'skip' && stats.isSymbolicLink()) return;
 
     const entry = { path: file, depth: parents.length, stats };

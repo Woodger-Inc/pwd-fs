@@ -1,7 +1,6 @@
 /**
- * Runs Node.js glob queries relative to a directory context and filters the
- * returned entries by type. Node.js controls pattern matching and traversal,
- * including how the search treats dotfiles and directory links.
+ * Use native glob for unrestricted contexts. A restricted search must
+ * check directories before reading them, so it uses the adapter's walk.
  */
 
 import type { Dirent, GlobOptionsWithFileTypes } from 'node:fs';
@@ -10,6 +9,7 @@ import type { FileSystemAdapter } from '../adapters/adapter';
 import { exclusionPatterns } from '../internal/exclude';
 import { entryType } from '../internal/traversal';
 import type { GlobOptions } from '../types';
+import { restrictedGlob, restrictedGlobSync } from './restricted-glob';
 
 /** Validate cancellation and type before asking Node.js for directory entries. */
 function settings(pwd: string, { type, exclude, signal }: GlobOptions): GlobOptionsWithFileTypes {
@@ -34,8 +34,13 @@ export async function* glob(
   options: GlobOptions = {}
 ) {
   const { type, signal } = options;
+  const native = settings(pwd, options);
+  if (io.boundary) {
+    yield* restrictedGlob(io, pwd, pattern, options);
+    return;
+  }
 
-  for await (const entry of io.promises.glob(pattern, settings(pwd, options))) {
+  for await (const entry of io.promises.glob(pattern, native)) {
     signal?.throwIfAborted();
     if (type !== undefined && entryType(entry) !== type) continue;
 
@@ -54,9 +59,11 @@ export function globSync(
   options: GlobOptions = {}
 ) {
   const { type } = options;
+  const native = settings(pwd, options);
+  if (io.boundary) return restrictedGlobSync(io, pwd, pattern, options);
   const matches: string[] = [];
 
-  for (const entry of io.fs.globSync(pattern, settings(pwd, options))) {
+  for (const entry of io.fs.globSync(pattern, native)) {
     if (type === undefined || entryType(entry) === type) matches.push(relativePath(pwd, entry));
   }
 
