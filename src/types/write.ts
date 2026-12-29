@@ -46,7 +46,8 @@ export interface WriteOptions {
   ifChanged?: boolean;
 
   /**
-   * Write a temporary file and rename it over the target. Defaults to false. Links are rejected.
+   * Publish a complete temporary file. Replace with 'w' or create exclusively with 'wx'.
+   * Exclusive publication needs hard link support. Defaults to false.
    */
   atomic?: boolean;
 
@@ -58,7 +59,7 @@ export interface WriteOptions {
 
   /**
    * Defaults to 'w'. Use 'a' to append or 'wx' for exclusive creation. Atomic or conditional
-   * writes only accept 'w'.
+   * writes accept 'w'. Atomic writes without ifChanged also accept 'wx'.
    */
   flag?: string;
 

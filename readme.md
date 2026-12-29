@@ -665,7 +665,7 @@ symbolic link addresses the link's target.
 | `mode` | `number` | `0o666` | Creation permissions subject to the process umask. Existing rwx permissions are preserved. |
 | `parents` | `boolean` | `false` | Create missing parent directories using the process umask. |
 | `ifChanged` | `boolean` | `false` | Skip identical bytes. [Streaming inputs](#conditional-streaming-writes) require `atomic: true` for this option. |
-| `atomic` | `boolean` | `false` | Write a temporary file and rename it over the destination. See [atomic writes](#atomic-writes). |
+| `atomic` | `boolean` | `false` | Publish a completed temporary file by rename or exclusive link. See [atomic writes](#atomic-writes). |
 | `signal` | `AbortSignal` | Omitted | Request cancellation. An interrupted ordinary write can leave partial data. |
 
 `WriteResult` is `'written' | 'unchanged'`. By default, every successful
@@ -855,14 +855,45 @@ destination. The caller needs permission to create and rename entries there.
 
 - The target must be missing or a regular file. A directory, symbolic link
   or other file type raises `ERR_FS_ATOMIC_TARGET`.
-- `write` accepts only `'w'` or an omitted `flag` in this mode. Other flags
-  raise `TypeError`.
+- `write` uses replacement for `'w'` or an omitted `flag`. It also supports
+  exclusive creation with `'wx'`. Other flags raise `TypeError`.
 - Replacement preserves existing rwx bits on POSIX. The new file has a
   different identity, so other hard links still refer to the old contents.
   Ownership and extended metadata can change.
 - A failure before the rename leaves the original entry in place. The
   library attempts to clean up the temporary file. The operation makes
   no guarantee of durability after power loss.
+
+Use `'wx'` to publish only if the name is still free when the write finishes.
+
+```ts
+await files.write('exports/report.csv', rows, {
+  atomic: true, flag: 'wx', parents: true
+});
+```
+
+```text
+   Write and close sibling
+             |
+             v
+    Link to destination
+             |
+      +------+------+
+      |             |
+   Name free     Name taken
+      |             |
+  'written'       EEXIST
+      |             |
+      +------+------+
+             v
+   Remove temporary name
+```
+
+Any existing entry, including a dangling symlink, causes `EEXIST`. A conflict
+detected up front leaves the source unread. The final hard link prevents
+overwrites even if another writer creates the destination during streaming.
+Filesystems without hard links report their native error. Exclusive creation
+cannot be combined with `ifChanged`.
 
 #### `update`
 
@@ -2133,7 +2164,7 @@ expected cases. For an iterator, surround the loop with `try` and `catch`.
 | `ENOTSUP` | A memory context received `open()`, a batch encountered an intermediate link or an operation encountered an unsupported entry type. |
 | `ERR_FS_PATH_OVERLAP` | The source and destination overlap during copy, move or synchronization. The error includes `path` and `dest`. |
 | `ERR_FS_PROTECTED_PATH` | Removal or replacement would delete a protected directory. The error includes `path`. |
-| `ERR_FS_ATOMIC_TARGET` | The atomic write target exists and is not a regular file. The error includes `path`. |
+| `ERR_FS_ATOMIC_TARGET` | The atomic replacement target exists and is not a regular file. The error includes `path`. |
 | `ERR_FS_MOVE_CHANGED` | The source changed before a cross-device move could publish its copy. |
 | `ERR_FS_MOVE_INCOMPLETE` | The destination was published and source cleanup failed. |
 | `ERR_FS_SYNC_CONFLICT` | Changing the entry type requires pruning or would delete an excluded path. |

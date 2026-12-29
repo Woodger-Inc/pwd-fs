@@ -1,6 +1,6 @@
 /**
- * Replace a regular file through an exclusive sibling. Only remove a temporary
- * file after opening it successfully, and close it before rename on every platform.
+ * Publish a closed sibling by renaming it for replacement or linking it for
+ * exclusive creation. Only clean up a temporary name we successfully opened.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -15,9 +15,12 @@ function temporaryName(file: string) {
   return path.join(path.dirname(file), '.pwd-fs-' + randomUUID() + '.tmp');
 }
 
-/** Allow atomic replacement only for a missing or regular file and retain existing rwx bits. */
-export function atomicTargetMode(file: string, stats: fs.Stats | undefined) {
+/** Reject known conflicts before consuming a source. The final link still enforces exclusivity. */
+export function atomicTargetMode(file: string, stats: fs.Stats | undefined, flag?: string) {
   if (!stats) return undefined;
+  if (flag === 'wx') {
+    throw Object.assign(new Error('File already exists: ' + file), { code: 'EEXIST', path: file });
+  }
 
   // Renaming a temporary file onto a link would replace the link itself.
   if (!stats.isFile()) {
@@ -74,7 +77,7 @@ export async function atomicWrite(
   const { mode, signal } = options;
   const temporary = temporaryName(file);
   const handle = await io.promises.open(temporary, 'wx', previous ?? mode);
-  let published = false;
+  let renamed = false;
 
   try {
     await writeAndClose(handle, data, previous, options);
@@ -86,12 +89,15 @@ export async function atomicWrite(
       if (unchanged) return 'unchanged';
     }
 
-    await io.promises.rename(temporary, file);
-    published = true;
+    if (options.flag === 'wx') await io.promises.link(temporary, file);
+    else {
+      await io.promises.rename(temporary, file);
+      renamed = true;
+    }
     return 'written';
   }
   finally {
-    if (!published) await io.promises.rm(temporary, { force: true });
+    if (!renamed) await io.promises.rm(temporary, { force: true });
   }
 }
 
@@ -101,19 +107,23 @@ export function atomicWriteSync(
   file: string,
   data: WriteChunk,
   previous: number | undefined,
-  { mode, encoding, signal }: NativeWriteOptions
+  { mode, encoding, signal, flag }: NativeWriteOptions
 ) {
   const temporary = temporaryName(file);
   const fd = io.fs.openSync(temporary, 'wx', previous ?? mode);
+  let renamed = false;
 
   try {
     writeAndCloseSync(io, fd, data, previous, encoding);
 
     signal?.throwIfAborted();
-    io.fs.renameSync(temporary, file);
+    if (flag === 'wx') io.fs.linkSync(temporary, file);
+    else {
+      io.fs.renameSync(temporary, file);
+      renamed = true;
+    }
   }
-  catch (reason) {
-    io.fs.rmSync(temporary, { force: true });
-    throw reason;
+  finally {
+    if (!renamed) io.fs.rmSync(temporary, { force: true });
   }
 }

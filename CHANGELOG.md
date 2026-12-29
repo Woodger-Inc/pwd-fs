@@ -11,6 +11,11 @@ dates correspond to the commits referenced by those tags.
 
 ## [Unreleased]
 
+### Added
+
+- `write()` and `sync.write()` now support `atomic: true` with `flag: 'wx'`.
+  Exclusive publication requires hard links and preserves concurrent creations.
+
 ### Changed
 
 - Disk contexts now load without initializing `memfs`. The first call to

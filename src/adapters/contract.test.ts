@@ -61,6 +61,37 @@ for (const [name, create] of [
       assert.strictEqual(files.sync.read('last'), 'b');
     });
 
+    it('publishes a closed file exclusively and never replaces a competing writer', async () => {
+      await using files = await create();
+      const options = { atomic: true, flag: 'wx', parents: true };
+      async function* competing() {
+        yield 'partial';
+        assert.strictEqual(files.sync.exists('out/file'), false);
+        assert.strictEqual(files.sync.write('out/file', 'winner', options), 'written');
+        yield ' end';
+      }
+      await assert.rejects(files.write('out/file', competing(), options), { code: 'EEXIST' });
+      assert.strictEqual(files.sync.read('out/file'), 'winner');
+      assert.throws(() => files.sync.write('out/file', 'again', options), { code: 'EEXIST' });
+      await assert.rejects(files.write('out/file', competing(), options), { code: 'EEXIST' });
+      assert.deepStrictEqual(await files.readdir('out'), ['file']);
+    });
+
+    it('discards failed exclusive streams and permits a fresh attempt', async () => {
+      await using files = await create();
+      const options = { atomic: true, flag: 'wx' };
+      const failure = new Error('incomplete stream');
+      function* broken() {
+        yield 'partial';
+        throw failure;
+      }
+      await assert.rejects(files.write('file', broken(), options), failure);
+      assert.deepStrictEqual(files.sync.readdir(), []);
+      assert.strictEqual(await files.write('file', ['a', 'b'], options), 'written');
+      assert.strictEqual(files.sync.read('file'), 'ab');
+      assert.deepStrictEqual(await files.readdir(), ['file']);
+    });
+
     it('discards a partial atomic replacement on cancellation', async () => {
       await using files = await create();
       const controller = new AbortController();

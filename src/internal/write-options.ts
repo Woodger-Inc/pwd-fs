@@ -9,8 +9,9 @@ import type { JsonWriteOptions, WriteOptions } from '../types';
 export function writeOptions(options: WriteOptions) {
   const { atomic, parents, ifChanged, flag, mode, encoding, signal } = options;
   signal?.throwIfAborted();
-  if ((atomic || ifChanged) && flag !== undefined && flag !== 'w') {
-    throw new TypeError('Atomic and conditional writes only support flag \'w\'');
+  if (flag !== undefined && flag !== 'w') {
+    if (ifChanged) throw new TypeError('Conditional writes only support flag \'w\'');
+    if (atomic && flag !== 'wx') throw new TypeError('Atomic writes require flag \'w\' or \'wx\'');
   }
 
   return { atomic, parents, ifChanged, native: { flag, mode, encoding, signal } };

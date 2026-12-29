@@ -78,7 +78,7 @@ async function writeFile(
   let previous: number | undefined;
   if (atomic || ifChanged) {
     const stats = await (atomic ? io.promises.lstat(file) : io.promises.stat(file)).catch(ignoreMissing);
-    if (atomic) previous = atomicTargetMode(file, stats);
+    if (atomic) previous = atomicTargetMode(file, stats, native.flag);
 
     const bytes = ifChanged && isChunk(data) && comparisonBytes(stats, data, encoding);
     if (bytes) {
@@ -115,7 +115,7 @@ export function writeSync(
   if (atomic || ifChanged) {
     const stat = atomic ? io.fs.lstatSync : io.fs.statSync;
     const stats = ifPresentSync(() => stat(file));
-    if (atomic) previous = atomicTargetMode(file, stats);
+    if (atomic) previous = atomicTargetMode(file, stats, native.flag);
 
     const bytes = ifChanged && comparisonBytes(stats, data, encoding);
     if (bytes) {
