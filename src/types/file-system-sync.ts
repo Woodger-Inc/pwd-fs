@@ -2,7 +2,7 @@ import type { Dir, OpenDirOptions, Stats, StatsFs, TimeLike } from 'node:fs';
 import type { Batch, BatchOptions, BatchPlanSync } from './batch';
 import type { CopyOptions, CopyToOptions, MoveOptions } from './copy';
 import type { AccessMode, Directory, FileSystemPaths, FindUpOptions, MkdirOptions } from './directory';
-import type { DuplicateGroup, FindDuplicatesOptions } from './duplicates';
+import type { DeduplicationOptions, DeduplicationPlanSync, DuplicateGroup, FindDuplicatesOptions } from './duplicates';
 import type {
   JsonLinesAppendOptions,
   JsonLinesReadOptions,
@@ -128,6 +128,9 @@ export interface FileSystemSync extends FileSystemPaths {
 
   /** Group byte-identical files by their paths relative to pwd. Skip symbolic links and aliases. */
   findDuplicates(path?: string, options?: FindDuplicatesOptions): readonly DuplicateGroup[];
+
+  /** Preview hard-link replacements for compatible duplicates. Only apply() changes files. */
+  planDeduplication(path: string, options: DeduplicationOptions): DeduplicationPlanSync;
 
   /** Compare device and inode after following links. Missing targets return false. */
   sameFile(left: string, right: string): boolean;

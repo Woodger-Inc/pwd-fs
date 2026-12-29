@@ -117,7 +117,7 @@ Import interfaces and option types with `import type`.
 | Coordinate writers across processes | [`withLock`](#withlock), [update ordering](#update-ordering) |
 | Stream files | [`createReadStream`](#createreadstream), [`createWriteStream`](#createwritestream), [streaming writes](#streaming-writes), [stream pipelines](#stream-pipelines) |
 | Hash and compare files | [`hash`](#hash), [`equals`](#equals), [`sameFile`](#samefile) |
-| Measure a directory and find duplicate files | [`directorySize`](#directorysize), [`findDuplicates`](#findduplicates) |
+| Measure a directory and manage duplicate files | [`directorySize`](#directorysize), [`findDuplicates`](#findduplicates), [`planDeduplication`](#plandeduplication) |
 | Parse and serialize JSON | [`readJson`](#readjson), [`readJsonIfExists`](#readjsonifexists), [`writeJson`](#writejson), [`updateJson`](#updatejson) |
 | Process JSON Lines | [`readJsonLines`](#readjsonlines), [`writeJsonLines`](#writejsonlines), [`appendJsonLines`](#appendjsonlines) |
 | Read recent lines and follow growing files | [`tail`](#tail), [`tailJsonLines`](#tailjsonlines) |
@@ -2091,6 +2091,112 @@ Both scans are read-only and observe the tree over time. A concurrent
 change can affect the result or cause a filesystem error. Recheck files
 before acting on a report.
 
+#### `planDeduplication`
+
+`planDeduplication(path: string, options: DeduplicationOptions)`
+→ `Promise<DeduplicationPlan>` or `DeduplicationPlanSync` with `sync`
+
+Previews which byte-identical copies could share one file. Pass `'.'` to
+scan the current directory. The preview leaves all names and contents
+intact. Only `plan.apply()` changes the directory.
+
+**Hard links share contents and metadata.** An append, in-place write or
+permission change through any linked name affects all of them. Use this
+operation for files that can safely share future edits. Use
+[`findDuplicates()`](#findduplicates) to inspect independent copies.
+
+```ts
+import { createMemoryFs } from 'pwd-fs';
+
+async function shareAssets() {
+  const files = createMemoryFs({
+    'assets/logo.svg': '<svg/>',
+    'assets/archive.svg': '<svg/>',
+    'assets/cache/preview.svg': '<svg/>'
+  });
+  const plan = await files.planDeduplication('assets', {
+    strategy: 'hardlink',
+    minSize: 1,
+    exclude: ['cache']
+  });
+
+  console.log(plan.changes);
+  console.log(plan.reclaimableBytes); // 6
+  const result = await plan.apply();
+  console.log(result.applied.length); // 1
+
+  await files.append('assets/logo.svg', '\n');
+  console.log(await files.size('assets/archive.svg')); // 7
+  console.log(await files.size('assets/cache/preview.svg')); // 6
+}
+
+shareAssets().catch(console.error);
+```
+
+`DeduplicationOptions` requires `strategy: 'hardlink'`. Omitting the strategy
+or providing another value raises `TypeError`. The other options are the
+same as for `findDuplicates`. The inclusive `minSize` defaults to `0`,
+`exclude` patterns are relative to the scan directory, `concurrency` limits
+the asynchronous search and `signal` covers both planning and application.
+
+The search skips symbolic links, special files and files with multiple hard
+links, including links outside the scan. Within each device, files must have
+matching owner, group and mode as reported by Node.js. The first path in
+each compatible group in JavaScript code unit order becomes the source.
+
+| Preview field | Meaning |
+| --- | --- |
+| `changes` | Frozen list of `DeduplicationChange` entries. Each entry has `source` and `destination` relative to `pwd` and `size` in bytes. |
+| `reclaimableBytes` | Sum of the logical lengths of the copies to replace. Actual disk savings depend on the filesystem and open handles. |
+
+```text
+            planDeduplication()
+                     |
+                     v
+         Filter compatible files
+         Compare size, hash, bytes
+                     |
+                     v
+           Review frozen changes
+                     |
+                plan.apply()
+                     |
+                     v
+       Recheck all planned files ----> Stale plan stops here
+                     |
+                     v
+           For each replacement
+                     |
+                     v
+        Create a temporary hard link
+                     |
+                     v
+        Compare bytes and recheck ----> Discard link on failure
+                     |
+                     v
+         Rename over destination
+                     |
+                     v
+         Record completed change
+```
+
+`apply()` returns `Promise<DeduplicationResult>` or `DeduplicationResult`
+with `sync`. Its `applied` list contains the completed changes. Each plan
+allows one attempt, including cancellation or failure. A second attempt
+or a stale preview raises `ERR_FS_STALE_PLAN`. Unrelated files can change
+between preview and application.
+
+Each rename publishes one replacement on filesystems with atomic rename.
+If a later step fails, `ERR_FS_DEDUPLICATION_INCOMPLETE` includes `applied`
+and the original `cause`. Completed replacements remain in place. Review
+the current files before preparing a fresh plan.
+
+Keep other writers out of the tree during application. A path can change
+between the final check and rename. The destination loses its own metadata,
+including modification time, ACLs and extended attributes. The preview only
+checks the ownership and permission fields exposed by Node.js. See the
+[platform guarantees](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/standards.md#hard-link-deduplication).
+
 #### `sameFile`
 
 `sameFile(left: string, right: string)` → `Promise<boolean>` or `boolean` with `sync`
@@ -2967,6 +3073,7 @@ expected cases. For an iterator, surround the loop with `try` and `catch`.
 | `ERR_FS_MOVE_INCOMPLETE` | The destination was published and source cleanup failed. |
 | `ERR_FS_SYNC_CONFLICT` | Changing the entry type requires pruning or would delete an excluded path. |
 | `ERR_FS_STALE_PLAN` | The preview was already used or no longer describes the trees. |
+| `ERR_FS_DEDUPLICATION_INCOMPLETE` | Deduplication stopped after one or more replacements. See `applied` and `cause`. |
 | `ERR_FS_SYNC_INCOMPLETE` | Synchronization stopped after some entries were applied. |
 | `ERR_FS_BATCH_INCOMPLETE` | A batch stopped after completing one or more steps. See `applied`, `failed` and `cause`. |
 | `ERR_FS_UPDATE_BUSY` | A synchronous or nested update would have to wait for an active update. The error includes `path`. |

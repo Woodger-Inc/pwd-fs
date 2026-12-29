@@ -210,6 +210,47 @@ for (const [name, create] of [
       }
     });
 
+    it('previews and applies compatible hard links once, leaving existing aliases independent', async () => {
+      await using root = await create();
+      for (const { api, files, assertError } of fileSystemCases(root)) {
+        const dir = root.sync.at(api);
+        for (const name of ['z', 'nested/copy', 'a', '0-existing', 'cache/extra']) {
+          dir.write(name, 'π', { parents: true });
+        }
+        dir.link('0-existing', '../outside-' + api);
+        dir.symlink('a', '0-link');
+        dir.write('small1', 'a');
+        dir.write('small2', 'a');
+        const options = { strategy: 'hardlink', minSize: 2, concurrency: 2, exclude: ['cache'] } as const;
+        const plan = await files.planDeduplication(files.resolve(api), options);
+        const source = path.join(api, 'a');
+        assert.deepStrictEqual(plan.changes, [
+          { source, destination: path.join(api, 'nested', 'copy'), size: 2 },
+          { source, destination: path.join(api, 'z'), size: 2 }
+        ]);
+        assert.strictEqual(plan.reclaimableBytes, 4);
+        assert(Object.isFrozen(plan) && Object.isFrozen(plan.changes) && Object.isFrozen(plan.changes[0]));
+        assert.strictEqual(dir.stat('a').nlink, 1);
+        const before = dir.directorySize();
+        assert.deepStrictEqual((await plan.apply()).applied, plan.changes);
+        assert.strictEqual(dir.directorySize(), before - plan.reclaimableBytes);
+        assert.strictEqual(dir.sameFile('a', 'nested/copy'), true);
+        assert.strictEqual(dir.sameFile('a', 'z'), true);
+        assert.strictEqual(dir.sameFile('a', '0-existing'), false);
+        assert.strictEqual(dir.sameFile('a', 'cache/extra'), false);
+        assert.strictEqual(dir.isSymlink('0-link'), true);
+        assert.strictEqual(dir.stat('a').nlink, 3);
+        await assertError(() => plan.apply(), { code: 'ERR_FS_STALE_PLAN' });
+
+        const again = await files.at(api).planDeduplication('.', options);
+        assert.strictEqual(again.reclaimableBytes, 0);
+        assert.deepStrictEqual(await again.apply(), { applied: [] });
+        dir.append('z', '!');
+        assert.strictEqual(dir.read('a'), 'π!');
+        assert.strictEqual(dir.read('0-existing'), 'π');
+      }
+    });
+
     it('opens a directory relative to the context for incremental reads', async () => {
       await using root = await create();
       root.sync.write('sub/data', '', { parents: true });

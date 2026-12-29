@@ -50,6 +50,10 @@ to implement the new methods below. Only `FileSystem` adds `tail()`,
   `findDuplicates()` for byte-verified `DuplicateGroup` results. Both scans
   skip symbolic links and count hard links once. `FindDuplicatesOptions`
   adds an inclusive minimum size to `ScanOptions`.
+- `planDeduplication()` on both interfaces previews hard-link replacements
+  for compatible duplicates. The required `strategy: 'hardlink'` opts into
+  shared contents and metadata. `apply()` rechecks the files and reports
+  completed replacements, including on partial failure.
 
 ### Changed
 

@@ -3,7 +3,7 @@ import type { FileHandle } from 'node:fs/promises';
 import type { Batch, BatchOptions, BatchPlan } from './batch';
 import type { CopyOptions, CopyToOptions, MoveOptions } from './copy';
 import type { AccessMode, Directory, FileSystemPaths, FindUpOptions, MkdirOptions } from './directory';
-import type { DuplicateGroup, FindDuplicatesOptions } from './duplicates';
+import type { DeduplicationOptions, DeduplicationPlan, DuplicateGroup, FindDuplicatesOptions } from './duplicates';
 import type { FileSystemSync } from './file-system-sync';
 import type {
   Decoder,
@@ -149,6 +149,9 @@ export interface FileSystem extends FileSystemPaths {
 
   /** Group byte-identical files by their paths relative to pwd. Skip symbolic links and aliases. */
   findDuplicates(path?: string, options?: FindDuplicatesOptions): Promise<readonly DuplicateGroup[]>;
+
+  /** Preview hard-link replacements for compatible duplicates. Only apply() changes files. */
+  planDeduplication(path: string, options: DeduplicationOptions): Promise<DeduplicationPlan>;
 
   /** Compare device and inode after following links. Missing targets return false. */
   sameFile(left: string, right: string): Promise<boolean>;

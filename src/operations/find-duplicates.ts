@@ -3,6 +3,7 @@
  * with a representative file can add a path to a duplicate group.
  */
 
+import type { BigIntStats } from 'node:fs';
 import path from 'node:path';
 import type { FileSystemAdapter } from '../adapters/adapter';
 import { normalizeError } from '../internal/normalize-error';
@@ -13,6 +14,14 @@ import { byteCount, scanFiles, scanFilesSync } from './directory-scan';
 interface Candidate {
   file: string;
   size: bigint;
+  key: bigint | string;
+  snapshot?: { stats: BigIntStats; digest: string };
+}
+
+/** A planner can partition candidates before hashing and retain the digest for revalidation. */
+export interface DuplicateSelection {
+  key(stats: BigIntStats): string | undefined;
+  matched(name: string, file: string, stats: BigIntStats, digest: string): void;
 }
 
 type Group = [Candidate, ...Candidate[]];
@@ -37,11 +46,11 @@ function index<K>() {
 }
 
 /** Filter during traversal so small files never enter the size index. */
-function search(pwd: string, minSize = 0) {
+function search(pwd: string, minSize = 0, selection?: DuplicateSelection) {
   if (!Number.isSafeInteger(minSize) || minSize < 0) {
     throw new RangeError('minSize must be a non-negative safe integer');
   }
-  const sizes = index<bigint>();
+  const sizes = index<Candidate['key']>();
   const digests = index<string>();
 
   // Scanning a parent can put a sibling's "../" path before a local alias.
@@ -49,12 +58,19 @@ function search(pwd: string, minSize = 0) {
     return path.relative(pwd, file) < path.relative(pwd, previous);
   }
 
-  function record(file: string, size: bigint) {
-    if (size >= minSize) sizes.add(size, { file, size });
+  function record(file: string, stats: BigIntStats) {
+    const { size } = stats;
+    if (size < minSize) return;
+    const key = selection ? selection.key(stats) : size;
+    if (key === undefined) return;
+    const item: Candidate = { file, size, key };
+    if (selection) item.snapshot = { stats, digest: '' };
+    sizes.add(key, item);
   }
 
   function hashed(item: Candidate, digest: string) {
-    digests.add(item.size.toString() + ':' + digest, item);
+    if (item.snapshot) item.snapshot.digest = digest;
+    digests.add(item.key.toString() + ':' + digest, item);
   }
 
   return { prefer, record, candidates: () => sizes.repeated().flat(), hashed, buckets: digests.repeated };
@@ -91,10 +107,15 @@ async function run<T>(
 }
 
 /** Sort the returned paths, independent of traversal and worker completion order. */
-function result(pwd: string, groups: Group[]): readonly DuplicateGroup[] {
+function result(pwd: string, groups: Group[], selection?: DuplicateSelection): readonly DuplicateGroup[] {
+  function relative(item: Candidate) {
+    const name = path.relative(pwd, item.file);
+    if (item.snapshot) selection?.matched(name, item.file, item.snapshot.stats, item.snapshot.digest);
+    return name;
+  }
   return groups.filter(group => group.length > 1).map(group => ({
     size: byteCount(group[0].size),
-    paths: group.map(item => path.relative(pwd, item.file)).sort()
+    paths: group.map(relative).sort()
   })).sort((a, b) => {
     const left = a.paths[0]!;
     const right = b.paths[0]!;
@@ -104,9 +125,10 @@ function result(pwd: string, groups: Group[]): readonly DuplicateGroup[] {
 
 /** Hash in parallel even when all files have the same size. Verify each bucket independently. */
 export async function findDuplicates(
-  io: FileSystemAdapter, pwd: string, root: string, options: FindDuplicatesOptions = {}
+  io: FileSystemAdapter, pwd: string, root: string, options: FindDuplicatesOptions = {},
+  selection?: DuplicateSelection
 ) {
-  const scan = search(pwd, options.minSize);
+  const scan = search(pwd, options.minSize, selection);
   const controls = await scanFiles(io, root, options, scan);
   await run(scan.candidates(), controls, async item => {
     scan.hashed(item, await hash(io, item.file, controls));
@@ -129,14 +151,15 @@ export async function findDuplicates(
     }
     for (const group of groups) matches.push(group);
   });
-  return result(pwd, matches);
+  return result(pwd, matches, selection);
 }
 
 /** Perform the same size, hash and byte checks serially. */
 export function findDuplicatesSync(
-  io: FileSystemAdapter, pwd: string, root: string, options: FindDuplicatesOptions = {}
+  io: FileSystemAdapter, pwd: string, root: string, options: FindDuplicatesOptions = {},
+  selection?: DuplicateSelection
 ) {
-  const scan = search(pwd, options.minSize);
+  const scan = search(pwd, options.minSize, selection);
   const controls = scanFilesSync(io, root, options, scan);
   for (const item of scan.candidates()) scan.hashed(item, hashSync(io, item.file, controls));
 
@@ -150,5 +173,5 @@ export function findDuplicatesSync(
     }
     for (const group of groups) matches.push(group);
   }
-  return result(pwd, matches);
+  return result(pwd, matches, selection);
 }

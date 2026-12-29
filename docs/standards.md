@@ -123,6 +123,35 @@ methods and `remove` with `force: true`. Permission errors, `ENOTDIR`,
 malformed JSON and decoder failures propagate. Cancellation via
 `AbortSignal` can stop further work. Completed changes remain on disk.
 
+## Hard-link Deduplication
+
+[`planDeduplication()`](../readme.md#plandeduplication) requires explicit
+consent to share one file under multiple names. Candidates must be regular
+files with a link count of one and equal device, UID, GID and mode values
+from bigint statistics. This also excludes files with links outside the
+selected directory. A hard link cannot span filesystems. Native link errors
+propagate if a volume or mount does not support the operation.
+
+Only use this strategy where the source's metadata can replace the
+destination's. The plan does not compare ACLs, extended attributes or
+platform-specific security descriptors. UID, GID and mode can provide
+limited information on Windows. In-place edits and permission changes affect
+every linked name. An atomic file replacement gives the replaced name a
+separate identity again.
+
+Before the first replacement, `apply()` checks all selected files against
+the preview, including resolved parent paths, device and inode, link count,
+mode, ownership, size, timestamps and SHA-256. Each step creates a temporary
+link in a private directory under the destination parent, compares its bytes
+against the destination and rechecks the entries before rename. The checks
+account for earlier links created by the same plan.
+
+The plan runs serially without locking paths. Coordinate concurrent writers
+externally. A stale plan or a second attempt raises `ERR_FS_STALE_PLAN`.
+After any completed rename, a later failure raises
+`ERR_FS_DEDUPLICATION_INCOMPLETE` with the completed changes and the cause.
+There is no rollback or storage synchronization guarantee.
+
 ## Cooperative Locks
 
 [`withLock()`](../readme.md#withlock) appends `.lock` to the resolved
@@ -219,7 +248,7 @@ Use `/` in patterns on all platforms. The matching base depends on the operation
 | --- | --- | --- |
 | `glob` | [Node.js glob](https://nodejs.org/docs/latest-v24.x/api/fs.html#fspromisesglobpattern-options), including its dotfile and link behavior | `pwd` |
 | `walk` | [`path.matchesGlob`](https://nodejs.org/download/release/v24.22.3/docs/api/path.html#pathmatchesglobpath-pattern) | The starting directory |
-| `directorySize` and `findDuplicates` | `path.matchesGlob` | The selected directory |
+| `directorySize`, `findDuplicates` and `planDeduplication` | `path.matchesGlob` | The selected directory |
 | `copyTo` and `copyInto` | `path.matchesGlob` | The source directory for descendants and the basename for the source itself |
 | Snapshot, `watchChanges`, manifest, portability and sync scans | `path.matchesGlob` | The selected directory on each side |
 
@@ -338,6 +367,7 @@ request cancel earlier CI runs for the same branch or pull request.
 | Direct stream output, positioning, descriptor ownership and cancellation | [createWriteStream](../src/operations/streams.test.ts) |
 | File digests, short reads and byte comparisons | [hash and equals](../src/operations/content.test.ts) |
 | Logical directory sizes, hard links and duplicate groups | [Directory scans](../src/operations/directory-scan.test.ts), [adapter contract](../src/adapters/contract.test.ts) |
+| Hard-link eligibility, stale previews and partial replacement | [Deduplication](../src/operations/deduplication.test.ts), [adapter contract](../src/adapters/contract.test.ts) |
 | Update ordering, callback failures and cancellation | [update and updateJson](../src/operations/update.test.ts) |
 | Interprocess exclusion, timeouts, owner changes and recovery | [withLock](../src/operations/lock.test.ts), [adapter contract](../src/adapters/contract.test.ts) |
 | Creation masks, copying, streaming writes and replacement | [mkdir](../src/operations/mkdir.test.ts), [copy](../src/operations/copy.test.ts), [atomic copy](../src/operations/atomic-copy.test.ts), [write](../src/operations/write.test.ts) |

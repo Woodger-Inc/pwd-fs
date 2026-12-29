@@ -39,6 +39,9 @@ since 4.3.0. For upgrades from 3.x, start with the
 - [`directorySize()`](../readme.md#directorysize) sums logical file lengths.
   [`findDuplicates()`](../readme.md#findduplicates) reports byte-identical
   copies. Both scans count hard links once and skip symbolic links.
+- [`planDeduplication()`](../readme.md#plandeduplication) previews hard-link
+  replacements and estimates the logical bytes in redundant copies. A one-use
+  plan rechecks the files and reports completed replacements on failure.
 
 ## Implemented in 4.3.1
 
@@ -146,11 +149,6 @@ handling, cancellation and resource ownership consistent in `pwd-fs`.
 ## Deferred Design Work
 
 These proposals need separate design decisions and have no target release.
-
-### Other Operations Under Consideration
-
-- Decide how `deduplicate()` would recheck a duplicate report before
-  changing files and how it would handle existing hard links.
 
 ### Restricting Paths to a Directory
 

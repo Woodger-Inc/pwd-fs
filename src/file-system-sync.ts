@@ -13,6 +13,7 @@ import { accessMode } from './operations/access';
 import { batchSync } from './operations/batch';
 import { equalsSync, hashSync, readRangeSync } from './operations/content';
 import { copySync } from './operations/copy';
+import { planDeduplicationSync } from './operations/deduplication';
 import { directorySizeSync } from './operations/directory-scan';
 import { findDuplicatesSync } from './operations/find-duplicates';
 import { findUpSync } from './operations/find-up';
@@ -148,6 +149,8 @@ export function createSync(io: FileSystemAdapter, pwd: string): FileSystemSync {
     directorySize: (dir = '.', options) => directorySizeSync(io, resolve(dir), options),
     /** Keep reported paths relative to the calling context. */
     findDuplicates: (dir = '.', options) => findDuplicatesSync(io, pwd, resolve(dir), options),
+    /** Bind the preview to this volume and the original working directory. */
+    planDeduplication: (dir, options) => planDeduplicationSync(io, pwd, resolve(dir), options),
     /** Keep full precision for device and inode numbers. */
     sameFile(left, right) {
       const a = ifPresentSync(() => fs.statSync(resolve(left), { bigint: true }));

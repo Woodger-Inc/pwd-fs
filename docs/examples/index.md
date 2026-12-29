@@ -8,6 +8,8 @@
   output, copies assets and stages a manifest in a temporary directory.
 - [Directory Size](../../readme.md#directorysize) and [Duplicate Files](../../readme.md#findduplicates)
   show how copies, hard links and exclusions affect an asset directory.
+- [Hard-link Deduplication](../../readme.md#plandeduplication) previews replacements,
+  applies the plan in memory and shows how an append affects linked names.
 - [Stream Pipelines](../../readme.md#stream-pipelines) connects `createReadStream()`
   to gzip and writes the compressed file atomically.
 - [Durable Writes](../../readme.md#durable-writes) saves a configuration

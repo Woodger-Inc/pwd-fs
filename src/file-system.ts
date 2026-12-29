@@ -17,6 +17,7 @@ import { accessMode } from './operations/access';
 import { batch } from './operations/batch';
 import { equals, hash, readRange } from './operations/content';
 import { copy } from './operations/copy';
+import { planDeduplication } from './operations/deduplication';
 import { directorySize } from './operations/directory-scan';
 import { findDuplicates } from './operations/find-duplicates';
 import { findUp } from './operations/find-up';
@@ -210,6 +211,10 @@ export function createContext(io: FileSystemAdapter, pwd: string): FileSystem {
     /** Keep reported paths relative to the calling context. */
     async findDuplicates(dir = '.', options) {
       return findDuplicates(io, pwd, resolve(dir), options);
+    },
+    /** Bind the preview to this volume and the original working directory. */
+    async planDeduplication(dir, options) {
+      return planDeduplication(io, pwd, resolve(dir), options);
     },
     /** Keep full precision for device and inode numbers. */
     async sameFile(left, right) {
