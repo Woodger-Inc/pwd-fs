@@ -1,10 +1,10 @@
 # Roadmap
 
-The [4.4.0 release notes](../CHANGELOG.md#440---2026-12-29) cover the changes
+The [4.3.2 release notes](../CHANGELOG.md#432---2026-12-29) cover the changes
 since 4.3.1. For upgrades from 3.x, start with the
 [4.0 migration guide](./migration-3-to-4.md).
 
-## Implemented in 4.4.0
+## Implemented in 4.3.2
 
 - [Restricted contexts](../readme.md#restricted-contexts) keep an optional
   fixed `root` across `at()`, `sync` and temporary directories on disk and

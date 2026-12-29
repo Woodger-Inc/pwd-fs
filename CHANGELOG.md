@@ -11,7 +11,7 @@ dates correspond to the commits referenced by those tags.
 
 ## [Unreleased]
 
-## [4.4.0] - 2026-12-29
+## [4.3.2] - 2026-12-29
 
 The minimum Node.js version remains 24.8.0. If you implement or mock
 `FileSystem` or `FileSystemSync`, add the new methods below. Only
@@ -761,8 +761,8 @@ for API replacements and changes to file permissions and recursive operations.
 - Added promise-based file operations and recursive helpers for permissions,
   copying, removal, and directory creation.
 
-[Unreleased]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.4.0...HEAD
-[4.4.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.1...v4.4.0
+[Unreleased]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.2...HEAD
+[4.3.2]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.1...v4.3.2
 [4.3.1]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.0...v4.3.1
 [4.3.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.2.0...v4.3.0
 [4.2.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.1.0...v4.2.0
