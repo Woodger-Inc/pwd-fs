@@ -11,6 +11,25 @@ dates correspond to the commits referenced by those tags.
 
 ## [Unreleased]
 
+## [4.3.3] - 2026-12-30
+
+This patch updates documentation and npm metadata. The public API,
+runtime behavior, dependencies and minimum Node.js version (24.8.0)
+remain unchanged.
+
+### Added
+
+- The npm package and README now link to the [project homepage](https://woodger.org/pwd-fs).
+- The README shows which Node.js versions CI tests on Linux, macOS and Windows.
+
+### Changed
+
+- Moved the full [API reference](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/reference/index.md)
+  from the README to ten topic pages under `docs/reference/`. The index
+  groups methods by task. Update bookmarks to individual README sections
+  using the index or the [online API reference](https://woodger.org/pwd-fs/reference).
+- Replaced `docs/examples/` with links to the [online examples](https://woodger.org/pwd-fs/examples).
+
 ## [4.3.2] - 2026-12-29
 
 The minimum Node.js version remains 24.8.0. If you implement or mock
@@ -761,7 +780,8 @@ for API replacements and changes to file permissions and recursive operations.
 - Added promise-based file operations and recursive helpers for permissions,
   copying, removal, and directory creation.
 
-[Unreleased]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.2...HEAD
+[Unreleased]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.3...HEAD
+[4.3.3]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.2...v4.3.3
 [4.3.2]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.1...v4.3.2
 [4.3.1]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.0...v4.3.1
 [4.3.0]: https://github.com/Woodger-Inc/pwd-fs/compare/v4.2.0...v4.3.0

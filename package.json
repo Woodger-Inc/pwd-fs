@@ -1,6 +1,6 @@
 {
   "name": "pwd-fs",
-  "version": "4.3.2",
+  "version": "4.3.3",
   "description": "Path-aware file system utilities with scoped working directories and recursive operations",
   "keywords": [
     "umask",
@@ -22,6 +22,7 @@
     "email": "woodger@ya.ru"
   },
   "license": "MIT",
+  "homepage": "https://woodger.org/pwd-fs",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Woodger-Inc/pwd-fs.git"

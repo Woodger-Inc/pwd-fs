@@ -29,12 +29,12 @@ On POSIX, `copyInto` and `copyTo` use each source file or directory's rwx
 bits as the upper bound. A `0o600` file remains private and scripts can
 keep their execute bits. An explicit `umask` only clears source bits.
 Use `chmod` for deliberate permission changes after copying. See
-[creation permissions](../readme.md#creation-permissions).
+[creation permissions](./reference/directories.md#creation-permissions).
 
 `remove` protects the context directory, its ancestors and filesystem roots.
 Use `fs.emptyDir('.')` to clear the context's contents. To delete the entire
 directory, call `remove` from a parent context and name the directory
 explicitly. Set `force: true` to tolerate a missing path.
 
-See the [API reference](../readme.md#api-reference) for signatures, options
+See the [API reference](./reference/index.md) for signatures, options
 and examples.
