@@ -111,9 +111,9 @@ builds the package and runs the linter and test suite on each platform.
 | 24.8.0 | ✓ | ✓ | ✓ |
 | Latest 24.x | ✓ | ✓ | ✓ |
 
-[linux-logo]: https://raw.githubusercontent.com/Woodger-Inc/pwd-fs/main/docs/assets/linux.svg
-[macos-logo]: https://raw.githubusercontent.com/Woodger-Inc/pwd-fs/main/docs/assets/macos.svg
-[windows-logo]: https://raw.githubusercontent.com/Woodger-Inc/pwd-fs/main/docs/assets/windows.svg
+[linux-logo]: https://cdn.jsdelivr.net/gh/Woodger-Inc/pwd-fs@61cfe7252f3f939fcdb9c0f185d81d05a8e99be1/docs/assets/linux.svg
+[macos-logo]: https://cdn.jsdelivr.net/gh/Woodger-Inc/pwd-fs@61cfe7252f3f939fcdb9c0f185d81d05a8e99be1/docs/assets/macos.svg
+[windows-logo]: https://cdn.jsdelivr.net/gh/Woodger-Inc/pwd-fs@61cfe7252f3f939fcdb9c0f185d81d05a8e99be1/docs/assets/windows.svg
 
 For example, `fs.glob('src/**/*.ts')` accepts the same pattern on all
 three platforms and returns paths with native separators.
