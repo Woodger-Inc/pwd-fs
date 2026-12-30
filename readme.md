@@ -107,10 +107,14 @@ alongside the source code.
 The [CI workflow](https://github.com/Woodger-Inc/pwd-fs/blob/main/.github/workflows/ci.yml)
 builds the package and runs the linter and test suite on each platform.
 
-| Node.js | Linux | macOS | Windows |
+| Node.js | ![][linux-logo]<br><sub>Linux</sub> | ![][macos-logo]<br><sub>macOS</sub> | ![][windows-logo]<br><sub>Windows</sub> |
 | --- | :---: | :---: | :---: |
 | 24.8.0 | ✓ | ✓ | ✓ |
 | Latest 24.x | ✓ | ✓ | ✓ |
+
+[linux-logo]: https://raw.githubusercontent.com/Woodger-Inc/pwd-fs/main/docs/assets/linux.svg
+[macos-logo]: https://raw.githubusercontent.com/Woodger-Inc/pwd-fs/main/docs/assets/macos.svg
+[windows-logo]: https://raw.githubusercontent.com/Woodger-Inc/pwd-fs/main/docs/assets/windows.svg
 
 For example, `fs.glob('src/**/*.ts')` accepts the same pattern on all
 three platforms and returns paths with native separators.

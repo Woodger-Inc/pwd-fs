@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 48 48">
+  <defs>
+    <linearGradient id="rainbow" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="11" y2="47">
+      <stop offset="0" stop-color="#61bb46"/>
+      <stop offset="17%" stop-color="#61bb46"/>
+      <stop offset="17%" stop-color="#ffbf00"/>
+      <stop offset="34%" stop-color="#ffbf00"/>
+      <stop offset="34%" stop-color="#f5821f"/>
+      <stop offset="50%" stop-color="#f5821f"/>
+      <stop offset="50%" stop-color="#e53935"/>
+      <stop offset="67%" stop-color="#e53935"/>
+      <stop offset="67%" stop-color="#a4429c"/>
+      <stop offset="83%" stop-color="#a4429c"/>
+      <stop offset="83%" stop-color="#159bdb"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#rainbow)" d="M33.8 1c.3 5.5-4.4 11.2-10 10.8C23.5 6.5 28.7 1.6 33.8 1ZM42 16.6c-2.7 1.8-5 4.6-5 8.8 0 4.4 2.8 7.8 6 9.1-1 3.2-3.1 6.6-5 9-4.7 6-7.5 1.7-13 1.7-5 0-8.1 4.3-12.4-1.4C7.9 38 5 30.8 5 24.5 5 17.3 9.9 12 16.4 12c3.4 0 6.2 2.1 8.2 2.1 2.1 0 5.4-2.5 9.2-2.3 3.8.2 6.6 2.4 8.2 4.8Z"/>
+</svg>
