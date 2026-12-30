@@ -1,6 +1,6 @@
 # Snapshots and Synchronization
 
-[API reference](./index.md) · [Examples](../examples/index.md)
+[API reference](./index.md) · [Examples](https://woodger.org/pwd-fs/examples)
 
 Use a directory context as the root for snapshots and synchronization. They record
 links themselves and require real directories at the roots. A source

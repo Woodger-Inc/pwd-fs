@@ -1,6 +1,6 @@
 # JSON and JSON Lines
 
-[API reference](./index.md) · [Examples](../examples/index.md)
+[API reference](./index.md) · [Examples](https://woodger.org/pwd-fs/examples)
 
 ## `readJson`
 

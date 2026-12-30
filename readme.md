@@ -94,8 +94,7 @@ to run application code against an isolated set of files in a test.
 - [Platform guarantees](https://woodger.org/pwd-fs/guide/platforms) explain
   how permissions, symbolic links and atomic writes vary by filesystem.
 
-On GitHub, browse the [full reference with diagrams](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/reference/index.md),
-[examples](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/examples/index.md)
+On GitHub, browse the [full reference with diagrams](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/reference/index.md)
 and [standards](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/standards.md)
 alongside the source code.
 
