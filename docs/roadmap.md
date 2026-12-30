@@ -1,7 +1,7 @@
 # Roadmap
 
-The [4.3.2 release notes](../CHANGELOG.md#432---2026-12-29) cover the changes
-since 4.3.1. For upgrades from 3.x, start with the
+The [4.3.3 release notes](../CHANGELOG.md#433---2026-12-30) cover the documentation
+and npm metadata changes since 4.3.2. For upgrades from 3.x, start with the
 [4.0 migration guide](./migration-3-to-4.md).
 
 ## Implemented in 4.3.2
