@@ -1,81 +1,28 @@
-# pwd-fs 4.3.2
+# pwd-fs 4.3.3
 
-Record events as JSON Lines, follow a rotating log and publish complete
-files without overwriting another writer's output. This release also adds
-restricted directory contexts, change batches and a preview for replacing
-duplicate files with hard links.
+The npm package now links to the [project website](https://woodger.org/pwd-fs).
+The shorter README keeps the Quick Start and architecture diagram and shows
+which Node.js versions CI tests on Linux, macOS and Windows.
 
-## Record a build and read the last event
+## Finding methods and examples
 
-A build can create its log exclusively, append a batch of events and read
-just the final record. The initial write fails with `EEXIST` if another
-writer already claimed the name.
+- Use the [task index](https://github.com/Woodger-Inc/pwd-fs/blob/b92e3eec760e625a87d5437cc435a63dfd743068/docs/reference/index.md)
+  to find a method across ten topics. The reference keeps all 51 TypeScript
+  examples and 19 diagrams from the previous README.
+- Update bookmarks to individual README sections. For example, `readme.md#write`
+  moved to [`write()` in Writing and Updating](https://github.com/Woodger-Inc/pwd-fs/blob/b92e3eec760e625a87d5437cc435a63dfd743068/docs/reference/write.md#write).
+- The [online examples](https://woodger.org/pwd-fs/examples) replace
+  `docs/examples/` and cover streams, directory synchronization and testing
+  in memory.
 
-```text
-    writeJsonLines()        appendJsonLines()        tailJsonLines()
-    atomic + wx             durable                  lines = 1
-          |                       |                       |
-          v                       v                       v
-       started  -------->  compiled, tested  -------->  tested
-```
+## Upgrading from 4.3.2
 
-```ts
-import { createTempFs } from 'pwd-fs';
+No application changes are required. The minimum Node.js version remains
+**24.8.0** and dependencies are unchanged. The npm archive is about 24%
+smaller. All JavaScript files and TypeScript declarations are byte-for-byte
+identical to those published in 4.3.2.
 
-async function recordBuild() {
-  await using files = await createTempFs('build-', { restricted: true });
-  const log = 'events.jsonl';
-
-  await files.writeJsonLines(log, [{ step: 'started' }], {
-    atomic: true,
-    flag: 'wx'
-  });
-  await files.appendJsonLines(log, [
-    { step: 'compiled' },
-    { step: 'tested' }
-  ], { durable: true });
-
-  for await (const event of files.tailJsonLines(log, { lines: 1 })) {
-    console.log(event); // { step: 'tested' }
-  }
-}
-
-recordBuild().catch(console.error);
-```
-
-Use `readJsonLines()` to process the full history. With `follow: true`,
-`tail()` and `tailJsonLines()` wait for complete lines and follow the
-path across truncation and rotation.
-
-## Files, writers and directories
-
-- **Control publication and flushing separately.** `atomic` publishes a
-  complete file. `durable` requests a flush to storage. Both options work
-  together on writes and single-file copies. Check `WriteFinalizationError.published`
-  before retrying a failed operation.
-- **Coordinate writers.** Use `withLock()` around a read, update or append
-  when multiple processes agree to lock the same resource name.
-- **Keep a fixed root.** Set `restricted: true` to catch paths outside the
-  project, including in derived contexts. Use trusted directories because
-  entries can change between a path check and the operation.
-- **Track directory changes.** `watchChanges()` compares snapshots and yields
-  batches of changes. Call `ready()` to wait for the initial snapshot.
-- **Inspect storage use.** `directorySize()` counts logical bytes and
-  `findDuplicates()` verifies equal contents byte for byte. Review
-  `planDeduplication()` before calling `apply()`. Hard-linked names share
-  file contents and metadata.
-
-## Upgrading from 4.3.1
-
-- The minimum Node.js version remains **24.8.0**. The package loads
-  `memfs` on the first call to `createMemoryFs()`.
-- Custom implementations and mocks need 18 new methods on both interfaces,
-  including `append()`, `readRange()` and `opendir()`. The async interface also
-  adds `tail()`, `tailJsonLines()` and `watchChanges()`.
-- On memory volumes, `await files.truncate(path)` now empties the file when
-  the length is omitted. Durable operations require disk storage.
-
-[API reference](https://github.com/Woodger-Inc/pwd-fs/blob/aff0f78abd5b60a00ade7774e78e955cdca61498/readme.md#api-reference)
-· [Platform guarantees](https://github.com/Woodger-Inc/pwd-fs/blob/aff0f78abd5b60a00ade7774e78e955cdca61498/docs/standards.md)
-· [Release notes](https://github.com/Woodger-Inc/pwd-fs/blob/aff0f78abd5b60a00ade7774e78e955cdca61498/CHANGELOG.md#432---2026-12-29)
-· [Compare with v4.3.1](https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.1...aff0f78abd5b60a00ade7774e78e955cdca61498)
+[API reference](https://woodger.org/pwd-fs/reference)
+· [Platform guarantees](https://github.com/Woodger-Inc/pwd-fs/blob/b92e3eec760e625a87d5437cc435a63dfd743068/docs/standards.md)
+· [Release notes](https://github.com/Woodger-Inc/pwd-fs/blob/b92e3eec760e625a87d5437cc435a63dfd743068/CHANGELOG.md#433---2026-12-30)
+· [Compare with v4.3.2](https://github.com/Woodger-Inc/pwd-fs/compare/v4.3.2...b92e3eec760e625a87d5437cc435a63dfd743068)
