@@ -48,8 +48,8 @@ By default, the working directory does not constrain absolute paths,
 parent traversal or symbolic links. To catch accidental access outside
 the project, pass `{ restricted: true }` to `createFs()`. Then `src` can
 still read `../package.json`, but `src.resolve('../../other')` throws
-`ERR_FS_OUTSIDE_ROOT`. See [restricted contexts](../../readme.md#restricted-contexts)
+`ERR_FS_OUTSIDE_ROOT`. See [restricted contexts](../reference/contexts.md#restricted-contexts)
 for link handling and limits. Validate untrusted paths separately.
 
-See the [context API](../../readme.md#directory-contexts) and
+See the [context API](../reference/contexts.md) and
 [path resolution tests](../../src/file-system.test.ts).

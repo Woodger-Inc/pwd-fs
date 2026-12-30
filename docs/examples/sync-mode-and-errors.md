@@ -22,8 +22,8 @@ console.log(text, bytes.length, config);
 
 Handle failures at the operation itself, since a file can change between
 a check and a read. For promise-based methods, catch the rejection.
-[`createReadStream()`](../../readme.md#createreadstream) reports open and
-read errors on the stream. When using [`pipeline()`](../../readme.md#stream-pipelines),
+[`createReadStream()`](../reference/read.md#createreadstream) reports open and
+read errors on the stream. When using [`pipeline()`](../reference/read.md#stream-pipelines),
 catch the rejection from `await pipeline(...)`.
 
 This example uses an empty configuration only for a missing file.
@@ -66,5 +66,5 @@ listSource().catch(console.error);
 A cancelled copy can leave a partially populated target. Recursive operations
 wait for active branches to settle before rejecting.
 
-See the [API reference](../../readme.md#api-reference) and the
+See the [API reference](../reference/index.md) and the
 [access tests](../../src/operations/access.test.ts).

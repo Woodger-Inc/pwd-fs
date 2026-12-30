@@ -117,6 +117,6 @@ stage().catch((error: unknown) => {
 });
 ```
 
-See [temporary contexts](../../readme.md#tempdir), the [copy API](../../readme.md#directories-and-copies),
-[walk options](../../readme.md#traversal) and
+See [temporary contexts](../reference/contexts.md#tempdir), the [copy API](../reference/directories.md),
+[walk options](../reference/search.md#walk) and
 [copy behavior tests](../../src/operations/copy.test.ts).

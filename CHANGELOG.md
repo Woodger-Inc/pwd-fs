@@ -15,6 +15,12 @@ dates correspond to the commits referenced by those tags.
 
 - The npm package and README now link to the [project homepage](https://woodger.org/pwd-fs).
 
+### Changed
+
+- Moved the full [API reference](https://github.com/Woodger-Inc/pwd-fs/blob/main/docs/reference/index.md)
+  from the README to `docs/reference/`. The README links to the online
+  guide, examples and API reference.
+
 ## [4.3.2] - 2026-12-29
 
 The minimum Node.js version remains 24.8.0. If you implement or mock

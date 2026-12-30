@@ -1,14 +1,14 @@
 # Standards and Platform Guarantees
 
 `pwd-fs` targets Node.js 24.8.0 and later. The
-[API reference](../readme.md#api-reference) defines the public interface.
+[API reference](./reference/index.md) defines the public interface.
 This guide explains which conventions come from Node.js, which depend on
 the host filesystem and where the library makes its own choices.
 
 ## Storage Adapters
 
 `createFs()` and `createTempFs()` use the host filesystem.
-[`createMemoryFs()`](../readme.md#creatememoryfs) creates one private
+[`createMemoryFs()`](./reference/contexts.md#creatememoryfs) creates one private
 `memfs` volume per call. Both adapters use the same directory contexts,
 path checks, link policies, traversal and replacement logic. Derived
 contexts and temporary entries stay on their original volume. Passing
@@ -45,13 +45,13 @@ not exist yet, and later calls to `process.chdir()` leave `pwd` unchanged.
   return paths relative to `pwd` with native separators.
 - Absolute paths, `..` and symbolic links can reach outside `pwd`. By
   default there is no path boundary. The checks protecting `pwd`, its
-  ancestors and filesystem roots from [removal](../readme.md#remove)
+  ancestors and filesystem roots from [removal](./reference/directories.md#remove)
   apply in both modes. `emptyDir('.')` can still delete all children
   of the working directory.
 
 ### Restricted Contexts
 
-With [`restricted: true`](../readme.md#restricted-contexts) the factory's
+With [`restricted: true`](./reference/contexts.md#restricted-contexts) the factory's
 initial `pwd` becomes the immutable `root`. Derived contexts share this
 boundary. Both interfaces compare normalized paths using native path
 components. The calling context checks both endpoints even when another
@@ -92,9 +92,9 @@ on POSIX systems. They apply to both asynchronous and synchronous calls.
 
 | Operation | Default request for a new entry | Explicit option |
 | --- | --- | --- |
-| [`mkdir`](../readme.md#mkdir) | `0o777` for each missing directory | `umask` sets the final bits to `0o777 & ~umask`. Existing directories keep their modes. |
-| [`write`](../readme.md#write), `writeJson`, `append`, `touch` and [JSON Lines writers](../readme.md#json-lines) | `0o666` | `mode` changes the creation request. It leaves the permissions of an existing regular file intact. |
-| [`copyTo`](../readme.md#copyto) and `copyInto` | Each regular file or directory's own `source.mode & 0o777` | `umask` sets the final bits to `source.mode & 0o777 & ~umask`. |
+| [`mkdir`](./reference/directories.md#mkdir) | `0o777` for each missing directory | `umask` sets the final bits to `0o777 & ~umask`. Existing directories keep their modes. |
+| [`write`](./reference/write.md#write), `writeJson`, `append`, `touch` and [JSON Lines writers](./reference/json.md#json-lines) | `0o666` | `mode` changes the creation request. It leaves the permissions of an existing regular file intact. |
+| [`copyTo`](./reference/directories.md#copyto) and `copyInto` | Each regular file or directory's own `source.mode & 0o777` | `umask` sets the final bits to `source.mode & 0o777 & ~umask`. |
 
 By default, the OS applies its creation rules, including the process
 mask and any inherited access control lists (ACLs). An explicit `umask`
@@ -106,7 +106,7 @@ For example, with a process mask of `0o077` and no inherited ACL, copying
 a `0o755` program produces `0o700`. With an explicit `umask: 0o000` the
 copy receives `0o755`. A `0o600` file stays `0o600` in both cases.
 The library finalizes directory modes after copying their children.
-See [creation permissions](../readme.md#creation-permissions) for more examples.
+See [creation permissions](./reference/directories.md#creation-permissions) for more examples.
 
 Copying does not guarantee preservation of ownership, special mode bits,
 ACLs or extended attributes. On Windows, permissions follow native rules.
@@ -120,14 +120,14 @@ See [Node.js file modes](https://nodejs.org/docs/latest-v24.x/api/fs.html#file-m
 | Ordinary `write` | Writes directly to the target. Interruption can leave partial contents. |
 | Atomic replacement with `atomic: true` and the default flag | Creates an exclusive sibling file, writes and closes it, then renames it over the destination. A final symlink or other non-regular target raises `ERR_FS_ATOMIC_TARGET`. |
 | `write` or `writeJsonLines` with `atomic: true, flag: 'wx'` | Publishes the closed sibling with a [hard link](https://man7.org/linux/man-pages/man2/link.2.html) and removes the temporary name. Existing entries cause `EEXIST`, including concurrent creations. Unsupported filesystems report the link error. |
-| [Streaming `write`](../readme.md#streaming-writes) | Writes each chunk before requesting the next. Ordinary writes may leave a partial file on failure. Atomic writes publish only after the source finishes successfully. |
-| `write`, `writeJson` or `writeJsonLines` with `ifChanged: true` | Compares encoded bytes. An identical file keeps its identity and modification time. Another writer can change it after the comparison. [Streaming inputs](../readme.md#conditional-streaming-writes) require `atomic: true` and a temporary file for the full output. Without it, the call raises `TypeError` before iteration. |
+| [Streaming `write`](./reference/write.md#streaming-writes) | Writes each chunk before requesting the next. Ordinary writes may leave a partial file on failure. Atomic writes publish only after the source finishes successfully. |
+| `write`, `writeJson` or `writeJsonLines` with `ifChanged: true` | Compares encoded bytes. An identical file keeps its identity and modification time. Another writer can change it after the comparison. [Streaming inputs](./reference/write.md#conditional-streaming-writes) require `atomic: true` and a temporary file for the full output. Without it, the call raises `TypeError` before iteration. |
 | Direct copy with `overwrite: true` | Removes the old target before copying the new entry. Failure can leave a partial tree. |
-| [Atomic file copy](../readme.md#atomic-and-durable-copies) | Publishes a closed sibling by hard link for exclusive creation or by rename with `overwrite: true`. Applies source permissions and the copy mask. Source contents can change during the read. |
+| [Atomic file copy](./reference/directories.md#atomic-and-durable-copies) | Publishes a closed sibling by hard link for exclusive creation or by rename with `overwrite: true`. Applies source permissions and the copy mask. Source contents can change during the read. |
 | `rename` | Uses the native operation. Moving between filesystems can fail with `EXDEV`. |
-| [`move`](../readme.md#move) | Only `EXDEV` triggers staging beside the destination. Source removal follows publication. A cleanup failure reports both paths and the cause. |
-| [`syncTo`](../readme.md#syncto) and `plan.apply()` | Publish individual files by rename. Prune only with explicit consent, preserving excluded entries. Completed operations remain visible on failure. |
-| [`batch`](../readme.md#batch) | Records calls without changing storage. A one-use plan applies effective operations in callback order. Writes use atomic replacement. Completed steps remain visible on failure. |
+| [`move`](./reference/directories.md#move) | Only `EXDEV` triggers staging beside the destination. Source removal follows publication. A cleanup failure reports both paths and the cause. |
+| [`syncTo`](./reference/sync.md#syncto) and `plan.apply()` | Publish individual files by rename. Prune only with explicit consent, preserving excluded entries. Completed operations remain visible on failure. |
+| [`batch`](./reference/sync.md#batch) | Records calls without changing storage. A one-use plan applies effective operations in callback order. Writes use atomic replacement. Completed steps remain visible on failure. |
 
 `planChanges()`, `batch()` and `planDeduplication()` allow one `apply()`
 attempt per plan. The first call consumes the plan before checking for
@@ -150,12 +150,12 @@ continue to reference the old file. Writers can opt into [cooperative
 locks](#cooperative-locks). Storage synchronization requires
 [`durable: true`](#durable-writes).
 
-[`update` and `updateJson`](../readme.md#update-ordering) share a queue for
+[`update` and `updateJson`](./reference/write.md#update-ordering) share a queue for
 each resolved path string within one module instance. The queue covers the
 read, callbacks and write. Direct writes, aliases of the same file and
 updates in other workers or processes can still race with an update.
 
-Filesystem failures retain their [Node.js error codes](../readme.md#error-handling).
+Filesystem failures retain their [Node.js error codes](./reference/index.md#error-handling).
 Only `ENOENT` from the filesystem counts as missing for `*IfExists`
 methods and `remove` with `force: true`. Permission errors, `ENOTDIR`,
 malformed JSON and decoder failures propagate. Cancellation via
@@ -163,7 +163,7 @@ malformed JSON and decoder failures propagate. Cancellation via
 
 ## Hard-link Deduplication
 
-[`planDeduplication()`](../readme.md#plandeduplication) requires explicit
+[`planDeduplication()`](./reference/metadata.md#plandeduplication) requires explicit
 consent to share one file under multiple names. Candidates must be regular
 files with a link count of one and equal device, UID, GID and mode values
 from bigint statistics. This also excludes files with links outside the
@@ -192,7 +192,7 @@ There is no rollback or storage synchronization guarantee.
 
 ## Cooperative Locks
 
-[`withLock()`](../readme.md#withlock) appends `.lock` to the resolved
+[`withLock()`](./reference/write.md#withlock) appends `.lock` to the resolved
 resource path. It uses [non-recursive `mkdir`](https://nodejs.org/download/release/v24.8.0/docs/api/fs.html#fspromisesmkdirpath-options)
 on that name. Only the caller that creates the directory can enter the
 callback. `EEXIST` means contention. Other creation errors propagate.
@@ -221,7 +221,7 @@ on shared or network storage.
 
 ## Durable Writes
 
-[`durable: true`](../readme.md#durable-writes) requests synchronization
+[`durable: true`](./reference/write.md#durable-writes) requests synchronization
 on the same descriptor that received the bytes. The writer restores any
 existing mode bits before [`FileHandle.sync()`](https://nodejs.org/download/release/v24.8.0/docs/api/fs.html#filehandlesync)
 or `fsyncSync()`, then closes the descriptor. Atomic writes publish by
@@ -234,8 +234,8 @@ syncs the destination descriptor after applying copy permissions. With
 atomic publication, sync and close must both succeed before rename or
 link. A direct copy can leave partial output.
 
-With `durable: true`, [`append`](../readme.md#append) and
-[`appendJsonLines`](../readme.md#appendjsonlines) sync the file once at
+With `durable: true`, [`append`](./reference/write.md#append) and
+[`appendJsonLines`](./reference/json.md#appendjsonlines) sync the file once at
 the end of each successful input sequence. An interrupted sequence can
 leave a partial append. A failed flush reports `published: true` because
 the bytes have already been written.
@@ -250,7 +250,7 @@ the file alone can leave the directory entry unwritten. On
 [macOS](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fsync.2.html),
 the writer uses ordinary `fsync`. Filesystems and devices can differ in
 how much data survives a power failure. A failed directory sync, including
-an unsupported operation, raises [`WriteFinalizationError`](../readme.md#writefinalizationerror)
+an unsupported operation, raises [`WriteFinalizationError`](./reference/write.md#writefinalizationerror)
 with `published: true`. Cancellation after publication does not interrupt
 cleanup or synchronization.
 
@@ -264,7 +264,7 @@ The [JSON Lines format](https://jsonlines.org/) uses UTF-8 and one valid
 JSON value per line. Both writers emit LF on every platform. The reader
 accepts CRLF and a complete final value without LF. A blank line, invalid
 UTF-8, a BOM or an incomplete value fails at that record. The optional
-byte limit excludes the line ending. [Appending](../readme.md#appendjsonlines)
+byte limit excludes the line ending. [Appending](./reference/json.md#appendjsonlines)
 can supply a missing separator. It provides no locking or rollback.
 
 ## Traversal and Links
@@ -272,7 +272,7 @@ can supply a missing separator. It provides no locking or rollback.
 The [WHATWG File System Standard](https://fs.spec.whatwg.org/) defines
 web handles with a `kind` of `file` or `directory`. A `WalkEntry` describes
 an entry at visit time. Its `type` is `file`, `directory`, `symlink` or
-`other`. The [link policy](../readme.md#symbolic-link-policies) determines
+`other`. The [link policy](./reference/search.md#symbolic-link-policies) determines
 whether `walk` and copies preserve links (the default), skip them or follow
 their targets. Following a cycle in the current directory chain raises
 `ELOOP`. `stat` follows links and `lstat` inspects the link itself.
@@ -291,24 +291,24 @@ Use `/` in patterns on all platforms. The matching base depends on the operation
 | `copyTo` and `copyInto` | `path.matchesGlob` | The source directory for descendants and the basename for the source itself |
 | Snapshot, `watchChanges`, manifest, portability and sync scans | `path.matchesGlob` | The selected directory on each side |
 
-[`directorySize`](../readme.md#directorysize) and [`findDuplicates`](../readme.md#findduplicates)
+[`directorySize`](./reference/metadata.md#directorysize) and [`findDuplicates`](./reference/metadata.md#findduplicates)
 skip symbolic links and count regular files by device and inode after
 exclusions. The size is the logical byte length. Duplicate reports keep
 the first included path per file in JavaScript code unit order. A matching
 SHA-256 digest still requires a byte comparison. Concurrent changes can
 invalidate the observations between these steps.
 
-[Directory snapshots](../readme.md#snapshot) preserve links and sort paths
+[Directory snapshots](./reference/sync.md#snapshot) preserve links and sort paths
 by JavaScript code unit order. Manifests sort after converting native
 separators to `/`. Verification compares entries by name without resolving
 paths from the input document.
 
-[Watch notifications](../readme.md#watch) inherit [native limitations](https://nodejs.org/docs/latest-v24.x/api/fs.html#caveats).
+[Watch notifications](./reference/watch.md#watch) inherit [native limitations](https://nodejs.org/docs/latest-v24.x/api/fs.html#caveats).
 A queue overflow, a missing filename or a notification naming the watched
 directory itself requests a rescan. The host can also miss events silently.
 One notification cannot establish a rename.
 
-[`watchChanges()`](../readme.md#watchchanges) subscribes before capturing
+[`watchChanges()`](./reference/watch.md#watchchanges) subscribes before capturing
 the initial directory snapshot. A missing root raises `ENOENT`. A file or
 symbolic link at the root raises `ENOTDIR`. Scans record descendant links
 without following them. Output paths are relative to `pwd`.
@@ -327,14 +327,14 @@ without following them. Output paths are relative to `pwd`.
   single change or leave no difference. With the default metadata comparison,
   equal-sized edits that preserve the timestamp can go undetected.
 
-[Portability checks](../readme.md#checkportability) apply the same
+[Portability checks](./reference/search.md#checkportability) apply the same
 [Windows filename rules](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions)
 and sibling case checks on all platforms. They identify potential
 conflicts without predicting every filesystem's behavior.
 
 ## Following Files
 
-[`tail`](../readme.md#tail) and [`tailJsonLines`](../readme.md#tailjsonlines)
+[`tail`](./reference/read.md#tail) and [`tailJsonLines`](./reference/json.md#tailjsonlines)
 read regular files on the selected volume. Finite reads include a final
 unterminated line. In follow mode, LF completes a record. An unfinished
 record survives appends, including split UTF-8 characters and CRLF.
@@ -363,28 +363,28 @@ path in follow mode waits for creation. Other lookup and read errors propagate.
 - Most asynchronous I/O uses [ECMAScript](https://262.ecma-international.org/)
   promises and async iterators. `sync.readLines` and `sync.walk` return
   iterators. `sync.glob` returns an array.
-- [`open`](../readme.md#open) returns a native Node.js `FileHandle`.
+- [`open`](./reference/read.md#open) returns a native Node.js `FileHandle`.
   The caller closes the handle explicitly or disposes of it with `await using`.
-- [`createReadStream`](../readme.md#createreadstream) returns a native
+- [`createReadStream`](./reference/read.md#createreadstream) returns a native
   [Node.js file stream](https://nodejs.org/docs/latest-v24.x/api/fs.html#fscreatereadstreampath-options).
   Both byte offsets are inclusive. The stream opens the resolved path for
   reading and closes its own file descriptor.
-- [`createWriteStream`](../readme.md#createwritestream) checks an already
+- [`createWriteStream`](./reference/read.md#createwritestream) checks an already
   aborted signal before opening the path. It returns a native write stream
   that owns its descriptor. Later cancellation can leave partial output.
-- [`openBlob`](../readme.md#openblob) uses [Node.js `fs.openAsBlob`](https://nodejs.org/docs/latest-v24.x/api/fs.html#fsopenasblobpath-options).
+- [`openBlob`](./reference/read.md#openblob) uses [Node.js `fs.openAsBlob`](https://nodejs.org/docs/latest-v24.x/api/fs.html#fsopenasblobpath-options).
   This API returns a promise. Node.js checks file metadata synchronously
   when creating the Blob and before each read to detect changes.
-- [Temporary contexts](../readme.md#tempdir) support
+- [Temporary contexts](./reference/contexts.md#tempdir) support
   [explicit resource management](https://tc39.es/proposal-explicit-resource-management/).
   `await using` and `using` dispose of the owning context on block exit,
   including on exceptions. With a plain `const` the caller must dispose
   of the context explicitly.
-- [Temporary files](../readme.md#tempfile) use exclusive creation and the
+- [Temporary files](./reference/contexts.md#tempfile) use exclusive creation and the
   same disposal protocol. Cleanup compares the open file's device and inode
   with the directory entry before closing and unlinking. Another process
   can change the path between the check and removal.
-- The [JSON methods](../readme.md#readjson) use UTF-8 and
+- The [JSON methods](./reference/json.md#readjson) use UTF-8 and
   [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259) JSON with JavaScript's
   `JSON.parse` and `JSON.stringify` semantics. Parsing returns `unknown`
   unless a decoder validates or transforms the value. Serialization
