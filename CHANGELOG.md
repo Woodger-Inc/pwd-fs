@@ -11,6 +11,10 @@ dates correspond to the commits referenced by those tags.
 
 ## [Unreleased]
 
+### Added
+
+- The npm package and README now link to the [project homepage](https://woodger.org/pwd-fs).
+
 ## [4.3.2] - 2026-12-29
 
 The minimum Node.js version remains 24.8.0. If you implement or mock
